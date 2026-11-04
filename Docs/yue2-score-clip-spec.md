@@ -221,7 +221,16 @@ and verified against it first.
    - Split out and publish `skeptict/TanqueLoopsCore` (done 2026-11-04, `1.0.0`).
    - Switch TanqueLoops to it and verify the app on the phone.
    - Add the package to Tanque Studio, then
-   `LoopScoreSource` with its tests. Verified by rendering a real loop shared from the phone,
+   `LoopScoreSource` with its tests. **Built 2026-11-04:** package pinned `exactVersion 1.0.0`;
+   `LoopScoreSource` has 13 tests, and the suite gate is 568 passed / 8 skipped / 0 failed.
+   Two extras beyond this spec: any JSON that would play silence is refused (the core's lenient
+   import turns `{}` into a blank loop), and the listing reports files it refused. The WAV of
+   the built-in demo has no discontinuity at the seams: the largest sample-to-sample jump
+   within 5 ms of a seam is 0.0008, against 0.30 elsewhere. **Phase 0 done 2026-11-04:** two loops
+   AirDropped from the phone render identically to TanqueLoops' own `.m4a` export (same length,
+   lag 0, correlation 1.0000). The control, with the patch edits removed, gave 0.95. The repeated
+   WAVs, 12 s with 5 seams and 35 s of the chain, plus one starting at bar 3, were listened to
+   by Ned: "sounds right". The original criterion: rendering a real loop shared from the phone,
    repeated to a clip length, and *listening* to the WAV, so you hear any click at the seams.
 1. **Focus Room with loops.** The sheet (source picker, Loop side), `ScoreFitter`, the Draw
    Things audio slider and the export. Verified by exporting a real LTX series with a loop at

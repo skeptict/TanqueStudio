@@ -10,6 +10,7 @@
 		FD02A0062F900001003E0C4C /* LLMOperations in Resources */ = {isa = PBXBuildFile; fileRef = FD02B0062F900001003E0C4C /* LLMOperations */; };
 		FD02A0072F900001003E0C4C /* PromptFragments in Resources */ = {isa = PBXBuildFile; fileRef = FD02B0072F900001003E0C4C /* PromptFragments */; };
 		FDAE38B52F280DF30010FC04 /* DrawThingsClient in Frameworks */ = {isa = PBXBuildFile; productRef = FD31E3F02F1A0000003E0C4C /* DrawThingsClient */; };
+		FDC0DE000000000000000013 /* TanqueLoopsCore in Frameworks */ = {isa = PBXBuildFile; productRef = FDC0DE000000000000000012 /* TanqueLoopsCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -93,6 +94,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FDAE38B52F280DF30010FC04 /* DrawThingsClient in Frameworks */,
+				FDC0DE000000000000000013 /* TanqueLoopsCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -165,6 +167,7 @@
 			name = TanqueStudio;
 			packageProductDependencies = (
 				FD31E3F02F1A0000003E0C4C /* DrawThingsClient */,
+				FDC0DE000000000000000012 /* TanqueLoopsCore */,
 			);
 			productName = "Tanque Studio";
 			productReference = FD31E3D82F184A4D003E0C4C /* Tanque Studio.app */;
@@ -250,6 +253,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				FD31E3EF2F1A0000003E0C4C /* XCRemoteSwiftPackageReference "DT-gRPC-Swift-Client" */,
+				FDC0DE000000000000000011 /* XCRemoteSwiftPackageReference "TanqueLoopsCore" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = FD31E3D92F184A4D003E0C4C /* Products */;
@@ -669,6 +673,14 @@
 				revision = 2e44f4f99e742709eb90cfd96ff3fe10198421c1;
 			};
 		};
+		FDC0DE000000000000000011 /* XCRemoteSwiftPackageReference "TanqueLoopsCore" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/skeptict/TanqueLoopsCore.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.0.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -676,6 +688,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = FD31E3EF2F1A0000003E0C4C /* XCRemoteSwiftPackageReference "DT-gRPC-Swift-Client" */;
 			productName = DrawThingsClient;
+		};
+		FDC0DE000000000000000012 /* TanqueLoopsCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FDC0DE000000000000000011 /* XCRemoteSwiftPackageReference "TanqueLoopsCore" */;
+			productName = TanqueLoopsCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
