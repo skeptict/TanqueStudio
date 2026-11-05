@@ -235,7 +235,18 @@ and verified against it first.
 1. **Focus Room with loops.** The sheet (source picker, Loop side), `ScoreFitter`, the Draw
    Things audio slider and the export. Verified by exporting a real LTX series with a loop at
    0% and at about 40% Draw Things audio and *listening* to both. A green build doesn't count
-   here; the movie has to be opened and played.
+   here; the movie has to be opened and played. **Done 2026-11-04:**
+   - **Render:** a 49-frame LTX 2.3 clip rendered in the app with its own audio.
+   - **0% export:** Ned exported dusk loop 04 at 0% and played it: "sounds as expected".
+     - The movie is 1.96 s at 25 fps, with 48 kHz stereo audio of the same length.
+     - Its comment holds the config plus a `score` record.
+     - Its audio correlates 0.9988 at lag 0 with a direct render of the loop.
+   - **The mix:** Ned heard the Draw Things audio under the loop at 40% and at 100%. This was
+     in ▶ Preview, which plays the same soundtrack Export writes; a 40% *movie* was not exported.
+     - That clip's audio has an RMS of 0.046 against the loop's 0.117, so 40% sits about 16 dB
+       under the loop.
+     - If quieter clips get lost, level-match Draw Things' audio before the slider.
+   - **Tests:** the gate is 580 passed / 8 skipped / 0 failed.
 2. **YuE2 source.** `YuE2Client` and Settings → Audio with Test, then the YuE2 side of the sheet.
    Verified live against the local server:
    - the scores project and a track created;

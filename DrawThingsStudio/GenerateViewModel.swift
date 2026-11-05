@@ -723,36 +723,51 @@ final class GenerateViewModel {
 
     /// Assemble the series into an H.264 .mp4 via a save panel. fps comes from the
     /// series config; when unset, per-family defaults apply (LTX 24, Wan 16, else 16).
-    func exportSeriesMovie(_ frames: [TSImage]) {
+    ///
+    /// With `soundtrack` (Score this clip), that replaces the clip's own audio,
+    /// which the score sheet has already mixed in if asked, and its record is
+    /// added to the movie's metadata.
+    func exportSeriesMovie(_ frames: [TSImage], soundtrack: ScoredSoundtrack? = nil) {
         guard !isExportingSeries, frames.count > 1 else { return }
-        let sorted = frames.sorted { ($0.batchIndex ?? 0) < ($1.batchIndex ?? 0) }
+        let sorted = Self.seriesOrder(frames)
         let slug = Self.seriesSlug(for: sorted)
         let fps = Self.seriesFPS(for: sorted)
         let urls = sorted.map { URL(fileURLWithPath: $0.filePath) }
         // The first frame's own configJSON is already DT-compatible metadata JSON
         // (ImageStorageManager.buildDTMetadataJSON) — carry it straight into the movie
         // rather than re-deriving it, the same way a still's config travels with it.
-        let comment = sorted.first?.configJSON
+        var comment = sorted.first?.configJSON
         // Read back off disk rather than held in memory: this button is pressed long
         // after the render, often in a later session. Nil for a series with no
         // soundtrack, including every clip rendered before 0.9.47.
-        let audio = ImageStorageManager.audioTrack(forSeries: sorted)
+        var audio = soundtrack == nil ? ImageStorageManager.audioTrack(forSeries: sorted) : nil
+        if let soundtrack {
+            audio = soundtrack.audio
+            comment = ScoreFitter.comment(comment, adding: soundtrack.record)
+        }
 
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.mpeg4Movie]
         panel.canCreateDirectories = true
-        panel.nameFieldStringValue = "\(slug).mp4"
+        panel.nameFieldStringValue = soundtrack == nil ? "\(slug).mp4" : "\(slug)-scored.mp4"
         panel.begin { [weak self] response in
             guard response == .OK, let output = panel.url else { return }
             Task { @MainActor [weak self] in
                 self?.runVideoExport(frameURLs: urls, fps: fps, audio: audio,
+                                     audioLabel: soundtrack?.label,
                                      comment: comment, to: output)
             }
         }
     }
 
+    /// A series in playback order.
+    static func seriesOrder(_ frames: [TSImage]) -> [TSImage] {
+        frames.sorted { ($0.batchIndex ?? 0) < ($1.batchIndex ?? 0) }
+    }
+
     private func runVideoExport(frameURLs: [URL], fps: Int32,
                                 audio: VideoAssembler.Audio?,
+                                audioLabel: String? = nil,
                                 comment: String?, to output: URL) {
         isExportingSeries = true
         seriesExportTask = Task {
@@ -763,7 +778,7 @@ final class GenerateViewModel {
                 // Say which, so a silent export is never a surprise found later
                 // in a video player.
                 self.transientWarning = "Video exported — \(frameURLs.count) frames at \(fps) fps"
-                    + (audio == nil ? ", no audio." : " with audio.")
+                    + (audioLabel.map { " with \($0)." } ?? (audio == nil ? ", no audio." : " with audio."))
             } catch is CancellationError {
                 self.transientWarning = "Video export cancelled."
             } catch {
@@ -822,7 +837,7 @@ final class GenerateViewModel {
     /// shared with the Render Queue — this only reconstructs a config from what
     /// the frames recorded. The two used to hold identical copies that agreed
     /// only by hand.
-    private static func seriesFPS(for frames: [TSImage]) -> Int32 {
+    static func seriesFPS(for frames: [TSImage]) -> Int32 {
         let meta = frames.first?.configJSON.flatMap { ImageStorageManager.decodeConfigJSON($0) }
         // Only the model matters. The saved `fps` is DT's SVD `fps_id`, not a
         // playback rate — reading it here is how a series could export at 5 fps.

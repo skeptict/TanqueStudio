@@ -1,0 +1,192 @@
+//
+//  ScoreFitter.swift
+//  TanqueStudio
+//
+//  Score this clip (Docs/yue2-score-clip-spec.md): turns a score into the one
+//  soundtrack `VideoAssembler` muxes, mixing in the clip's own Draw Things audio
+//  when the user asks for it.
+//
+//  Everything here works on 48 kHz stereo float buffers. The score sources
+//  produce that rate already; Draw Things' track is decoded and, when its rate
+//  or channel count differs, converted with AVAudioConverter, never assumed.
+//
+
+import Foundation
+import AVFoundation
+
+enum ScoreFitterError: LocalizedError {
+    case undecodable
+    case conversionFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .undecodable:      "The clip’s Draw Things audio couldn’t be read."
+        case .conversionFailed: "The clip’s Draw Things audio couldn’t be converted to 48 kHz stereo."
+        }
+    }
+}
+
+enum ScoreFitter {
+
+    static let sampleRate = 48_000.0
+
+    /// Two channels at `sampleRate`, the same length.
+    struct Stereo: Equatable {
+        var left: [Float]
+        var right: [Float]
+        var count: Int { left.count }
+
+        init(left: [Float], right: [Float]) {
+            precondition(left.count == right.count)
+            self.left = left
+            self.right = right
+        }
+
+        init(mono: [Float]) {
+            self.init(left: mono, right: mono)
+        }
+    }
+
+    // MARK: — Decode
+
+    /// Decodes a WAV (any rate, channel count or sample format AVAudioFile reads)
+    /// to 48 kHz stereo. Mono is copied to both sides; more than two channels
+    /// keep the first two.
+    static func decode(wav: Data) throws -> Stereo {
+        // AVAudioFile only reads files. The temp folder is inside the container,
+        // so the sandbox can't eat it, as it has eaten .wavs on the render path.
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("score-\(UUID().uuidString).wav")
+        try wav.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let file: AVAudioFile
+        do { file = try AVAudioFile(forReading: url) } catch { throw ScoreFitterError.undecodable }
+        let source = file.processingFormat
+        guard file.length > 0,
+              let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: AVAudioFrameCount(file.length)),
+              let chunk = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: 8192)
+        else { throw ScoreFitterError.undecodable }
+        // Read until the file says it's done. One `read(into:)` into a buffer
+        // the size of the whole file is NOT enough: on a 16,000-frame Float32
+        // WAV it returned 15,360 and reported success, silently cutting the end.
+        while file.framePosition < file.length {
+            do { try file.read(into: chunk) } catch { throw ScoreFitterError.undecodable }
+            let n = Int(chunk.frameLength)
+            guard n > 0 else { break }
+            let at = Int(input.frameLength)
+            for c in 0..<Int(source.channelCount) {
+                (input.floatChannelData![c] + at).update(from: chunk.floatChannelData![c], count: n)
+            }
+            input.frameLength += AVAudioFrameCount(n)
+        }
+        guard input.frameLength > 0 else { throw ScoreFitterError.undecodable }
+
+        let target = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!
+        if source.sampleRate == target.sampleRate {
+            let left = samples(input, channel: 0)
+            let right = source.channelCount > 1 ? samples(input, channel: 1) : left
+            return Stereo(left: left, right: right)
+        }
+        return try convert(input, to: target)
+    }
+
+    private static func samples(_ buffer: AVAudioPCMBuffer, channel: Int) -> [Float] {
+        guard let data = buffer.floatChannelData else { return [] }
+        return Array(UnsafeBufferPointer(start: data[channel], count: Int(buffer.frameLength)))
+    }
+
+    /// Resamples to `target`, calling the converter until it reports the end of
+    /// the stream rather than trusting one call to fill a pre-sized buffer.
+    private static func convert(_ input: AVAudioPCMBuffer, to target: AVAudioFormat) throws -> Stereo {
+        guard let converter = AVAudioConverter(from: input.format, to: target),
+              let chunk = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: 8192) else {
+            throw ScoreFitterError.conversionFailed
+        }
+        // Mono to stereo: copy the one channel to both sides rather than
+        // putting it on the left only.
+        if input.format.channelCount == 1 { converter.channelMap = [0, 0] }
+        var left: [Float] = [], right: [Float] = []
+        var fed = false
+        while true {
+            var error: NSError?
+            let status = converter.convert(to: chunk, error: &error) { _, outStatus in
+                if fed { outStatus.pointee = .endOfStream; return nil }
+                fed = true
+                outStatus.pointee = .haveData
+                return input
+            }
+            guard status != .error, error == nil else { throw ScoreFitterError.conversionFailed }
+            left += samples(chunk, channel: 0)
+            right += samples(chunk, channel: 1)
+            if status == .endOfStream || chunk.frameLength == 0 { break }
+        }
+        return Stereo(left: left, right: right)
+    }
+
+    // MARK: — Mix
+
+    /// The score, plus Draw Things' audio at `level` (0…1).
+    ///
+    /// At 0 the score simply replaces the clip's audio. Above 0 the two are
+    /// summed, Draw Things' side scaled by `level`, then clamped to ±1. The
+    /// result is always the score's length, which is the clip's: Draw Things'
+    /// track is cut or padded with silence to fit (LTX's runs a few ms short).
+    static func mix(score: Stereo, drawThings: Stereo?, level: Float) -> Stereo {
+        guard let drawThings, level > 0 else { return score }
+        var out = score
+        let n = min(score.count, drawThings.count)
+        for i in 0..<n {
+            out.left[i] = max(-1, min(1, out.left[i] + drawThings.left[i] * level))
+            out.right[i] = max(-1, min(1, out.right[i] + drawThings.right[i] * level))
+        }
+        return out
+    }
+
+    // MARK: — Encode
+
+    /// 16-bit PCM stereo WAV, the form `VideoAssembler` muxes.
+    static func track(_ stereo: Stereo) -> VideoAssembler.Audio {
+        let channels = 2
+        let byteCount = 44 + stereo.count * channels * 2
+        var data = Data(capacity: byteCount)
+        func str(_ s: String) { data.append(contentsOf: s.utf8) }
+        func u16(_ v: Int) { withUnsafeBytes(of: UInt16(v).littleEndian) { data.append(contentsOf: $0) } }
+        func u32(_ v: Int) { withUnsafeBytes(of: UInt32(v).littleEndian) { data.append(contentsOf: $0) } }
+        let rate = Int(sampleRate)
+        str("RIFF"); u32(byteCount - 8); str("WAVE")
+        str("fmt "); u32(16); u16(1); u16(channels)
+        u32(rate); u32(rate * channels * 2); u16(channels * 2); u16(16)
+        str("data"); u32(stereo.count * channels * 2)
+        for i in 0..<stereo.count {
+            for s in [stereo.left[i], stereo.right[i]] {
+                let v = Int16(max(-1, min(1, s)) * 32767)
+                withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) }
+            }
+        }
+        return VideoAssembler.Audio(wav: data, channels: channels, sampleRate: sampleRate)
+    }
+
+    // MARK: — Metadata
+
+    /// Adds the score's record to a movie's metadata comment under `"score"`.
+    ///
+    /// A series' comment is its first frame's config, a JSON object, so the
+    /// record goes in as one more key and the config stays readable as before.
+    /// A comment that isn't a JSON object is kept whole under `"config"`.
+    static func comment(_ existing: String?, adding record: [String: Any]) -> String? {
+        var root: [String: Any] = [:]
+        if let existing, !existing.isEmpty {
+            if let object = (try? JSONSerialization.jsonObject(with: Data(existing.utf8))) as? [String: Any] {
+                root = object
+            } else {
+                root["config"] = existing
+            }
+        }
+        root["score"] = record
+        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]) else {
+            return existing
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+}

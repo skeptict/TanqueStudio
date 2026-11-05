@@ -1384,6 +1384,9 @@ struct ActionsSection: View {
     @Bindable var vm: GenerateViewModel
     let modelContext: ModelContext
     @State private var flashApplied = false
+    /// Score this clip: the sheet's model, and the series it was opened for.
+    @State private var scoreModel: ScoreClipModel?
+    @State private var scoreFrames: [TSImage] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1455,11 +1458,28 @@ struct ActionsSection: View {
                 actionButton("Export Movie\u{2026}", enabled: !vm.isExportingSeries) {
                     vm.exportSeriesMovie(vm.seriesFrames)
                 }
+                actionButton("Score & Export Movie\u{2026}", enabled: !vm.isExportingSeries) {
+                    openScoreSheet()
+                }
+                .help("Give the movie a soundtrack from a TanqueLoops loop.")
                 if vm.isExportingSeries {
                     actionButton("Cancel Export", enabled: true, action: vm.cancelSeriesExport)
                 }
             }
         }
+        .sheet(item: $scoreModel) { model in
+            ScoreClipSheet(model: model) { soundtrack in
+                vm.exportSeriesMovie(scoreFrames, soundtrack: soundtrack)
+            }
+        }
+    }
+
+    private func openScoreSheet() {
+        let frames = GenerateViewModel.seriesOrder(vm.seriesFrames)
+        scoreFrames = frames
+        scoreModel = ScoreClipModel(frameCount: frames.count,
+                                    fps: GenerateViewModel.seriesFPS(for: frames),
+                                    drawThingsAudio: ImageStorageManager.audioTrack(forSeries: frames))
     }
 
     private func actionButton(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
