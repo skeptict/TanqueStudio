@@ -2,9 +2,9 @@
 //  ScoreClipSheet.swift
 //  TanqueStudio
 //
-//  Score this clip (Docs/yue2-score-clip-spec.md), phase 1: choose a
-//  TanqueLoops loop for a video series, hear it, and export the movie with it.
-//  The YuE2 source and its picker arrive in phase 2.
+//  Score this clip (Docs/yue2-score-clip-spec.md): give a video series a
+//  soundtrack from a TanqueLoops loop or a YuE2 Studio score, hear it, and
+//  export the movie with it. The YuE2 side lives in ScoreClipYuE2.swift.
 //
 
 import SwiftUI
@@ -37,6 +37,16 @@ final class ScoreClipModel: Identifiable {
         }
     }
 
+    enum Source: String, CaseIterable, Hashable {
+        case loop = "Loop"
+        case yue2 = "YuE2"
+    }
+
+    var source: Source = .loop {
+        didSet { if oldValue != source { stopPreview() } }
+    }
+    let yue2: YuE2ScoreModel
+
     let frameCount: Int
     let fps: Int32
     var duration: Double { Double(frameCount) / Double(max(fps, 1)) }
@@ -60,16 +70,30 @@ final class ScoreClipModel: Identifiable {
     private var previewEnd: Task<Void, Never>?
 
     init(frameCount: Int, fps: Int32, drawThingsAudio: VideoAssembler.Audio?,
-         library: LoopScoreSource = LoopScoreSource()) {
+         clipPrompt: String = "", trackName: String = "clip",
+         library: LoopScoreSource = LoopScoreSource(),
+         yue2: YuE2ScoreModel? = nil) {
         self.frameCount = frameCount
         self.fps = fps
         self.library = library
+        let duration = Double(frameCount) / Double(max(fps, 1))
+        self.yue2 = yue2 ?? YuE2ScoreModel(clipDuration: duration, clipPrompt: clipPrompt, trackName: trackName)
         if let drawThingsAudio {
             do { drawThings = try ScoreFitter.decode(wav: drawThingsAudio.wav) } catch {
                 drawThingsNote = "This clip has Draw Things audio, but it couldn’t be read, so the score will replace it."
             }
         }
         refresh()
+        // Nothing to pick on the loop side yet: start where something can be made.
+        if listing.items.isEmpty { source = .yue2 }
+    }
+
+    /// True when the chosen source has a score to export.
+    var hasScore: Bool {
+        switch source {
+        case .loop: selected != nil
+        case .yue2: yue2.song != nil && !yue2.isWorking
+        }
     }
 
     var selected: LoopScoreSource.Item? {
@@ -122,6 +146,22 @@ final class ScoreClipModel: Identifiable {
     // MARK: — The soundtrack
 
     func soundtrack() -> ScoredSoundtrack? {
+        switch source {
+        case .loop: loopSoundtrack()
+        case .yue2: yue2Soundtrack()
+        }
+    }
+
+    private func yue2Soundtrack() -> ScoredSoundtrack? {
+        guard hasScore, let score = yue2.excerpt() else { return nil }
+        let level = drawThings == nil ? 0 : Float(drawThingsLevel)
+        let mixed = ScoreFitter.mix(score: score, drawThings: drawThings, level: level)
+        var record = yue2.record
+        if drawThings != nil { record["drawThingsLevel"] = Double(level) }
+        return ScoredSoundtrack(audio: ScoreFitter.track(mixed), label: label, record: record)
+    }
+
+    private func loopSoundtrack() -> ScoredSoundtrack? {
         guard let item = selected else { return nil }
         let document = item.document
         let source = part.source
@@ -144,10 +184,17 @@ final class ScoreClipModel: Identifiable {
     /// What the export will say it did, e.g. "loop dusk loop 04 (chain, 68 bpm,
     /// ×0.34 from bar 1) + Draw Things audio at 40%".
     var label: String {
-        guard let document = selected?.document else { return "no loop chosen" }
-        let repeats = LoopScoreSource.repeats(document: document, source: part.source, duration: duration)
-        var text = "loop \(document.name) (\(LoopScoreSource.Record.label(part.source)), \(document.bpm) bpm, "
-            + String(format: "×%.2f", repeats) + " from bar \(startBar + 1))"
+        var text: String
+        switch source {
+        case .yue2:
+            guard yue2.song != nil else { return yue2.label }
+            text = yue2.label
+        case .loop:
+            guard let document = selected?.document else { return "no loop chosen" }
+            let repeats = LoopScoreSource.repeats(document: document, source: part.source, duration: duration)
+            text = "loop \(document.name) (\(LoopScoreSource.Record.label(part.source)), \(document.bpm) bpm, "
+                + String(format: "×%.2f", repeats) + " from bar \(startBar + 1))"
+        }
         if drawThings != nil {
             text += drawThingsLevel > 0
                 ? " + Draw Things audio at \(Int((drawThingsLevel * 100).rounded()))%"
@@ -193,10 +240,21 @@ struct ScoreClipSheet: View {
             header
             Divider().overlay(DashboardDS.border)
             VStack(alignment: .leading, spacing: 16) {
-                loopSection
-                if model.selected != nil {
-                    partSection
-                    startSection
+                Picker("Source", selection: $model.source) {
+                    ForEach(ScoreClipModel.Source.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .disabled(model.yue2.isWorking)
+                switch model.source {
+                case .loop:
+                    loopSection
+                    if model.selected != nil {
+                        partSection
+                        startSection
+                    }
+                case .yue2:
+                    ScoreClipYuE2Section(model: model.yue2)
                 }
                 drawThingsSection
             }
@@ -224,7 +282,11 @@ struct ScoreClipSheet: View {
             model.importLoops(urls)
             return true
         } isTargeted: { isDropTarget = $0 }
-        .onDisappear { model.stopPreview() }
+        .onDisappear {
+            model.stopPreview()
+            // Closed while a job runs (Close, Keep Job): stop waiting, leave the job.
+            model.yue2.stopWaiting()
+        }
     }
 
     // MARK: - Header / footer
@@ -251,13 +313,23 @@ struct ScoreClipSheet: View {
             HStack(spacing: 10) {
                 Button(model.isPreviewing ? "■ Stop" : "▶ Preview") { model.togglePreview() }
                     .buttonStyle(ScoreButtonStyle())
-                    .disabled(model.selected == nil)
+                    .disabled(!model.hasScore)
                     .help("Plays the soundtrack exactly as it will be exported.")
                 Spacer()
-                Button("Cancel") { dismiss() }
+                if model.yue2.runningJobID != nil {
+                    Button("Close, Keep Job") { dismiss() }
+                        .buttonStyle(ScoreButtonStyle())
+                        .help("Closes this sheet and leaves the job running in YuE2 Studio. Its score appears under Use an existing score when it’s done.")
+                }
+                Button("Cancel") {
+                    // Cancel means cancel: a running YuE2 job goes too.
+                    if model.yue2.runningJobID != nil { model.yue2.cancelJob() }
+                    dismiss()
+                }
                     .buttonStyle(ScoreButtonStyle())
                     .keyboardShortcut(.cancelAction)
-                let canExport = model.selected != nil
+                    .help(model.yue2.runningJobID != nil ? "Cancels the YuE2 job and closes." : "")
+                let canExport = model.hasScore
                 Button("Export Movie…") {
                     guard let soundtrack = model.soundtrack() else { return }
                     model.stopPreview()
@@ -380,7 +452,7 @@ struct ScoreClipSheet: View {
 
 /// Content-sized bordered button, as Compose uses (DashboardGhostButtonStyle is
 /// full-width).
-private struct ScoreButtonStyle: ButtonStyle {
+struct ScoreButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

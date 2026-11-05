@@ -810,7 +810,7 @@ final class GenerateViewModel {
 
     /// Filename slug from the series' prompt (first frame's configJSON), e.g.
     /// "A cat riding a bike" → "a-cat-riding-a-bike". Falls back to "video".
-    private static func seriesSlug(for frames: [TSImage]) -> String {
+    static func seriesSlug(for frames: [TSImage]) -> String {
         let prompt = frames.first?.configJSON
             .flatMap { ImageStorageManager.decodeConfigJSON($0) }?.prompt ?? ""
         var slug = ""

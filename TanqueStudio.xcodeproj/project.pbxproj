@@ -50,6 +50,7 @@
 				"Resources/LLMOperations/05-generate-from-concept.md",
 				"Resources/LLMOperations/06-describe-image.md",
 				"Resources/LLMOperations/07-tags-to-prose.md",
+				"Resources/LLMOperations/08-clip-to-score-style.md",
 				"Resources/PromptFragments/01-subject.md",
 				"Resources/PromptFragments/02-character-details.md",
 				"Resources/PromptFragments/03-wardrobe.md",

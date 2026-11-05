@@ -56,11 +56,21 @@ struct SettingsView: View {
     @State private var llmStatus: LLMStatus = .idle
     @State private var showDTHostHistory = false
     @State private var showLLMHostHistory = false
+    @State private var showYuE2HostHistory = false
+    @State private var yue2Status: YuE2TestStatus = .idle
+    @State private var yue2TestTask: Task<Void, Never>?
     @State private var revealSharedSecret = false
     @State private var connectionTestTask: Task<Void, Never>?
     @State private var llmTestTask: Task<Void, Never>?
 
     enum ConnectionStatus { case idle, testing, success, secretRequired, failure }
+
+    enum YuE2TestStatus {
+        case idle, testing
+        case success(String, ready: Bool)   // summary; false when the models are missing
+        case failure(String)
+        var isTesting: Bool { if case .testing = self { return true }; return false }
+    }
 
     enum LLMStatus {
         case idle, testing
@@ -301,6 +311,92 @@ struct SettingsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
                     .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
                         .strokeBorder(DashboardDS.border, lineWidth: 1))
+                }
+
+                // MARK: Audio
+                VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
+                    Text("AUDIO").settingsSectionLabel()
+                    VStack(spacing: 0) {
+                        HStack(spacing: TanqueDS.Spacing.xs) {
+                            Text("YuE2 Studio")
+                                .font(TanqueDS.Font.body)
+                                .foregroundStyle(DashboardDS.muted2)
+                            TextField(YuE2Client.defaultAddress, text: $settings.yue2BaseURL)
+                                .textFieldStyle(.plain)
+                                .font(TanqueDS.Font.body)
+                                .foregroundStyle(DashboardDS.text)
+                                .help("Where YuE2 Studio runs, for Score this clip. Leave blank for this Mac.")
+                                .onSubmit { settings.addYuE2Host(settings.yue2BaseURL) }
+                            Button { showYuE2HostHistory.toggle() } label: {
+                                Image(systemName: "chevron.down").font(.caption)
+                                    .foregroundStyle(DashboardDS.muted2)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Recent addresses")
+                            .popover(isPresented: $showYuE2HostHistory, arrowEdge: .bottom) {
+                                hostHistoryPopover(
+                                    history: settings.yue2HostHistory,
+                                    onSelect: { host in settings.yue2BaseURL = host; showYuE2HostHistory = false },
+                                    onDelete: { host in settings.yue2HostHistory.removeAll { $0 == host } },
+                                    onClear: { settings.yue2HostHistory = []; showYuE2HostHistory = false }
+                                )
+                            }
+                        }
+                        .padding(.horizontal, TanqueDS.Spacing.md)
+                        .padding(.vertical, TanqueDS.Spacing.sm)
+                        .background(DashboardDS.surf1)
+
+                        Rectangle().fill(DashboardDS.border).frame(height: 1)
+
+                        HStack {
+                            Button(action: testYuE2Connection) {
+                                Label("Test", systemImage: "music.note")
+                                    .font(TanqueDS.Font.body)
+                            }
+                            .disabled(yue2Status.isTesting)
+                            .help("Ask YuE2 Studio whether it is running and has its models.")
+                            if yue2Status.isTesting {
+                                Button("Cancel") { yue2TestTask?.cancel() }
+                                    .buttonStyle(SettingsButtonStyle())
+                            }
+                            Spacer()
+                            switch yue2Status {
+                            case .idle:    EmptyView()
+                            case .testing: ProgressView().scaleEffect(0.7)
+                            case .success(let summary, let ready):
+                                Label(summary, systemImage: ready ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundStyle(ready ? DashboardDS.green : DashboardDS.muted)
+                                    .font(TanqueDS.Font.body)
+                                    .lineLimit(2)
+                            case .failure:
+                                // Shown in full on its own row below: it carries the
+                                // command that starts YuE2, which must not be truncated.
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(DashboardDS.muted)
+                            }
+                        }
+                        .padding(.horizontal, TanqueDS.Spacing.md)
+                        .padding(.vertical, TanqueDS.Spacing.sm)
+                        .background(DashboardDS.surf1)
+
+                        if case .failure(let msg) = yue2Status {
+                            Text(msg)
+                                .font(TanqueDS.Font.bodySmall)
+                                .foregroundStyle(DashboardDS.muted2)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, TanqueDS.Spacing.md)
+                                .padding(.bottom, TanqueDS.Spacing.sm)
+                                .background(DashboardDS.surf1)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
+                        .strokeBorder(DashboardDS.border, lineWidth: 1))
+                    Text("Scores for Score this clip. YuE2’s model weights are CC BY-NC 4.0: non-commercial use only.")
+                        .font(TanqueDS.Font.bodySmall)
+                        .foregroundStyle(DashboardDS.muted)
                 }
 
                 // MARK: Image Folder
@@ -614,6 +710,27 @@ struct SettingsView: View {
             } onCancel: {
                 Task { @MainActor in llmStatus = .idle }
             }
+        }
+    }
+
+    private func testYuE2Connection() {
+        guard let url = YuE2Client.url(from: settings.yue2BaseURL) else {
+            yue2Status = .failure("That isn’t an address YuE2 Studio can be reached at.")
+            return
+        }
+        yue2Status = .testing
+        let entered = settings.yue2BaseURL
+        yue2TestTask = Task { @MainActor in
+            do {
+                let status = try await YuE2Client(baseURL: url).status()
+                guard !Task.isCancelled else { return }
+                yue2Status = .success(status.summary, ready: status.models.present)
+                settings.addYuE2Host(entered)
+            } catch {
+                guard !Task.isCancelled else { yue2Status = .idle; return }
+                yue2Status = .failure(error.localizedDescription)
+            }
+            if Task.isCancelled { yue2Status = .idle }
         }
     }
 

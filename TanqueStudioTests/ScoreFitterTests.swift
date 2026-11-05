@@ -178,4 +178,79 @@ final class ScoreFitterTests: XCTestCase {
         XCTAssertEqual(back.loop, .demo)
         XCTAssertEqual(back.exportSource, .pattern(.B))
     }
+
+    // MARK: — Excerpt (YuE2 scores)
+
+    /// A "song" whose sample i is i itself, so an excerpt shows where it came from.
+    private func ramp(seconds: Double) -> ScoreFitter.Stereo {
+        let n = Int(seconds * ScoreFitter.sampleRate)
+        let samples = (0..<n).map { Float($0) }
+        return ScoreFitter.Stereo(left: samples, right: samples.map { -$0 })
+    }
+
+    func testAnExcerptIsTheClipsLengthFromTheStart() {
+        let cut = ScoreFitter.excerpt(of: ramp(seconds: 47), start: 5, duration: 2, fadeIn: 0, fadeOut: 0)
+        XCTAssertEqual(cut.count, 96_000)
+        XCTAssertEqual(cut.left.first, 240_000)          // 5 s in
+        XCTAssertEqual(cut.left.last, 335_999)
+        XCTAssertEqual(cut.right.first, -240_000)        // channels stay apart
+    }
+
+    func testAnExcerptFadesInAndOut() {
+        let flat = ScoreFitter.Stereo(mono: [Float](repeating: 1, count: 48_000 * 4))
+        let cut = ScoreFitter.excerpt(of: flat, start: 0, duration: 2)
+        XCTAssertEqual(cut.left[0], 0)
+        XCTAssertEqual(cut.left[12_000], 0.5, accuracy: 0.001)   // halfway through the 0.5 s fade in
+        XCTAssertEqual(cut.left[48_000], 1)                      // the middle is untouched
+        XCTAssertEqual(cut.left[cut.count - 1], 0)
+        XCTAssertEqual(cut.left[cut.count - 1 - 12_000], 0.5, accuracy: 0.001)
+    }
+
+    func testAFadeIsAtMostHalfAShortClip() {
+        let flat = ScoreFitter.Stereo(mono: [Float](repeating: 1, count: 48_000))
+        let cut = ScoreFitter.excerpt(of: flat, start: 0, duration: 0.4)   // two 0.5 s fades won't fit
+        XCTAssertEqual(cut.count, 19_200)
+        XCTAssertEqual(cut.left[9_599], 1, accuracy: 0.001)    // peak in the middle
+        XCTAssertEqual(cut.left[0], 0)
+        XCTAssertEqual(cut.left[cut.count - 1], 0)
+    }
+
+    func testAStartTooLateMovesBackSoTheExcerptIsFull() {
+        let cut = ScoreFitter.excerpt(of: ramp(seconds: 10), start: 9.5, duration: 2, fadeIn: 0, fadeOut: 0)
+        XCTAssertEqual(cut.count, 96_000)
+        XCTAssertEqual(cut.left.last, 479_999)                  // ends on the song's last sample
+        XCTAssertEqual(ScoreFitter.excerptStart(songSeconds: 10, start: 9.5, duration: 2), 8)
+        XCTAssertEqual(ScoreFitter.excerptStart(songSeconds: 10, start: -3, duration: 2), 0)
+    }
+
+    func testASongShorterThanTheClipIsPaddedWithSilence() {
+        let cut = ScoreFitter.excerpt(of: ramp(seconds: 1), start: 0, duration: 3, fadeIn: 0, fadeOut: 0)
+        XCTAssertEqual(cut.count, 144_000)
+        XCTAssertEqual(cut.left[47_999], 47_999)
+        XCTAssertEqual(cut.left[48_000], 0)
+        XCTAssertEqual(cut.left.last, 0)
+    }
+
+    func testA24BitFLACAsYuE2WritesItDecodesToItsLength() throws {
+        // YuE2 Studio's songs are 48 kHz stereo FLAC from a 24-bit source.
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
+        let frames: AVAudioFrameCount = 48_000
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)!
+        buffer.frameLength = frames
+        for i in 0..<Int(frames) {
+            buffer.floatChannelData![0][i] = 0.5 * Float(sin(2 * .pi * 440 * Double(i) / 48_000))
+            buffer.floatChannelData![1][i] = 0.25 * Float(sin(2 * .pi * 220 * Double(i) / 48_000))
+        }
+        let url = scratch.appendingPathComponent("song.flac")
+        do {
+            let settings: [String: Any] = [AVFormatIDKey: kAudioFormatFLAC, AVSampleRateKey: 48_000,
+                                           AVNumberOfChannelsKey: 2, AVLinearPCMBitDepthKey: 24]
+            let file = try AVAudioFile(forWriting: url, settings: settings)
+            try file.write(from: buffer)
+        }
+        let song = try ScoreFitter.decode(wav: Data(contentsOf: url))
+        XCTAssertEqual(song.count, 48_000)
+        XCTAssertEqual(song.left.map(abs).max()!, 0.5, accuracy: 0.01)
+        XCTAssertEqual(song.right.map(abs).max()!, 0.25, accuracy: 0.01)
+    }
 }

@@ -14,7 +14,7 @@
 import Foundation
 import AVFoundation
 
-enum ScoreFitterError: LocalizedError {
+nonisolated enum ScoreFitterError: LocalizedError {
     case undecodable
     case conversionFailed
 
@@ -26,7 +26,7 @@ enum ScoreFitterError: LocalizedError {
     }
 }
 
-enum ScoreFitter {
+nonisolated enum ScoreFitter {
 
     static let sampleRate = 48_000.0
 
@@ -122,6 +122,44 @@ enum ScoreFitter {
             if status == .endOfStream || chunk.frameLength == 0 { break }
         }
         return Stereo(left: left, right: right)
+    }
+
+    // MARK: — Excerpt
+
+    /// `duration` seconds of `song` from `start`, faded in and out, for a
+    /// YuE2 score: songs run far longer than a clip, so the clip gets a cut.
+    ///
+    /// A start past the point where a full excerpt still fits moves back to
+    /// that point; a song shorter than the clip is padded with silence. Each
+    /// fade is at most half the excerpt, so a short clip still fades both ways.
+    static func excerpt(of song: Stereo, start: Double, duration: Double,
+                        fadeIn: Double = 0.5, fadeOut: Double = 0.5) -> Stereo {
+        let length = max(0, Int((duration * sampleRate).rounded()))
+        let latest = max(0, song.count - length)
+        let from = min(max(0, Int((start * sampleRate).rounded())), latest)
+        let available = min(length, song.count - from)
+        var left = [Float](repeating: 0, count: length)
+        var right = [Float](repeating: 0, count: length)
+        if available > 0 {
+            left.replaceSubrange(0..<available, with: song.left[from..<(from + available)])
+            right.replaceSubrange(0..<available, with: song.right[from..<(from + available)])
+        }
+        let fadeInSamples = min(Int(fadeIn * sampleRate), length / 2)
+        let fadeOutSamples = min(Int(fadeOut * sampleRate), length / 2)
+        for i in 0..<fadeInSamples {
+            let gain = Float(i) / Float(fadeInSamples)
+            left[i] *= gain; right[i] *= gain
+        }
+        for i in 0..<fadeOutSamples {
+            let gain = Float(i) / Float(fadeOutSamples)
+            left[length - 1 - i] *= gain; right[length - 1 - i] *= gain
+        }
+        return Stereo(left: left, right: right)
+    }
+
+    /// The start actually used for `start`, in seconds (see `excerpt`).
+    static func excerptStart(songSeconds: Double, start: Double, duration: Double) -> Double {
+        min(max(0, start), max(0, songSeconds - duration))
     }
 
     // MARK: — Mix

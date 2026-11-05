@@ -75,6 +75,21 @@ final class AppSettings {
     var llmHostHistory: [String] {
         didSet { UserDefaults.standard.set(llmHostHistory, forKey: "tanqueStudio.llmHostHistory") }
     }
+    var yue2HostHistory: [String] {
+        didSet { UserDefaults.standard.set(yue2HostHistory, forKey: "tanqueStudio.yue2HostHistory") }
+    }
+
+    // MARK: - YuE2 Studio (Score this clip)
+
+    /// YuE2 Studio's address. Empty means `YuE2Client.defaultAddress` (this Mac).
+    var yue2BaseURL: String {
+        didSet { UserDefaults.standard.set(yue2BaseURL, forKey: "tanqueStudio.yue2BaseURL") }
+    }
+    /// The "Tanque Studio scores" project on that server, cached so it isn't looked up by
+    /// name every time. Stale ids are harmless: `YuE2Client.scoresProject` falls back to the name.
+    var yue2ScoresProjectID: String {
+        didSet { UserDefaults.standard.set(yue2ScoresProjectID, forKey: "tanqueStudio.yue2ScoresProjectID") }
+    }
 
     // MARK: - Onboarding
 
@@ -199,6 +214,9 @@ final class AppSettings {
         castProjectParentFolder     = d.string(forKey: "tanqueStudio.castProjectParentFolder") ?? ""
         dtHostHistory  = d.stringArray(forKey: "tanqueStudio.dtHostHistory")  ?? []
         llmHostHistory = d.stringArray(forKey: "tanqueStudio.llmHostHistory") ?? []
+        yue2HostHistory     = d.stringArray(forKey: "tanqueStudio.yue2HostHistory") ?? []
+        yue2BaseURL         = d.string(forKey: "tanqueStudio.yue2BaseURL") ?? ""
+        yue2ScoresProjectID = d.string(forKey: "tanqueStudio.yue2ScoresProjectID") ?? ""
         storyStudioDefaultConfigName = d.string(forKey: "tanqueStudio.storyStudioDefaultConfigName") ?? ""
         screenTransition = ScreenTransitionStyle(storedRawValue: d.string(forKey: "tanqueStudio.screenTransition"))
     }
@@ -285,6 +303,14 @@ extension AppSettings {
         llmHostHistory.removeAll { $0 == h }
         llmHostHistory.insert(h, at: 0)
         if llmHostHistory.count > 10 { llmHostHistory = Array(llmHostHistory.prefix(10)) }
+    }
+
+    func addYuE2Host(_ host: String) {
+        let h = host.trimmingCharacters(in: .whitespaces)
+        guard !h.isEmpty else { return }
+        yue2HostHistory.removeAll { $0 == h }
+        yue2HostHistory.insert(h, at: 0)
+        if yue2HostHistory.count > 10 { yue2HostHistory = Array(yue2HostHistory.prefix(10)) }
     }
 }
 
