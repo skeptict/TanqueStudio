@@ -16,6 +16,10 @@ release notes and offers to download, install and relaunch.
 Updates come from this project's GitHub releases. Each one is signed, and the app refuses one
 whose signature doesn't match.
 
+**Installing asks for your Mac password or Touch ID.** macOS protects an app's files once it has
+been opened, so the updater needs an administrator's OK to replace them. On an account that
+isn't an administrator, download new versions by hand.
+
 **Update by hand this one time.** Versions 0.9.53 and earlier can't update themselves, so
 download 0.9.54 from the releases page as usual. From 0.9.54 on, the app finds newer releases
 itself. 0.9.54 has nothing newer to find until 0.9.55 is out, so until then Check for Updates
