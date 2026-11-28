@@ -162,6 +162,9 @@ struct TanqueStudioApp: App {
         // Both calls are idempotent and version-guarded.
         StoryFlowStorage.shared.migrateBuiltInsIfNeeded()
         StoryFlowStorage.shared.seedBuiltInsIfNeeded()
+
+        // Starts Sparkle's scheduler at launch rather than on first use of the menu.
+        _ = AppUpdater.shared
     }
 
     var body: some Scene {
@@ -183,6 +186,9 @@ struct TanqueStudioApp: App {
         // clipping — the tall ideal was never a real constraint.
         .windowResizability(.contentMinSize)
         .commands {
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesCommand(updater: AppUpdater.shared)
+            }
             CommandGroup(replacing: .help) {
                 HelpMenuCommands()
             }
