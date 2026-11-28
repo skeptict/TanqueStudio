@@ -2,7 +2,7 @@
 //  StyleBrowserView.swift
 //  TanqueStudio
 //
-//  Labs → Style Browser: the 414-style library as a grid of preview cards,
+//  Style Browser: the 414-style library as a grid of preview cards,
 //  rendered on the Draw Things server with one subject, one config and one seed
 //  per set. A native take on lumenastrum/clio-style-preview, whose web gallery
 //  hard-codes its subject.
@@ -12,7 +12,7 @@ import SwiftUI
 import AppKit
 
 struct StyleBrowserView: View {
-    /// Owned by DashboardRootView so a batch survives leaving Labs.
+    /// Owned by DashboardRootView so a batch survives leaving the Style Browser.
     @Bindable var controller: StyleBrowserController
     /// Read to snapshot a new set's config; written only by Send to Generate.
     let generateVM: GenerateViewModel
@@ -50,6 +50,7 @@ struct StyleBrowserView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: TanqueDS.Spacing.lg) {
+                header
                 if !controller.sets.isEmpty {
                     setBar
                 }
@@ -67,6 +68,7 @@ struct StyleBrowserView: View {
                 credit
             }
             .padding(.horizontal, 40)
+            .padding(.top, 32)
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -130,6 +132,24 @@ struct StyleBrowserView: View {
                 .keyboardShortcut(.defaultAction)
         } message: {
             Text("Only the list goes. The styles, and anything rendered from them, stay.")
+        }
+    }
+
+    // MARK: - Header
+
+    /// Same title block as Labs and the other sections.
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Style Browser")
+                    .font(TanqueDS.Font.monoSemiBold(18))
+                    .foregroundStyle(DashboardDS.text)
+                Text("One subject, rendered across \(controller.library.count) styles")
+                    .font(TanqueDS.Font.mono(11.5))
+                    .foregroundStyle(DashboardDS.muted)
+            }
+            Spacer()
+            HelpTopicLink(title: "Learn more…", topic: HelpTopicID.styleBrowser)
         }
     }
 
@@ -572,9 +592,11 @@ struct StyleBrowserView: View {
                 } else if controller.isPaused {
                     Button("Resume") { controller.resume() }
                         .buttonStyle(DashboardPrimaryButtonStyle())
+                        .help("Carries on with the styles still queued.")
                     Button("Cancel") { controller.cancel() }
                         .buttonStyle(DashboardGhostButtonStyle())
                         .fixedSize()
+                        .help("Ends the paused batch and empties the queue. Finished renders stay.")
                 } else {
                     let count = visiblePending.count
                     Button("Render visible (\(count))") {

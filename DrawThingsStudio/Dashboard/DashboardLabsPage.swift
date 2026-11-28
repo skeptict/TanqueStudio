@@ -14,9 +14,7 @@ struct DashboardLabsPage: View {
     /// after populating `generateVM`.
     let onNavigateToGenerate: () -> Void
     /// Owned by DashboardRootView: this page is rebuilt every time Labs is
-    /// entered, and a style batch has to outlive that.
-    let styleBrowser: StyleBrowserController
-    /// Root-owned for the same reason.
+    /// entered, and a running queue has to outlive that.
     let renderQueue: RenderQueueController
     /// Held by DashboardRootView so Labs reopens on the tab it was left on —
     /// this page itself is rebuilt on every visit.
@@ -30,7 +28,6 @@ struct DashboardLabsPage: View {
         case castStaging = "Cast & Staging"
         case storyStudio = "Story Studio"
         case renderQueue = "Render Queue"
-        case styleBrowser = "Style Browser"
         case writingDesk = "Writing Desk"
 
         /// The tabs to offer. Writing Desk is built on `RealityView`, which
@@ -81,10 +78,6 @@ struct DashboardLabsPage: View {
                                     onNavigateToGenerate: onNavigateToGenerate)
                 case .renderQueue:
                     RenderQueueView(controller: renderQueue)
-                case .styleBrowser:
-                    StyleBrowserView(controller: styleBrowser,
-                                     generateVM: generateVM,
-                                     onNavigateToGenerate: onNavigateToGenerate)
                 case .writingDesk:
                     if #available(macOS 15, *) {
                         WritingDeskView()

@@ -4,7 +4,7 @@ import SwiftData
 // MARK: - Navigation
 
 enum DashboardMode: Hashable {
-    case dashboard, focus, projects, labs, settings
+    case dashboard, focus, projects, styleBrowser, labs, settings
 }
 
 // MARK: - Toast (mirrors CommandDeckToast — this fork doesn't share code with
@@ -50,8 +50,8 @@ struct DashboardRootView: View {
     /// The one Generate session that persists its config between launches.
     @State private var generateVM = GenerateViewModel(configStore: .standard)
     @State private var storyFlowVM = StoryFlowViewModel()
-    /// Here rather than in Labs, which `.id(mode)` rebuilds on every visit: a
-    /// running style batch keeps going, and stays controllable, after leaving.
+    /// Here rather than in its own section, which `.id(mode)` rebuilds on every
+    /// visit: a running style batch keeps going, and stays controllable, after leaving.
     @State private var styleBrowser = StyleBrowserController()
     /// Here for the same reason: an Assist run keeps going after leaving Generate.
     @State private var assist = AssistController()
@@ -181,11 +181,14 @@ struct DashboardRootView: View {
             FocusRoomView(vm: generateVM, assist: assist, modelContext: modelContext, onSelectImage: selectGalleryImage)
         case .projects:
             DTProjectBrowserView(vm: generateVM, onNavigateToGenerate: { navigate(to: .focus) })
+        case .styleBrowser:
+            StyleBrowserView(controller: styleBrowser,
+                             generateVM: generateVM,
+                             onNavigateToGenerate: { navigate(to: .focus) })
         case .labs:
             DashboardLabsPage(storyFlowVM: storyFlowVM,
                               generateVM: generateVM,
                               onNavigateToGenerate: { navigate(to: .focus) },
-                              styleBrowser: styleBrowser,
                               renderQueue: renderQueue,
                               selectedTab: $labsTab)
         case .settings:
@@ -198,6 +201,8 @@ struct DashboardRootView: View {
     private var navActivity: [DashboardMode: String] {
         var activity: [DashboardMode: String] = [:]
         if assist.isProcessing { activity[.focus] = "Assist is running" }
+        if styleBrowser.isRunning { activity[.styleBrowser] = "Style Browser is rendering" }
+        else if styleBrowser.isPaused { activity[.styleBrowser] = "Style Browser batch is paused" }
         return activity
     }
 
@@ -222,6 +227,7 @@ struct DashboardRootView: View {
         case .dashboard: break
         case .focus: crumbs.append(.init(id: .focus, label: "Focus Room"))
         case .projects: crumbs.append(.init(id: .projects, label: "Projects"))
+        case .styleBrowser: crumbs.append(.init(id: .styleBrowser, label: "Style Browser"))
         case .labs: crumbs.append(.init(id: .labs, label: "Labs"))
         case .settings: crumbs.append(.init(id: .settings, label: "Settings"))
         }

@@ -26,6 +26,7 @@ enum HelpTopicID {
     static let img2imgMoodboard = "img2img-moodboard"
     static let video           = "video"
     static let dtBrowser       = "dt-browser"
+    static let styleBrowser    = "style-browser"
     static let storyFlow       = "storyflow"
     static let storyStudio     = "story-studio"
     static let troubleshooting = "troubleshooting"
@@ -58,6 +59,7 @@ enum HelpLibrary {
         HelpTopicID.img2imgMoodboard,
         HelpTopicID.video,
         HelpTopicID.dtBrowser,
+        HelpTopicID.styleBrowser,
         HelpTopicID.storyFlow,
         HelpTopicID.storyStudio,
         HelpTopicID.troubleshooting,

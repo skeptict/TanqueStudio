@@ -51,11 +51,12 @@ enum ScreenTransitionStyle: String, CaseIterable, Identifiable {
     /// comes back from the left.
     static func order(of mode: DashboardMode) -> Int {
         switch mode {
-        case .dashboard: 0
-        case .focus:     1
-        case .projects:  2
-        case .labs:      3
-        case .settings:  4
+        case .dashboard:    0
+        case .focus:        1
+        case .projects:     2
+        case .styleBrowser: 3
+        case .labs:         4
+        case .settings:     5
         }
     }
 

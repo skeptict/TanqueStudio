@@ -22,7 +22,7 @@ The app opens on a **Dashboard** home screen rather than dropping straight into 
 - **System card** — live Draw Things connection, LLM Assist status, storage used
 - **Quick Start** — preset prompts/models that jump straight into a fresh session
 - **Recent Generations** strip and **Projects** / **Labs** mini-lists
-- A persistent top nav (**Project Browser** · **Labs** · **Settings**) reachable from every screen, not just from the Dashboard
+- A persistent top nav (**Generate** · **Project Browser** · **Style Browser** · **Labs** · **Settings**) reachable from every screen, not just from the Dashboard. A small dot beside **Generate** or **Style Browser** means work is still running there — an Assist request, or a style batch
 
 Opening a session (or clicking any image) enters a **Focus Room**: a full-bleed canvas + filmstrip below it, with all generation controls tucked into a single collapsible drawer on the right (Prompt, Assist, Model, Parameters, LoRAs, img2img & Moodboard, Actions) instead of stacked side panels. The feature set is the same one detailed below — same `GenerateViewModel`, same gRPC transport — just delivered through the drawer instead of dedicated left/right panels.
 
@@ -104,6 +104,20 @@ Browse Draw Things project databases directly from the app.
 
 ---
 
+### Style Browser
+
+A library of 414 art-style prompts across ten traditions (Photography, 3D Render, Anime, Painting, Drawing, Comics, Cover Art, Cartoon, Digital Painting, Design), shown as a grid of preview cards rendered with *your* subject — a native take on [clio-style-preview](https://github.com/lumenastrum/clio-style-preview), whose web gallery uses a single fixed subject.
+
+- A **set** is one subject, rendered with a snapshot of the Generate session's model and settings and one shared seed, so the previews compare like for like. New subject or new settings → new set; old sets stay browsable
+- Describe the subject only — no "photo of" or "oil painting of". Every style brings its own medium
+- Its own section in the top bar, beside Generate and Project Browser, and a tile on the Dashboard
+- Render one card, a filtered section, or the whole library; pause, resume, or cancel; a style that fails never stops the rest. A batch keeps running when you go to another section, and the top bar shows a dot beside **Style Browser** while it renders or sits paused
+- Each preview is a PNG with its prompt and config embedded in Draw Things' own format. Dragging it onto Draw Things' canvas brings in the image only; to load its settings too, open it in Draw Things with **Select From Files**. Copy the style or the full prompt, re-render, or **Send to Generate** to carry the prompt, model, size and seed to the Focus Room
+- Previews live in the app's own Application Support folder — they never appear in Recent Generations or the filmstrip
+- Star styles into **Favorites** or your own named **collections**, then filter the grid to one and render just that
+
+---
+
 ### StoryFlow (Labs)
 
 A visual workflow editor for authoring Draw Things automation without hand-writing JSON.
@@ -146,18 +160,6 @@ Batch rendering across a matrix of prompts, models, LoRAs, and settings — the 
 - Run, pause between jobs, and resume; a job that fails (unknown model, a server hiccup) never aborts the ones after it
 - Every job's config and prompt are captured as a full standalone snapshot, so a row stays reproducible even after the axes that produced it change
 
-### Style Browser (Labs)
-
-A library of 414 art-style prompts across ten traditions (Photography, 3D Render, Anime, Painting, Drawing, Comics, Cover Art, Cartoon, Digital Painting, Design), shown as a grid of preview cards rendered with *your* subject — a native take on [clio-style-preview](https://github.com/lumenastrum/clio-style-preview), whose web gallery uses a single fixed subject.
-
-- A **set** is one subject, rendered with a snapshot of the Generate session's model and settings and one shared seed, so the previews compare like for like. New subject or new settings → new set; old sets stay browsable
-- Describe the subject only — no "photo of" or "oil painting of". Every style brings its own medium
-- Render one card, a filtered section, or the whole library; pause, resume, or cancel; a style that fails never stops the rest. A batch keeps running if you leave Labs
-- Each preview is a PNG with its prompt and config embedded in Draw Things' own format. Dragging it onto Draw Things' canvas brings in the image only; to load its settings too, open it in Draw Things with **Select From Files**. Copy the style or the full prompt, re-render, or **Send to Generate** to carry the prompt, model, size and seed to the Focus Room
-- Previews live in the app's own Application Support folder — they never appear in Recent Generations or the filmstrip
-- Star styles into **Favorites** or your own named **collections**, then filter the grid to one and render just that
-
----
 
 ### Settings
 
@@ -220,8 +222,8 @@ DrawThingsStudio/
 │   └── AppSettings.swift              # @Observable settings singleton (UserDefaults)
 │
 ├── Dashboard (default navigation as of v0.9.25)
-│   ├── DashboardRootView.swift        # WindowGroup root: mode switch (dashboard/focus/projects/labs/settings)
-│   ├── DashboardTopBar.swift          # Wordmark, breadcrumb, persistent Project Browser/Labs/Settings nav
+│   ├── DashboardRootView.swift        # WindowGroup root: mode switch (dashboard/focus/projects/styleBrowser/labs/settings)
+│   ├── DashboardTopBar.swift          # Wordmark, breadcrumb, persistent nav with a running-work dot
 │   ├── DashboardHomeView.swift        # Continue/System/Quick Start/Recent Generations/Projects+Labs cards
 │   ├── FocusRoomView.swift            # Full-bleed canvas + filmstrip; Paint/Crop/Color-Draw edit modes, scrubber
 │   ├── DashboardFocusPanels.swift     # Focus Room's accordion drawer (Prompt/Assist/Model/Parameters/LoRAs/img2img/Actions)
@@ -230,6 +232,7 @@ DrawThingsStudio/
 │
 ├── Generate (business logic; the UI lives in the Dashboard/Focus Room above)
 │   ├── GenerateViewModel.swift        # @MainActor @Observable ViewModel — the app's single Generate session
+│   ├── AssistController.swift         # Assist's state and running request, root-owned so a run outlives Generate
 │   ├── ConfigPickerSheet.swift        # "Saved Configs" sheet: bundled community presets + imported custom_configs.json
 │   ├── GalleryStripView.swift         # Resizable gallery column
 │   └── ImageStorageManager.swift      # Writes PNG + thumbnail, creates TSImage
@@ -238,6 +241,13 @@ DrawThingsStudio/
 │   ├── DTProjectDatabase.swift        # SQLite + FlatBuffer reader
 │   ├── DTProjectBrowserView.swift     # 3-column HSplitView browser
 │   └── DTProjectBrowserViewModel.swift
+│
+├── Style Browser
+│   ├── Resources/StyleLibrary/clio-styles.json  # Upstream styles.json, unmodified (414 styles)
+│   ├── StyleLibrary.swift             # Library loading, sections, prompt template, filenames
+│   ├── StyleBrowserStore.swift        # Sets on disk: set.json, images/, thumbs/
+│   ├── StyleBrowserController.swift   # Sequential per-style renders, pause/resume/cancel
+│   └── StyleBrowserView.swift         # Set bar, filters, card grid, detail sheet
 │
 ├── StoryFlow (Labs)
 │   ├── StoryFlowEngine.swift          # Accumulator engine: config + prompt, Loop/EndLoop, canvas ops
@@ -266,13 +276,6 @@ DrawThingsStudio/
 │   ├── RenderQueueExpander.swift      # Pure matrix → job-list expansion (axes × base config/prompt)
 │   ├── RenderQueueController.swift    # Runs pending jobs, one direct render call per job
 │   └── RenderQueueView.swift          # Base config, axis editor, job list (prune/reorder/pause/run)
-│
-├── Style Browser (Labs)
-│   ├── Resources/StyleLibrary/clio-styles.json  # Upstream styles.json, unmodified (414 styles)
-│   ├── StyleLibrary.swift             # Library loading, sections, prompt template, filenames
-│   ├── StyleBrowserStore.swift        # Sets on disk: set.json, images/, thumbs/
-│   ├── StyleBrowserController.swift   # Sequential per-style renders, pause/resume/cancel
-│   └── StyleBrowserView.swift         # Set bar, filters, card grid, detail sheet
 │
 ├── Settings
 │   └── SettingsView.swift

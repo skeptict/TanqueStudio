@@ -54,7 +54,7 @@ private let featureTiles: [FeatureTile] = [
     .init(name: "Project Browser", description: "Browse Draw Things projects",
           icon: "folder", destination: .mode(.projects)),
     .init(name: "Style Browser", description: "Render a prompt across styles",
-          icon: "paintpalette", destination: .labs(.styleBrowser)),
+          icon: "paintpalette", destination: .mode(.styleBrowser)),
     .init(name: "Writing Desk", description: "Write in a 3D den",
           icon: "keyboard", destination: .labs(.writingDesk)),
 ].filter { tile in

@@ -97,6 +97,7 @@ struct DashboardTopBar: View {
         HStack(spacing: 18) {
             navButton("Generate", target: .focus)
             navButton("Project Browser", target: .projects)
+            navButton("Style Browser", target: .styleBrowser)
             navButton("Labs", target: .labs)
             navButton("Settings", target: .settings)
         }

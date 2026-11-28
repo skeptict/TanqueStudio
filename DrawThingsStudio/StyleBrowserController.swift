@@ -6,8 +6,8 @@
 //  style, sequential, each inside its own try/catch so one bad style can't stop
 //  the rest. Modeled on RenderQueueController.
 //
-//  Owned by DashboardRootView, not the Labs tab, so a batch keeps running — and
-//  stays controllable — after the user leaves Labs. RenderQueueController is
+//  Owned by DashboardRootView, not its section, so a batch keeps running — and
+//  stays controllable — after the user leaves it. RenderQueueController is
 //  owned the same way, for the same reason.
 //
 
@@ -46,7 +46,7 @@ final class StyleBrowserController {
     private(set) var sets: [StyleBrowserSet] = []
     var selectedSetID: UUID?
     /// The grid's filters. Kept here rather than in the view so they survive leaving
-    /// Labs, like the selected set and the batch itself.
+    /// the Style Browser, like the selected set and the batch itself.
     var searchText = ""
     var section: String?
     var renderedOnly = false
