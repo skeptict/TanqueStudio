@@ -24,7 +24,7 @@ struct StyleBrowserSet: Codable, Identifiable {
     let seed: Int
     /// The Generate config at the moment the set was created, never changed after.
     let configJSON: String
-    /// Keyed by style name.
+    /// Keyed by style key — for a bundled style, its bundled name, as it always was.
     var renders: [String: StyleRender]
 
     /// Snapshot the live Generate session. The adjustments are the ones
@@ -67,11 +67,12 @@ struct StyleBrowserSet: Codable, Identifiable {
 }
 
 /// A named list of styles — Favorites, or one of the user's own. Shared by every set:
-/// it's about which styles, not which subject. Keyed by full style name, which is
-/// stable while the bundled library stays byte-identical to upstream.
+/// it's about which styles, not which subject.
 struct StyleCollection: Codable, Identifiable, Hashable {
     let id: UUID
     var name: String
+    /// Style keys. Named for what they were before keys existed — a bundled style's
+    /// key is still its bundled name, so older files read unchanged.
     var styleNames: [String]
 
     /// Favorites always exists and can't be renamed or deleted.
@@ -89,6 +90,9 @@ struct StyleRender: Codable, Hashable {
     var thumb: String?
     var renderedAt: Date
     var errorMessage: String?
+    /// The style paragraph the render was made from, so a card can say when you've
+    /// edited the style since. Nil in sets made before this existed.
+    var stylePrompt: String?
 }
 
 struct StyleBrowserStore {
@@ -145,7 +149,7 @@ struct StyleBrowserStore {
     /// Rendered means the file is on disk, not just that set.json says so — a re-run
     /// after a crash between the PNG write and the set.json write picks it up again.
     func isRendered(_ style: StyleEntry, in set: StyleBrowserSet) -> Bool {
-        guard let file = set.renders[style.name]?.file else { return false }
+        guard let file = set.renders[style.key]?.file else { return false }
         return FileManager.default.fileExists(atPath: url(for: file, in: set).path)
     }
 
@@ -160,6 +164,30 @@ struct StyleBrowserStore {
         let dir = directory(for: set)
         guard FileManager.default.fileExists(atPath: dir.path) else { return }
         try FileManager.default.removeItem(at: dir)
+    }
+
+    // MARK: - Your styles
+
+    private var overlayURL: URL { root.appendingPathComponent("user-styles.json") }
+
+    /// Your changes to the library. A missing file is an empty overlay; one that
+    /// exists but won't decode throws, so it's never quietly overwritten.
+    func loadOverlay() throws -> StyleLibraryOverlay {
+        guard FileManager.default.fileExists(atPath: overlayURL.path) else { return .empty }
+        return try Self.decoder.decode(StyleLibraryOverlay.self, from: Data(contentsOf: overlayURL))
+    }
+
+    func saveOverlay(_ overlay: StyleLibraryOverlay) throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try Self.encoder.encode(overlay).write(to: overlayURL, options: .atomic)
+    }
+
+    /// Removes a render's files that a newer render no longer points at — a renamed
+    /// style of yours re-renders under its new name.
+    func removeFiles(of render: StyleRender, in set: StyleBrowserSet) {
+        for path in [render.file, render.thumb].compactMap({ $0 }) {
+            try? FileManager.default.removeItem(at: url(for: path, in: set))
+        }
     }
 
     // MARK: - Collections
@@ -183,7 +211,7 @@ struct StyleBrowserStore {
     /// Writes the PNG (prompt and config embedded) and its thumbnail.
     func writeRender(_ image: NSImage, for style: StyleEntry, in set: StyleBrowserSet,
                      config: DrawThingsGenerationConfig, prompt: String) throws -> StyleRender {
-        let name = StyleLibrary.safeFileName(style.name)
+        let name = StyleLibrary.fileStem(for: style)
         let file = "images/\(name).png"
         let thumb = "thumbs/\(name).jpg"
         let fm = FileManager.default
@@ -193,6 +221,7 @@ struct StyleBrowserStore {
         try ImageStorageManager.writePNG(image, to: url(for: file, in: set), config: config, prompt: prompt)
         let thumbData = ImageStorageManager.makeThumbnailData(from: image, maxDimension: 512)
         try thumbData?.write(to: url(for: thumb, in: set), options: .atomic)
-        return StyleRender(file: file, thumb: thumbData == nil ? nil : thumb, renderedAt: Date())
+        return StyleRender(file: file, thumb: thumbData == nil ? nil : thumb, renderedAt: Date(),
+                           stylePrompt: style.prompt)
     }
 }

@@ -33,6 +33,12 @@ struct StyleBrowserView: View {
     @State private var namePrompt: CollectionNamePrompt?
     @State private var collectionName = ""
     @State private var collectionPendingDelete: StyleCollection?
+    /// Adding a style, or editing one.
+    @State private var editorTarget: StyleEditorTarget?
+    @State private var stylePendingRemoval: StyleEntry?
+    @State private var stylePendingRevert: StyleEntry?
+    @State private var showRestoreDefaults = false
+    @State private var styleActionError: String?
 
     private enum CollectionNamePrompt: Identifiable {
         case new(seed: StyleEntry?)
@@ -75,7 +81,7 @@ struct StyleBrowserView: View {
         .background(DashboardDS.bg)
         .sheet(item: $detailStyle) { style in
             if let set = controller.selectedSet {
-                StyleDetailSheet(style: style, set: set, controller: controller,
+                StyleDetailSheet(opened: style, set: set, controller: controller,
                                  onSendToGenerate: { sendToGenerate(style, set: set) })
             }
         }
@@ -132,6 +138,125 @@ struct StyleBrowserView: View {
                 .keyboardShortcut(.defaultAction)
         } message: {
             Text("Only the list goes. The styles, and anything rendered from them, stay.")
+        }
+        .sheet(item: $editorTarget) { target in
+            StyleEditorSheet(target: target, controller: controller)
+        }
+        .confirmationDialog(
+            "Delete \u{201C}\(stylePendingRemoval?.name ?? "")\u{201D}?",
+            isPresented: Binding(get: { stylePendingRemoval != nil },
+                                 set: { if !$0 { stylePendingRemoval = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete Style", role: .destructive) {
+                if let style = stylePendingRemoval { perform { try controller.removeStyle(style) } }
+                stylePendingRemoval = nil
+            }
+            Button("Cancel", role: .cancel) { stylePendingRemoval = nil }
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            Text("Your style goes, and leaves your collections. This can't be undone. Images already rendered from it stay in their sets' folders.")
+        }
+        .confirmationDialog(
+            "Revert \u{201C}\(stylePendingRevert?.name ?? "")\u{201D} to the original?",
+            isPresented: Binding(get: { stylePendingRevert != nil },
+                                 set: { if !$0 { stylePendingRevert = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Revert to Original", role: .destructive) {
+                if let style = stylePendingRevert { perform { try controller.revertToOriginal(style) } }
+                stylePendingRevert = nil
+            }
+            Button("Cancel", role: .cancel) { stylePendingRevert = nil }
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            if let style = stylePendingRevert, let original = controller.original(of: style) {
+                Text("Your edit is discarded and the style goes back to \u{201C}\(original.name)\u{201D} in \(original.section), as shipped. This can't be undone.")
+            }
+        }
+        .confirmationDialog(
+            "Restore the default styles?",
+            isPresented: $showRestoreDefaults, titleVisibility: .visible
+        ) {
+            Button("Restore Default Styles", role: .destructive) {
+                perform { try controller.restoreDefaultStyles() }
+            }
+            Button("Cancel", role: .cancel) {}
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            Text(restoreDefaultsMessage)
+        }
+    }
+
+    // MARK: - Your styles
+
+    /// Runs a style change; a failure is shown in the filter area rather than dropped.
+    private func perform(_ change: () throws -> Void) {
+        do {
+            try change()
+            styleActionError = nil
+        } catch {
+            styleActionError = error.localizedDescription
+        }
+    }
+
+    private var restoreDefaultsMessage: String {
+        let o = controller.overlay
+        var parts: [String] = []
+        if !o.added.isEmpty { parts.append("\(o.added.count) style\(o.added.count == 1 ? "" : "s") you added will be deleted") }
+        if !o.edits.isEmpty { parts.append("\(o.edits.count) edited style\(o.edits.count == 1 ? "" : "s") will go back to the original") }
+        if !o.hidden.isEmpty { parts.append("\(o.hidden.count) hidden style\(o.hidden.count == 1 ? "" : "s") will come back") }
+        return parts.joined(separator: "; ") + ". This can't be undone. Rendered images stay."
+    }
+
+    /// Edit, revert, remove or bring back — the right-click items for one style.
+    @ViewBuilder
+    private func styleMenuItems(for style: StyleEntry) -> some View {
+        if controller.isHidden(style) {
+            Button("Unhide Style") { perform { try controller.unhide(style) } }
+        } else {
+            Button("Edit Style…") { editorTarget = .edit(style) }
+            if controller.origin(of: style) == .edited {
+                Button("Revert to Original…") { stylePendingRevert = style }
+            }
+            if style.isUserAdded {
+                Button("Delete Style…", role: .destructive) { stylePendingRemoval = style }
+            } else {
+                Button("Hide Style") { perform { try controller.removeStyle(style) } }
+            }
+        }
+    }
+
+    private var sourcePills: some View {
+        HStack(spacing: 2) {
+            ForEach(StyleSourceFilter.allCases) { filter in
+                pill(sourceTitle(filter), active: controller.source == filter) { controller.source = filter }
+                    .help(sourceHelp(filter))
+            }
+        }
+        .padding(4)
+        .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(DashboardDS.border, lineWidth: 1))
+        .fixedSize()
+    }
+
+    private func sourceTitle(_ filter: StyleSourceFilter) -> String {
+        switch filter {
+        case .all: return "All"
+        case .mine:
+            let count = controller.overlay.added.count + controller.overlay.edits.count
+            return count == 0 ? "Mine" : "Mine (\(count))"
+        case .hidden:
+            let count = controller.overlay.hidden.count
+            return count == 0 ? "Hidden" : "Hidden (\(count))"
+        }
+    }
+
+    private func sourceHelp(_ filter: StyleSourceFilter) -> String {
+        switch filter {
+        case .all: return "Every style in the library."
+        case .mine: return "Only styles you added or edited."
+        case .hidden: return "Bundled styles you hid. Right-click one to bring it back."
         }
     }
 
@@ -361,8 +486,14 @@ struct StyleBrowserView: View {
     private func visibleStyles(in set: StyleBrowserSet) -> [StyleEntry] {
         let query = controller.searchText.trimmingCharacters(in: .whitespaces)
         let members = controller.selectedCollection.map { Set($0.styleNames) }
-        return controller.library.filter { style in
-            (members?.contains(style.name) ?? true)
+        let source: [StyleEntry]
+        switch controller.source {
+        case .all: source = controller.library
+        case .mine: source = controller.library.filter { controller.origin(of: $0) != .bundled }
+        case .hidden: source = controller.hiddenStyles
+        }
+        return source.filter { style in
+            (members?.contains(style.key) ?? true)
             && (controller.section == nil || style.section == controller.section)
             && (query.isEmpty || style.name.localizedCaseInsensitiveContains(query)
                 || style.prompt.localizedCaseInsensitiveContains(query))
@@ -374,7 +505,7 @@ struct StyleBrowserView: View {
     private var visiblePending: [StyleEntry] {
         guard let set = controller.selectedSet else { return [] }
         return controller.store.pending(visibleStyles(in: set), in: set)
-            .filter { !controller.isQueued($0) && $0 != controller.currentStyle }
+            .filter { !controller.isQueued($0) && !controller.isCurrent($0) && !controller.isHidden($0) }
     }
 
     /// True while the selected set is the one with a running or paused queue.
@@ -407,10 +538,29 @@ struct StyleBrowserView: View {
                         .foregroundStyle(DashboardDS.muted2)
                 }
                 Spacer()
+                Button { editorTarget = .add } label: {
+                    Label("New style", systemImage: "plus")
+                }
+                .buttonStyle(DashboardGhostButtonStyle())
+                .fixedSize()
+                .help("Add a style of your own: a name, a style paragraph and a category.")
                 collectionMenu
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 sectionPills
+            }
+            HStack(spacing: TanqueDS.Spacing.md) {
+                sourcePills
+                if !controller.overlay.isEmpty {
+                    Button("Restore default styles…") { showRestoreDefaults = true }
+                        .buttonStyle(.dashboardPlain)
+                        .font(TanqueDS.Font.bodySmall)
+                        .foregroundStyle(DashboardDS.muted2)
+                        .help("Undo every style you added, edited or hid, after asking.")
+                }
+            }
+            if let error = styleActionError ?? controller.stylesError {
+                Text(error).font(TanqueDS.Font.bodySmall).foregroundStyle(DashboardDS.red)
             }
             if let collection = controller.selectedCollection,
                case let missing = controller.missingStyles(in: collection), !missing.isEmpty {
@@ -669,18 +819,25 @@ struct StyleBrowserView: View {
                           alignment: .leading, spacing: 16) {
                     ForEach(styles) { style in
                         StyleCard(style: style,
-                                  render: set.renders[style.name],
+                                  render: set.renders[style.key],
                                   thumbURL: thumbURL(for: style, in: set),
-                                  renderedAt: set.renders[style.name]?.renderedAt,
-                                  isRendering: controller.currentStyle == style && controller.isRunning
+                                  renderedAt: set.renders[style.key]?.renderedAt,
+                                  isRendering: controller.isCurrent(style) && controller.isRunning
                                       && controller.runningSetID == set.id,
                                   queuePosition: controller.runningSetID == set.id
                                       ? controller.queuePosition(of: style) : nil,
-                                  aspect: aspect) {
+                                  aspect: aspect,
+                                  origin: controller.origin(of: style),
+                                  isHidden: controller.isHidden(style),
+                                  editedSinceRender: controller.isEditedSinceRender(style, in: set)) {
                             cardTapped(style, in: set)
                         }
                         .overlay(alignment: .topTrailing) { favoriteStar(style).padding(6) }
-                        .contextMenu { collectionMenuItems(for: style) }
+                        .contextMenu {
+                            styleMenuItems(for: style)
+                            Divider()
+                            collectionMenuItems(for: style)
+                        }
                     }
                 }
             }
@@ -688,6 +845,12 @@ struct StyleBrowserView: View {
     }
 
     private var emptyGridMessage: String {
+        if controller.source == .mine, controller.overlay.added.isEmpty, controller.overlay.edits.isEmpty {
+            return "You haven't added or edited any styles yet. New style adds one; right-click a card to edit it."
+        }
+        if controller.source == .hidden, controller.overlay.hidden.isEmpty {
+            return "No hidden styles. Right-click a card and choose Hide Style to take it out of the grid."
+        }
         if let collection = controller.selectedCollection, collection.styleNames.isEmpty {
             return "Nothing in \u{201C}\(collection.name)\u{201D} yet. Star a card, or right-click it to add it to a collection."
         }
@@ -695,7 +858,7 @@ struct StyleBrowserView: View {
     }
 
     private func thumbURL(for style: StyleEntry, in set: StyleBrowserSet) -> URL? {
-        guard controller.isRendered(style, in: set), let thumb = set.renders[style.name]?.thumb else { return nil }
+        guard controller.isRendered(style, in: set), let thumb = set.renders[style.key]?.thumb else { return nil }
         return controller.store.url(for: thumb, in: set)
     }
 
@@ -704,9 +867,11 @@ struct StyleBrowserView: View {
     private func cardTapped(_ style: StyleEntry, in set: StyleBrowserSet) {
         if controller.isRendered(style, in: set) {
             detailStyle = style
+        } else if controller.isHidden(style) {
+            return  // Unhide it to render it.
         } else if controller.runningSetID == set.id, controller.isQueued(style) {
             controller.dequeue(style)
-        } else if controller.currentStyle != style || controller.runningSetID != set.id {
+        } else if !controller.isCurrent(style) || controller.runningSetID != set.id {
             controller.render([style], inSet: set.id)
         }
     }
@@ -768,6 +933,10 @@ private struct StyleCard: View {
     /// Place in the running queue, or nil when not queued.
     let queuePosition: Int?
     let aspect: CGFloat
+    let origin: StyleOrigin
+    let isHidden: Bool
+    /// The style paragraph has changed since this card's render was made.
+    let editedSinceRender: Bool
     let onTap: () -> Void
 
     @State private var thumbnail: NSImage?
@@ -788,14 +957,23 @@ private struct StyleCard: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DashboardDS.border, lineWidth: 1))
+                    .overlay(alignment: .topLeading) {
+                        if let badge = originBadge { StyleOriginBadge(text: badge).padding(6) }
+                    }
+                    .opacity(isHidden ? 0.55 : 1)
                 Text(style.name)
                     .font(TanqueDS.Font.bodyMedium)
                     .foregroundStyle(DashboardDS.text)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                Text(style.section)
-                    .font(TanqueDS.Font.mono(10))
-                    .foregroundStyle(DashboardDS.muted)
+                HStack(spacing: 4) {
+                    Text(style.section)
+                        .foregroundStyle(DashboardDS.muted)
+                    if editedSinceRender {
+                        Text("· edited since render").foregroundStyle(DashboardDS.orange)
+                    }
+                }
+                .font(TanqueDS.Font.mono(10))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -853,7 +1031,17 @@ private struct StyleCard: View {
         return "\(n)\(suffix)"
     }
 
+    private var originBadge: String? {
+        if isHidden { return "HIDDEN" }
+        switch origin {
+        case .added: return "MINE"
+        case .edited: return "EDITED"
+        case .bundled: return nil
+        }
+    }
+
     private var helpText: String {
+        if isHidden { return thumbURL != nil ? "Open \(style.name) (hidden — right-click to unhide)" : "Hidden. Right-click to unhide it." }
         if thumbURL != nil { return "Open \(style.name)" }
         if queuePosition != nil { return "Queued — click to take \(style.name) out of the queue" }
         if isRendering { return "Rendering \(style.name)" }
@@ -885,7 +1073,8 @@ enum StyleThumbnailCache {
 // MARK: - Detail
 
 private struct StyleDetailSheet: View {
-    let style: StyleEntry
+    /// As opened. `style` below is the live copy, so an edit made from here shows.
+    let opened: StyleEntry
     let set: StyleBrowserSet
     let controller: StyleBrowserController
     let onSendToGenerate: () -> Void
@@ -896,15 +1085,19 @@ private struct StyleDetailSheet: View {
     @State private var showCollections = false
     @State private var newCollectionName = ""
     @State private var askedToRender = false
+    @State private var editing: StyleEditorTarget?
+    @State private var confirmRevert = false
+    @State private var revertError: String?
 
+    private var style: StyleEntry { controller.allStyles.first { $0.key == opened.key } ?? opened }
     private var currentSet: StyleBrowserSet { controller.sets.first { $0.id == set.id } ?? set }
-    private var render: StyleRender? { currentSet.renders[style.name] }
+    private var render: StyleRender? { currentSet.renders[style.key] }
     private var imageURL: URL? {
         guard controller.isRendered(style, in: currentSet), let file = render?.file else { return nil }
         return controller.store.url(for: file, in: currentSet)
     }
     private var isRendering: Bool {
-        controller.isRunning && controller.currentStyle == style && controller.runningSetID == set.id
+        controller.isRunning && controller.isCurrent(style) && controller.runningSetID == set.id
     }
     private var queuePosition: Int? {
         controller.runningSetID == set.id ? controller.queuePosition(of: style) : nil
@@ -950,8 +1143,19 @@ private struct StyleDetailSheet: View {
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DashboardDS.border, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
-                Text(style.name).font(TanqueDS.Font.monoSemiBold(15)).foregroundStyle(DashboardDS.text)
+                HStack(spacing: 8) {
+                    Text(style.name).font(TanqueDS.Font.monoSemiBold(15)).foregroundStyle(DashboardDS.text)
+                    switch controller.origin(of: style) {
+                    case .added: StyleOriginBadge(text: "MINE")
+                    case .edited: StyleOriginBadge(text: "EDITED")
+                    case .bundled: EmptyView()
+                    }
+                }
                 Text(style.section).font(TanqueDS.Font.mono(11)).foregroundStyle(DashboardDS.muted)
+                if controller.isEditedSinceRender(style, in: currentSet) {
+                    Text("You've edited this style since the image was rendered. Re-render to see the new version.")
+                        .font(TanqueDS.Font.bodySmall).foregroundStyle(DashboardDS.orange)
+                }
                 ScrollView {
                     Text(style.prompt)
                         .font(TanqueDS.Font.body)
@@ -969,6 +1173,9 @@ private struct StyleDetailSheet: View {
                 }
                 if let copied {
                     Text(copied).font(TanqueDS.Font.bodySmall).foregroundStyle(DashboardDS.green)
+                }
+                if let revertError {
+                    Text(revertError).font(TanqueDS.Font.bodySmall).foregroundStyle(DashboardDS.red)
                 }
                 HStack(spacing: TanqueDS.Spacing.sm) {
                     let favorite = controller.isFavorite(style)
@@ -995,6 +1202,17 @@ private struct StyleDetailSheet: View {
                         copy(StyleLibrary.styledPrompt(style: style, subject: set.subject), as: "Prompt copied")
                     }
                     .buttonStyle(DashboardGhostButtonStyle())
+                }
+                HStack(spacing: TanqueDS.Spacing.sm) {
+                    Button("Edit style…") { editing = .edit(style) }
+                        .buttonStyle(DashboardGhostButtonStyle())
+                        .disabled(controller.isHidden(style))
+                        .help("Change the name, the style paragraph or the category. Your change is kept apart from the bundled library.")
+                    if controller.origin(of: style) == .edited {
+                        Button("Revert to original…") { confirmRevert = true }
+                            .buttonStyle(DashboardGhostButtonStyle())
+                            .help("Discard your edit and go back to the bundled style.")
+                    }
                 }
                 // The renders sit in UUID-named folders inside the app's container, which
                 // nobody can find by hand from Draw Things' Select From Files panel.
@@ -1038,6 +1256,21 @@ private struct StyleDetailSheet: View {
         .frame(minWidth: 820, minHeight: 520)
         .background(DashboardDS.bg)
         .environment(\.colorScheme, .light)
+        .sheet(item: $editing) { target in
+            StyleEditorSheet(target: target, controller: controller)
+        }
+        .confirmationDialog("Revert \u{201C}\(style.name)\u{201D} to the original?",
+                            isPresented: $confirmRevert, titleVisibility: .visible) {
+            Button("Revert to Original", role: .destructive) {
+                do { try controller.revertToOriginal(style) } catch { copied = nil; revertError = error.localizedDescription }
+            }
+            Button("Cancel", role: .cancel) {}
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            if let original = controller.original(of: style) {
+                Text("Your edit is discarded and the style goes back to \u{201C}\(original.name)\u{201D} in \(original.section), as shipped. This can't be undone.")
+            }
+        }
         // Keyed on the render time so a Re-render swaps the image in place.
         .task(id: render?.renderedAt) {
             guard let url = imageURL else { image = nil; return }

@@ -115,6 +115,7 @@ A library of 414 art-style prompts across ten traditions (Photography, 3D Render
 - Each preview is a PNG with its prompt and config embedded in Draw Things' own format. Dragging it onto Draw Things' canvas brings in the image only; to load its settings too, open it in Draw Things with **Select From Files**. Copy the style or the full prompt, re-render, or **Send to Generate** to carry the prompt, model, size and seed to the Focus Room
 - Previews live in the app's own Application Support folder — they never appear in Recent Generations or the filmstrip
 - Star styles into **Favorites** or your own named **collections**, then filter the grid to one and render just that
+- **Your own styles**: add a style (name, category, style paragraph), edit any style, hide bundled ones, and filter to **Mine** or **Hidden**. Your changes live in `user-styles.json`, kept apart from the bundled library, which is never written. **Revert to original** undoes one edit; **Restore default styles** undoes them all. A card whose paragraph changed since it was rendered says so
 
 ---
 
@@ -245,9 +246,11 @@ DrawThingsStudio/
 ├── Style Browser
 │   ├── Resources/StyleLibrary/clio-styles.json  # Upstream styles.json, unmodified (414 styles)
 │   ├── StyleLibrary.swift             # Library loading, sections, prompt template, filenames
+│   ├── StyleLibraryOverlay.swift      # Your added, edited and hidden styles over the bundled library
 │   ├── StyleBrowserStore.swift        # Sets on disk: set.json, images/, thumbs/
 │   ├── StyleBrowserController.swift   # Sequential per-style renders, pause/resume/cancel
-│   └── StyleBrowserView.swift         # Set bar, filters, card grid, detail sheet
+│   ├── StyleBrowserView.swift         # Set bar, filters, card grid, detail sheet
+│   └── StyleEditorSheet.swift         # Add or edit a style
 │
 ├── StoryFlow (Labs)
 │   ├── StoryFlowEngine.swift          # Accumulator engine: config + prompt, Loop/EndLoop, canvas ops

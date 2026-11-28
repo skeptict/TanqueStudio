@@ -46,6 +46,20 @@ Click a rendered card to open it. From there:
 
 Previews are stored in the app's own Application Support folder. They never appear in Recent Generations or the filmstrip.
 
+## Your own styles
+
+The library is yours to change. Your changes are kept in a file of their own, apart from the bundled library, so you can always get back to it.
+
+- **New style** adds one of your own: a name, a category, and a style paragraph. Describe the look — medium, technique, palette, era — and leave the subject out; each set supplies its own. It joins the end of its category.
+- Right-click any card to **Edit Style…**. Editing a bundled style changes its name, paragraph or category for you; **Revert to Original…** puts it back.
+- **Delete Style…** removes one of yours. A bundled style can't be deleted, only hidden: **Hide Style** takes it out of the grid, and **Unhide Style** in the **Hidden** filter brings it back.
+- Your styles are marked **MINE** and edited ones **EDITED**. The **Mine** filter shows only those; **Hidden** shows the ones you hid.
+- Names must be unique, ignoring case.
+- A rendered card whose paragraph you've changed since it was rendered says **edited since render**. Re-render it to see the new version.
+- **Restore default styles…** removes every style you added, every edit and every hidden style, after asking. Images already rendered stay where they are.
+
+Your sets and collections keep working through renames: a style is remembered by an identity of its own, not by its name.
+
 ## Credit
 
 The style library was compiled by u/Dear-Spend-2865 and published as [clio-style-preview](https://github.com/lumenastrum/clio-style-preview) by lumenastrum (MIT).
