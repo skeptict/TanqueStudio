@@ -14,6 +14,8 @@ struct DashboardTopBar: View {
     let mode: DashboardMode
     let crumb: [DashboardCrumb]
     let isConnected: Bool
+    /// Sections with work running, and the tooltip saying what.
+    var activity: [DashboardMode: String] = [:]
     let onNavigate: (DashboardMode) -> Void
 
     var body: some View {
@@ -105,6 +107,10 @@ struct DashboardTopBar: View {
             HStack(spacing: 5) {
                 Text(label)
                 if badge { DashboardLabsBadge() }
+                // Static on purpose — a repeatForever pulse leaks into layout.
+                if mode != target, activity[target] != nil {
+                    Circle().fill(DashboardDS.brass).frame(width: 6, height: 6)
+                }
             }
             // A 14pt-tall label is a precision click. The padding makes the
             // target ~24pt; the matching negative padding outside gives the
@@ -113,6 +119,7 @@ struct DashboardTopBar: View {
             .padding(.horizontal, 6)
         }
         .buttonStyle(.dashboardPlain)
+        .help(mode != target ? (activity[target] ?? "Go to \(label)") : label)
         .padding(.vertical, -5)
         .padding(.horizontal, -6)
         .font(TanqueDS.Font.mono(12))

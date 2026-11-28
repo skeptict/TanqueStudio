@@ -18,6 +18,7 @@ private struct AccordionLabel: View {
 
 struct FocusRoomDrawer: View {
     @Bindable var vm: GenerateViewModel
+    let assist: AssistController
     let modelContext: ModelContext
 
     @State private var promptExpanded = true
@@ -39,7 +40,7 @@ struct FocusRoomDrawer: View {
                 VStack(spacing: 0) {
                     section("Prompt", isExpanded: $promptExpanded) { PromptSection(vm: vm) }
                     section("Assist", isExpanded: $assistExpanded) {
-                        AssistTabView(vm: vm, canvasScale: 1, canvasOffset: .zero, canvasSize: .zero)
+                        AssistTabView(vm: vm, assist: assist, canvasScale: 1, canvasOffset: .zero, canvasSize: .zero)
                     }
                     section("Model", isExpanded: $modelExpanded) { ModelSection(vm: vm) }
                     section("Canvas Size", isExpanded: $canvasExpanded) { CanvasSizeSection(vm: vm) }
@@ -76,6 +77,14 @@ struct FocusRoomDrawer: View {
         // (unchanged from GenerateRightPanel) picks up the pending trigger from there.
         .onChange(of: vm.pendingLLMTrigger) { _, pending in
             if pending { assistExpanded = true }
+        }
+        // The drawer is rebuilt on every visit to Generate, collapsed. A run that
+        // kept going while you were away — or its result or error — should be in
+        // view when you come back, not behind a closed section.
+        .onAppear {
+            if assist.isProcessing || assist.resultText != nil || assist.errorText != nil {
+                assistExpanded = true
+            }
         }
     }
 

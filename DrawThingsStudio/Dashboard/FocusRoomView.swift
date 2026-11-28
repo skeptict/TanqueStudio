@@ -6,6 +6,7 @@ import AppKit
 
 struct FocusRoomView: View {
     @Bindable var vm: GenerateViewModel
+    let assist: AssistController
     let modelContext: ModelContext
     let onSelectImage: (TSImage) -> Void
     @State private var imageToDelete: TSImage?
@@ -18,7 +19,7 @@ struct FocusRoomView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            FocusRoomDrawer(vm: vm, modelContext: modelContext)
+            FocusRoomDrawer(vm: vm, assist: assist, modelContext: modelContext)
         }
     }
 

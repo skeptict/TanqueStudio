@@ -53,6 +53,8 @@ struct DashboardRootView: View {
     /// Here rather than in Labs, which `.id(mode)` rebuilds on every visit: a
     /// running style batch keeps going, and stays controllable, after leaving.
     @State private var styleBrowser = StyleBrowserController()
+    /// Here for the same reason: an Assist run keeps going after leaving Generate.
+    @State private var assist = AssistController()
     @State private var renderQueue = RenderQueueController()
     @State private var labsTab: DashboardLabsPage.LabsTab = .storyFlow
     // Deliberately nil until .task below: DTProjectBrowserViewModel's init()
@@ -75,7 +77,8 @@ struct DashboardRootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DashboardTopBar(mode: mode, crumb: breadcrumb, isConnected: generateVM.lastConnectionSucceeded, onNavigate: { navigate(to: $0) })
+            DashboardTopBar(mode: mode, crumb: breadcrumb, isConnected: generateVM.lastConnectionSucceeded,
+                            activity: navActivity, onNavigate: { navigate(to: $0) })
                 // Only the screen below animates. The breadcrumb changes width with
                 // the mode, and under the screen's animation the nav labels slid
                 // sideways to follow it — which read as the transition itself.
@@ -175,7 +178,7 @@ struct DashboardRootView: View {
                 }
             )
         case .focus:
-            FocusRoomView(vm: generateVM, modelContext: modelContext, onSelectImage: selectGalleryImage)
+            FocusRoomView(vm: generateVM, assist: assist, modelContext: modelContext, onSelectImage: selectGalleryImage)
         case .projects:
             DTProjectBrowserView(vm: generateVM, onNavigateToGenerate: { navigate(to: .focus) })
         case .labs:
@@ -188,6 +191,14 @@ struct DashboardRootView: View {
         case .settings:
             SettingsView()
         }
+    }
+
+    /// Work still running in a section, for the top bar's dot. Shown only while
+    /// you're somewhere else — on the section itself its own UI says so.
+    private var navActivity: [DashboardMode: String] {
+        var activity: [DashboardMode: String] = [:]
+        if assist.isProcessing { activity[.focus] = "Assist is running" }
+        return activity
     }
 
     private var transitionStyle: ScreenTransitionStyle {
