@@ -4,7 +4,7 @@ The full process for cutting a public release. **Run every step, in order.**
 
 A *test build* is a different, lighter flow: bump the 4th version component
 (X.Y.Z → X.Y.Z.1), commit, clean Release build, zip to `Archives/`. No notarization, no
-tag, no GitHub release.
+tag, no GitHub release, no appcast.
 
 ---
 
@@ -117,16 +117,49 @@ not written from the git log on release day. **Check whether one already exists 
 writing a new one** — a draft is where a previous release's owed follow-up gets parked, and
 the whole point is that it survives the session that noticed it.
 
+Write the Sparkle appcast from the stapled zip and those notes. It signs the zip with the
+EdDSA key in the login Keychain, so like `notarize.sh` it runs outside Claude's sandbox:
+
 ```bash
-gh release create vX.Y.Z --title "…" --notes-file Docs/release-notes-X.Y.Z.md --target main Archives/TanqueStudio-X.Y.Z.zip
+bash Scripts/make_appcast.sh X.Y.Z
+```
+
+Expect `EdDSA signature verified` and `Appcast: …/Archives/appcast/X.Y.Z/appcast.xml`. The
+script reads the version, build number and minimum macOS from the app **inside the zip**,
+and refuses if the zip's version isn't X.Y.Z.
+
+Upload the zip **and** the appcast. The asset must be named exactly `appcast.xml`, because
+the app's feed is `…/releases/latest/download/appcast.xml`:
+
+```bash
+gh release create vX.Y.Z --title "…" --notes-file Docs/release-notes-X.Y.Z.md --target main Archives/TanqueStudio-X.Y.Z.zip Archives/appcast/X.Y.Z/appcast.xml
 ```
 
 Then confirm it actually landed as Latest — `gh release view` does not report this, so
 query the API:
 
 ```bash
-gh api repos/skeptict/TanqueStudio/releases/latest --jq '.tag_name'
+gh api repos/skeptict/TanqueStudio/releases/latest --jq '.tag_name, [.assets[].name]'
 ```
+
+Expect `vX.Y.Z` and both `TanqueStudio-X.Y.Z.zip` and `appcast.xml`. Then fetch the live
+feed the way the app does, following GitHub's redirect, and check it names the new build:
+
+```bash
+curl -sL https://github.com/skeptict/TanqueStudio/releases/latest/download/appcast.xml | grep -E 'sparkle:(version|shortVersionString)'
+```
+
+**A release without `appcast.xml` breaks updates for everyone** — the feed 404s until the
+next release that has one. If it's missing, `gh release upload vX.Y.Z Archives/appcast/X.Y.Z/appcast.xml`.
+
+> **Sparkle compares `CFBundleVersion`** (the build number), not the marketing version. Build
+> numbers must only ever go up; the step-2 bump does that. Test builds (X.Y.Z.1) **never**
+> publish an appcast.
+>
+> **The private key** lives in the login Keychain (item "https://sparkle-project.org",
+> account `ed25519`). On another Mac, import it with
+> `.build/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys -f <exported-key-file>`.
+> If it is lost, installed copies can no longer verify updates.
 
 ---
 
