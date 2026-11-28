@@ -115,6 +115,7 @@ A library of 414 art-style prompts across ten traditions (Photography, 3D Render
 - Each preview is a PNG with its prompt and config embedded in Draw Things' own format. Dragging it onto Draw Things' canvas brings in the image only; to load its settings too, open it in Draw Things with **Select From Files**. Copy the style or the full prompt, re-render, or **Send to Generate** to carry the prompt, model, size and seed to the Focus Room
 - Previews live in the app's own Application Support folder — they never appear in Recent Generations or the filmstrip
 - Star styles into **Favorites** or your own named **collections**, then filter the grid to one and render just that
+- **Keyboard**: the arrow keys move a highlight across the grid and Return or Space opens it; in a preview, ← and → (or ‹ ›) flip through the grid's styles in its order and filters, stopping at the ends. Text fields keep their arrow keys
 - **Your own styles**: add a style (name, category, style paragraph), edit any style, hide bundled ones, and filter to **Mine** or **Hidden**. Your changes live in `user-styles.json`, kept apart from the bundled library, which is never written. **Revert to original** undoes one edit; **Restore default styles** undoes them all. A card whose paragraph changed since it was rendered says so
 
 ---
@@ -247,6 +248,7 @@ DrawThingsStudio/
 │   ├── Resources/StyleLibrary/clio-styles.json  # Upstream styles.json, unmodified (414 styles)
 │   ├── StyleLibrary.swift             # Library loading, sections, prompt template, filenames
 │   ├── StyleLibraryOverlay.swift      # Your added, edited and hidden styles over the bundled library
+│   ├── StyleGridNavigation.swift      # Arrow-key moves through the grid and the preview sheet
 │   ├── StyleBrowserStore.swift        # Sets on disk: set.json, images/, thumbs/
 │   ├── StyleBrowserController.swift   # Sequential per-style renders, pause/resume/cancel
 │   ├── StyleBrowserView.swift         # Set bar, filters, card grid, detail sheet
@@ -403,6 +405,7 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 - [ ] **Assist keeps running in the background** — an Assist operation started in Generate keeps running when you leave Generate or collapse the Assist section, and its result or error is waiting when you come back. Its state moves out of the view into a root-owned controller, like the Style Browser's, with a Stop button and a small running indicator in the top bar
 - [ ] **Style Browser as a main section** — out of Labs and into the top bar beside Generate and Project Browser, with its own breadcrumb, Dashboard tile, Help topic and place in the screen-transition order. A batch in progress keeps running across sections, as it does now
 - [ ] **Your own styles in the Style Browser** — add, edit and remove styles (name, style paragraph, category), stored as an overlay on top of the bundled clio-style-preview library, which stays byte for byte as shipped. Revert one edited style, or restore all the defaults; your styles are badged and filterable. Old rendered sets keep loading because bundled styles keep their name as their ID
+- [ ] **Arrow keys in the Style Browser** — move a highlight across the grid with the arrow keys and open it with Return or Space; in the preview sheet, ← and → flip to the previous and next style in the grid's order and filters, stopping at the ends, with small ‹ › buttons too. Text fields keep their arrow keys
 - [ ] **Custom Style Browser categories** — follow-up to the item above: your own categories alongside the bundled ten. The overlay file already has room for a category list, so this needs no migration
 - [ ] **Score this clip** — give a clip a soundtrack from a TanqueLoops loop (first) or a YuE2 song (second), mixed with or replacing Draw Things' own audio. Spec: `Docs/yue2-score-clip-spec.md`. Phase 0 is next: add the published `TanqueLoopsCore` package and the loop source
 - [ ] **Pattern source (TanquePatterns)** — queued after Score this clip phase 0. Generate a geometric pattern (TanquePatterns2's parametric star and hexagon engine, as a pinned package) at the canvas size and use it as Generate's source image. Tested 2026-11-04 on Krea 2 Turbo with one seed: Draw Things turns the pattern into convincing inlay or carved wood at strength **0.85–0.9**; it returns the pattern almost unchanged at 0.7, and the geometry is gone by 0.95. The pattern's colours steer the material: grey lines on white at 0.9 gave white marble with lapis and brass on the same grid, while gold on black forced a dark image whatever the prompt said. So it needs ground and line colour controls and a default strength around 0.85–0.9, and no ControlNet. TanquePatterns2 first needs a licence and a version tag

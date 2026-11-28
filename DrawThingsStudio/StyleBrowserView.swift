@@ -10,6 +10,7 @@
 
 import SwiftUI
 import AppKit
+import TipKit
 
 struct StyleBrowserView: View {
     /// Owned by DashboardRootView so a batch survives leaving the Style Browser.
@@ -28,7 +29,20 @@ struct StyleBrowserView: View {
     @State private var setPendingDelete: StyleBrowserSet?
     @State private var deleteError: String?
     @State private var showLargeBatchConfirm = false
-    @State private var detailStyle: StyleEntry?
+    /// The preview sheet, open on `selectedKey`. Holds the grid's order as it was
+    /// when the sheet opened, so ← and → flip through what the grid was showing.
+    @State private var detail: DetailSession?
+    /// The highlighted card: moved by the arrow keys and by clicks, and left on
+    /// the last style the preview sheet showed.
+    @State private var selectedKey: String?
+    @FocusState private var gridFocused: Bool
+    @State private var gridWidth: CGFloat = 0
+    private let keysTip = StyleBrowserKeysTip()
+
+    private struct DetailSession: Identifiable {
+        let id = UUID()
+        let sequence: [String]
+    }
     /// Naming a new collection (optionally seeded with a style), or renaming one.
     @State private var namePrompt: CollectionNamePrompt?
     @State private var collectionName = ""
@@ -54,6 +68,7 @@ struct StyleBrowserView: View {
     private static let largeBatch = 50
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: TanqueDS.Spacing.lg) {
                 header
@@ -69,6 +84,11 @@ struct StyleBrowserView: View {
                 if let set = controller.selectedSet {
                     filters
                     renderControls(set)
+                    // Inline, not a popover: on macOS a popover tip sits above the
+                    // first card whatever arrow edge it's given, covering the filters.
+                    TipView(keysTip)
+                        .tipBackground(DashboardDS.surf1)
+                        .environment(\.colorScheme, .light)
                     grid(set)
                 }
                 credit
@@ -78,11 +98,22 @@ struct StyleBrowserView: View {
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // Focus the grid once, on arriving here — not whenever the grid reappears,
+        // or a search that empties it and fills it again would pull focus out of
+        // the search field mid-word.
+        .onAppear { gridFocused = true }
+        // Keep the highlight in view as the arrow keys (or the preview sheet) move it.
+        .onChange(of: selectedKey) { _, key in
+            guard let key else { return }
+            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(key) }
+        }
+        }
         .background(DashboardDS.bg)
-        .sheet(item: $detailStyle) { style in
+        .sheet(item: $detail) { session in
             if let set = controller.selectedSet {
-                StyleDetailSheet(opened: style, set: set, controller: controller,
-                                 onSendToGenerate: { sendToGenerate(style, set: set) })
+                StyleDetailPager(sequence: session.sequence, currentKey: $selectedKey,
+                                 set: set, controller: controller,
+                                 onSendToGenerate: { sendToGenerate($0, set: set) })
             }
         }
         .confirmationDialog(
@@ -815,8 +846,7 @@ struct StyleBrowserView: View {
             } else {
                 // Top-aligned: a two-line style name would otherwise push its
                 // row-mates' thumbnails down to centre them.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 14, alignment: .top)],
-                          alignment: .leading, spacing: 16) {
+                LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 16) {
                     ForEach(styles) { style in
                         StyleCard(style: style,
                                   render: set.renders[style.key],
@@ -830,18 +860,75 @@ struct StyleBrowserView: View {
                                   origin: controller.origin(of: style),
                                   isHidden: controller.isHidden(style),
                                   editedSinceRender: controller.isEditedSinceRender(style, in: set)) {
+                            selectedKey = style.key
+                            gridFocused = true
                             cardTapped(style, in: set)
                         }
                         .overlay(alignment: .topTrailing) { favoriteStar(style).padding(6) }
+                        .overlay {
+                            if selectedKey == style.key {
+                                RoundedRectangle(cornerRadius: 11)
+                                    .strokeBorder(DashboardDS.brass, lineWidth: 2.5)
+                                    .padding(-6)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         .contextMenu {
                             styleMenuItems(for: style)
                             Divider()
                             collectionMenuItems(for: style)
                         }
+                        .id(style.key)
                     }
+                }
+                // The grid takes the arrow keys only while it has focus, so a text
+                // field you're typing in (search, a new set's subject) keeps them.
+                .focusable()
+                .focused($gridFocused)
+                .focusEffectDisabled()
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return, .space]) { press in
+                    handleGridKey(press.key, styles: styles)
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
+    }
+
+    /// Exactly as many columns as an adaptive grid would choose, but counted here
+    /// so Up and Down know what's directly above and below.
+    private var gridColumns: [GridItem] {
+        guard gridWidth > 0 else {
+            return [GridItem(.adaptive(minimum: StyleGridNavigation.minimumCardWidth,
+                                       maximum: StyleGridNavigation.maximumCardWidth),
+                             spacing: StyleGridNavigation.columnSpacing, alignment: .top)]
+        }
+        // No per-column minimum: the count already comes from the width, and
+        // n × 170 as a minimum would stop the window ever getting narrower (the
+        // window is sized to its content's minimum).
+        return Array(repeating: GridItem(.flexible(maximum: StyleGridNavigation.maximumCardWidth),
+                                         spacing: StyleGridNavigation.columnSpacing, alignment: .top),
+                     count: StyleGridNavigation.columnCount(forWidth: gridWidth))
+    }
+
+    private func handleGridKey(_ key: KeyEquivalent, styles: [StyleEntry]) -> KeyPress.Result {
+        let keys = styles.map(\.key)
+        let move: StyleGridNavigation.Move
+        switch key {
+        case .leftArrow: move = .left
+        case .rightArrow: move = .right
+        case .upArrow: move = .up
+        case .downArrow: move = .down
+        default:
+            // Return or Space: open the highlighted style, rendered or not.
+            guard let selectedKey, keys.contains(selectedKey) else { return .ignored }
+            detail = DetailSession(sequence: keys)
+            return .handled
+        }
+        keysTip.invalidate(reason: .actionPerformed)
+        selectedKey = StyleGridNavigation.move(move, from: selectedKey, in: keys,
+                                               columns: StyleGridNavigation.columnCount(forWidth: gridWidth))
+        return .handled
     }
 
     private var emptyGridMessage: String {
@@ -866,7 +953,7 @@ struct StyleBrowserView: View {
     /// a batch runs on this set, add it to the end of the queue.
     private func cardTapped(_ style: StyleEntry, in set: StyleBrowserSet) {
         if controller.isRendered(style, in: set) {
-            detailStyle = style
+            detail = DetailSession(sequence: visibleStyles(in: set).map(\.key))
         } else if controller.isHidden(style) {
             return  // Unhide it to render it.
         } else if controller.runningSetID == set.id, controller.isQueued(style) {
@@ -895,7 +982,7 @@ struct StyleBrowserView: View {
         generateVM.negativePrompt = config.negativePrompt
         generateVM.config = config
         generateVM.randomizeSeed = false
-        detailStyle = nil
+        detail = nil
         onNavigateToGenerate()
     }
 }
@@ -1060,6 +1147,12 @@ enum StyleThumbnailCache {
         "\(url?.path ?? "")#\(renderedAt?.timeIntervalSince1970 ?? 0)"
     }
 
+    /// Already in memory, or nil — never reads the disk.
+    static func cached(at url: URL?, renderedAt: Date?) -> NSImage? {
+        guard let url else { return nil }
+        return cache.object(forKey: key(url, renderedAt) as NSString)
+    }
+
     static func image(at url: URL?, renderedAt: Date?) async -> NSImage? {
         guard let url else { return nil }
         let key = key(url, renderedAt) as NSString
@@ -1070,13 +1163,77 @@ enum StyleThumbnailCache {
     }
 }
 
+
 // MARK: - Detail
+
+/// The preview sheet, paging through `sequence` — the grid's styles, in its
+/// order and filters, as they were when the sheet opened. ← and → (or the
+/// ‹ › buttons) swap the content in place and stop at the ends. The current
+/// style is the grid's highlight, so closing leaves it on the last one shown.
+private struct StyleDetailPager: View {
+    let sequence: [String]
+    @Binding var currentKey: String?
+    let set: StyleBrowserSet
+    let controller: StyleBrowserController
+    let onSendToGenerate: (StyleEntry) -> Void
+
+    @FocusState private var focused: Bool
+
+    private var key: String? { currentKey ?? sequence.first }
+    private var style: StyleEntry? {
+        key.flatMap { key in controller.allStyles.first { $0.key == key } }
+    }
+
+    var body: some View {
+        // A stable container, so focus (and the key handler) outlive each swap.
+        ZStack {
+            if let style {
+                StyleDetailSheet(opened: style, set: set, controller: controller,
+                                 position: sequence.firstIndex(of: style.key).map { ($0 + 1, sequence.count) },
+                                 onPrevious: step(-1, from: style.key),
+                                 onNext: step(1, from: style.key),
+                                 onSendToGenerate: { onSendToGenerate(style) })
+                    // Fresh per-style state (copied, confirmations, the image).
+                    .id(style.key)
+            } else {
+                Text("This style is no longer in the library.")
+                    .font(TanqueDS.Font.body).foregroundStyle(DashboardDS.muted)
+                    .frame(minWidth: 820, minHeight: 520)
+            }
+        }
+        // One height for every style, so the sheet doesn't jump as you flip;
+        // a long paragraph scrolls instead.
+        .frame(height: 600)
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            if let key { step(press.key == .leftArrow ? -1 : 1, from: key)?() }
+            // Handled at the ends too: stopping there is the answer, not a beep.
+            return .handled
+        }
+        .onAppear { focused = true }
+    }
+
+    /// Nil at the end, so the button greys out.
+    private func step(_ offset: Int, from key: String) -> (() -> Void)? {
+        guard let target = StyleGridNavigation.neighbor(of: key, in: sequence, offset: offset) else { return nil }
+        return {
+            currentKey = target
+            focused = true
+        }
+    }
+}
 
 private struct StyleDetailSheet: View {
     /// As opened. `style` below is the live copy, so an edit made from here shows.
     let opened: StyleEntry
     let set: StyleBrowserSet
     let controller: StyleBrowserController
+    /// 1-based place in the pager's sequence, and its length.
+    var position: (index: Int, count: Int)? = nil
+    var onPrevious: (() -> Void)? = nil
+    var onNext: (() -> Void)? = nil
     let onSendToGenerate: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -1096,6 +1253,14 @@ private struct StyleDetailSheet: View {
         guard controller.isRendered(style, in: currentSet), let file = render?.file else { return nil }
         return controller.store.url(for: file, in: currentSet)
     }
+    private var isRendered: Bool { controller.isRendered(style, in: currentSet) }
+    /// The grid's thumbnail, if it's in memory: shown while the full image loads,
+    /// so flipping through styles doesn't flash an empty frame.
+    private var cachedThumbnail: NSImage? {
+        guard isRendered, let thumb = render?.thumb else { return nil }
+        return StyleThumbnailCache.cached(at: controller.store.url(for: thumb, in: currentSet),
+                                          renderedAt: render?.renderedAt)
+    }
     private var isRendering: Bool {
         controller.isRunning && controller.isCurrent(style) && controller.runningSetID == set.id
     }
@@ -1109,14 +1274,20 @@ private struct StyleDetailSheet: View {
     private var reRenderTitle: String {
         if isRendering { return "Rendering…" }
         if let queuePosition { return "Queued · \(StyleCard.ordinal(queuePosition))" }
-        return "Re-render"
+        return isRendered ? "Re-render" : "Render"
     }
+    /// A hidden style with no image yet: unhide it first, as on its card.
+    private var hiddenUnrendered: Bool { !isRendered && controller.isHidden(style) }
     private var reRenderHelp: String {
+        if hiddenUnrendered { return "Hidden. Unhide it to render it." }
         if busyElsewhere { return "Another set is rendering. Wait for it to finish, or cancel it." }
         if queuePosition != nil {
             return controller.isPaused
                 ? "Queued behind a paused batch — Resume to render it. Click to take it out of the queue."
                 : "Queued. Click to take it out of the queue."
+        }
+        if !isRendered {
+            return controller.isRunning ? "Add this style to the end of the queue." : "Render this style with the set's seed and settings."
         }
         if controller.isRunning { return "Add this style to the end of the queue, rendered again with the set's seed and settings." }
         return "Render this style again with the set's seed and settings."
@@ -1132,6 +1303,24 @@ private struct StyleDetailSheet: View {
                         // it reads the embedded settings only through Select From Files.
                         .onDrag { imageURL.flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider() }
                         .help("Drag onto Draw Things' canvas to use the image. To load its settings too, use Show in Finder and open the file in Draw Things with Select From Files.")
+                } else if let cachedThumbnail {
+                    Image(nsImage: cachedThumbnail).resizable().scaledToFit()
+                } else if !isRendered && !isRendering && queuePosition == nil {
+                    // Not rendered yet: the same placeholder as its card.
+                    VStack(spacing: 8) {
+                        if let error = render?.errorMessage {
+                            Image(systemName: "exclamationmark.triangle").foregroundStyle(DashboardDS.red)
+                            Text(error).font(TanqueDS.Font.mono(11)).foregroundStyle(DashboardDS.red)
+                                .multilineTextAlignment(.center)
+                        } else {
+                            Text(StyleLibrary.displayName(style.name))
+                                .font(TanqueDS.Font.mono(13)).foregroundStyle(DashboardDS.muted2)
+                                .multilineTextAlignment(.center)
+                            Text(hiddenUnrendered ? "Hidden · not rendered" : "Not rendered yet")
+                                .font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.muted)
+                        }
+                    }
+                    .padding(24)
                 }
                 // Over the old image too: a Re-render takes about a minute and otherwise
                 // only the button's title would say anything was happening.
@@ -1236,12 +1425,20 @@ private struct StyleDetailSheet: View {
                         }
                     }
                     .buttonStyle(DashboardGhostButtonStyle())
-                    .disabled(isRendering || busyElsewhere)
+                    .disabled(isRendering || busyElsewhere || hiddenUnrendered)
                     .help(reRenderHelp)
                     Button("Send to Generate", action: onSendToGenerate)
                         .buttonStyle(DashboardPrimaryButtonStyle())
                 }
-                HStack {
+                HStack(spacing: 6) {
+                    if let position {
+                        pageButton("chevron.left", action: onPrevious, help: "Previous style (←)")
+                        Text(verbatim: "\(position.index) of \(position.count)")
+                            .font(TanqueDS.Font.mono(10.5))
+                            .foregroundStyle(DashboardDS.muted)
+                            .monospacedDigit()
+                        pageButton("chevron.right", action: onNext, help: "Next style (→)")
+                    }
                     Spacer()
                     Button("Close") { dismiss() }
                         .buttonStyle(.dashboardPlain)
@@ -1321,6 +1518,21 @@ private struct StyleDetailSheet: View {
         .frame(width: 260)
         .background(DashboardDS.bg)
         .environment(\.colorScheme, .light)
+    }
+
+    private func pageButton(_ symbol: String, action: (() -> Void)?, help: String) -> some View {
+        Button { action?() } label: {
+            Image(systemName: symbol)
+                .font(TanqueDS.Font.monoSemiBold(11))
+                .frame(width: 24, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.dashboardPlain)
+        .foregroundStyle(action == nil ? DashboardDS.muted.opacity(0.45) : DashboardDS.text)
+        .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 5))
+        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(DashboardDS.border, lineWidth: 1))
+        .disabled(action == nil)
+        .help(help)
     }
 
     /// Makes the collection with this style already in it.

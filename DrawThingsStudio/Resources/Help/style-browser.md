@@ -34,9 +34,16 @@ If the set's model isn't in Draw Things' model list, you're warned but not stopp
 - The category pills filter to one tradition; **Rendered only** hides the rest.
 - Star a card to add it to **Favorites**, or right-click it to add it to a collection of your own. The **All styles** menu filters the grid to one collection, so **Render visible** renders just that.
 
+## Browsing with the keyboard
+
+- The **arrow keys** move a highlight across the grid: ← and → by one card, ↑ and ↓ by a row. The grid scrolls to keep it in view.
+- **Return** or **Space** opens the highlighted style — rendered or not.
+- In a preview, **←** and **→** (or the **‹ ›** buttons beside the count) flip to the previous and next style, in the grid's order and with its filters. They stop at the first and last. **Esc** closes it, and the grid's highlight stays on the last style you looked at.
+- While you're typing in the search field, the arrow keys stay in the field. Press **Tab** to give them back to the grid.
+
 ## A rendered preview
 
-Click a rendered card to open it. From there:
+Click a rendered card to open it (or highlight any card and press Return). From there:
 
 - **Copy style** or **Copy prompt** — the style paragraph, or the full prompt that was sent.
 - **Show in Finder** reveals the PNG.
