@@ -59,6 +59,12 @@ struct SettingsView: View {
     @State private var revealSharedSecret = false
     @State private var connectionTestTask: Task<Void, Never>?
     @State private var llmTestTask: Task<Void, Never>?
+    @ObservedObject private var updater = AppUpdater.shared
+
+    private var updatesLastCheckedText: String {
+        guard let date = updater.lastUpdateCheckDate else { return "Not checked yet" }
+        return "Last checked \(date.formatted(date: .abbreviated, time: .shortened))"
+    }
 
     enum ConnectionStatus { case idle, testing, success, secretRequired, failure }
 
@@ -450,6 +456,60 @@ struct SettingsView: View {
                             .padding(.horizontal, TanqueDS.Spacing.md)
                             .padding(.vertical, TanqueDS.Spacing.sm)
                             .background(DashboardDS.surf1)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
+                        .strokeBorder(DashboardDS.border, lineWidth: 1))
+                }
+
+                // MARK: Updates
+                VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
+                    Text("UPDATES").settingsSectionLabel()
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("Check for updates automatically")
+                                .font(TanqueDS.Font.body)
+                                .foregroundStyle(DashboardDS.muted2)
+                            Spacer()
+                            Toggle("", isOn: $updater.automaticallyChecksForUpdates)
+                                .labelsHidden()
+                                .toggleStyle(.dashboardCheckbox)
+                        }
+                        .padding(.horizontal, TanqueDS.Spacing.md)
+                        .padding(.vertical, TanqueDS.Spacing.sm)
+                        .background(DashboardDS.surf1)
+
+                        Rectangle().fill(DashboardDS.border).frame(height: 1)
+
+                        HStack {
+                            Text("Download and install updates automatically")
+                                .font(TanqueDS.Font.body)
+                                .foregroundStyle(DashboardDS.muted2)
+                            Spacer()
+                            Toggle("", isOn: $updater.automaticallyDownloadsUpdates)
+                                .labelsHidden()
+                                .toggleStyle(.dashboardCheckbox)
+                        }
+                        .disabled(!updater.automaticallyChecksForUpdates)
+                        .opacity(updater.automaticallyChecksForUpdates ? 1 : 0.5)
+                        .padding(.horizontal, TanqueDS.Spacing.md)
+                        .padding(.vertical, TanqueDS.Spacing.sm)
+                        .background(DashboardDS.surf1)
+
+                        Rectangle().fill(DashboardDS.border).frame(height: 1)
+
+                        HStack {
+                            Text(updatesLastCheckedText)
+                                .font(TanqueDS.Font.bodySmall)
+                                .foregroundStyle(DashboardDS.muted)
+                            Spacer()
+                            Button("Check Now") { updater.checkForUpdates() }
+                                .buttonStyle(SettingsButtonStyle())
+                                .disabled(!updater.canCheckForUpdates)
+                        }
+                        .padding(.horizontal, TanqueDS.Spacing.md)
+                        .padding(.vertical, TanqueDS.Spacing.sm)
+                        .background(DashboardDS.surf1)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
                     .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)

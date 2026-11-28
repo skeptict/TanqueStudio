@@ -24,6 +24,13 @@ ZIP_DIR="${PROJECT_DIR}/Archives"
 ZIP_PATH="${ZIP_DIR}/TanqueStudio-${VERSION}.zip"
 KEYCHAIN_PROFILE="TanqueStudio-Notarization"
 
+# Optional extra build settings for the archive, space-separated. Leave unset for a
+# release. Used only for Sparkle end-to-end test builds, which need their own build
+# number and a local feed, e.g.:
+#   TS_EXTRA_BUILD_SETTINGS="MARKETING_VERSION=0.9.54.1 CURRENT_PROJECT_VERSION=46.1 SPARKLE_FEED_URL=http://127.0.0.1:8765/appcast.xml" \
+#     bash Scripts/notarize.sh 0.9.54.1
+read -r -a EXTRA_BUILD_SETTINGS <<< "${TS_EXTRA_BUILD_SETTINGS:-}"
+
 # ─── Helpers ─────────────────────────────────────────────────────────────────
 BOLD="\033[1m"; GREEN="\033[32m"; RED="\033[31m"; YELLOW="\033[33m"; RESET="\033[0m"
 
@@ -83,6 +90,7 @@ xcodebuild archive \
     -archivePath "${ARCHIVE}" \
     -destination "generic/platform=macOS" \
     ONLY_ACTIVE_ARCH=NO \
+    ${EXTRA_BUILD_SETTINGS[@]+"${EXTRA_BUILD_SETTINGS[@]}"} \
     | tee /tmp/ts_archive.log \
     | tail -5
 if ! grep -q "ARCHIVE SUCCEEDED" /tmp/ts_archive.log; then
@@ -113,6 +121,18 @@ ok "Export succeeded. App at: ${APP_PATH}"
 step 5 "Verify signing"
 codesign --verify --deep --strict --verbose=2 "${APP_PATH}" 2>&1 || die "codesign verification failed."
 ok "Code signature valid."
+
+# Sparkle's helpers must carry our Developer ID and the hardened runtime, or the
+# sandboxed installer can't launch them. Xcode's export re-signs them; this proves it.
+# (Never sign with --deep — Sparkle's sandboxing guide calls it out as a cause of
+# exactly these failures. --deep above is verification only.)
+SPARKLE_FW="${APP_PATH}/Contents/Frameworks/Sparkle.framework/Versions/B"
+for helper in "XPCServices/Installer.xpc" "XPCServices/Downloader.xpc" "Autoupdate" "Updater.app" ; do
+    SIGN_INFO=$(codesign -dvv "${SPARKLE_FW}/${helper}" 2>&1) || die "Sparkle ${helper} is missing or unsigned."
+    echo "${SIGN_INFO}" | grep -q "Authority=Developer ID Application" || die "Sparkle ${helper} is not signed with Developer ID."
+    echo "${SIGN_INFO}" | grep -q "flags=.*runtime" || die "Sparkle ${helper} lacks the hardened runtime."
+done
+ok "Sparkle helpers signed with Developer ID + hardened runtime."
 
 # ─── STEP 6 — Zip and submit for notarization ────────────────────────────────
 # notarytool requires a .zip/.pkg/.dmg — cannot submit a bare .app directly
