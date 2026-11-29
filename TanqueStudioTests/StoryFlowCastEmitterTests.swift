@@ -212,6 +212,40 @@ final class StoryFlowCastEmitterTests: XCTestCase {
         }
     }
 
+    /// Save Source must not rewrite a file whose content didn't change. Re-serializing flattens
+    /// the hand formatting, so editing only the cast has to leave `configs.json` byte-for-byte
+    /// as it was — including whitespace a structured serializer would never reproduce.
+    func testSavingACastEditLeavesAnUnchangedConfigsFileAlone() throws {
+        for name in Self.projectFolders {
+            let scratch = URL(fileURLWithPath: NSTemporaryDirectory())
+                .appendingPathComponent("cast-keep-\(name)-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: scratch) }
+
+            // Settle any load-time migration first, then hand-format configs.json the way an
+            // author would: a blank line no serializer writes.
+            try document(name).save(toFolder: scratch)
+            let configsURL = scratch.appendingPathComponent(StoryFlowCastDocument.configsFilename)
+            let bibleURL = scratch.appendingPathComponent(StoryFlowCastDocument.bibleFilename)
+            let handFormatted = try String(contentsOf: configsURL, encoding: .utf8)
+                .replacingOccurrences(of: "{\n", with: "{\n\n", options: [], range: nil)
+            try handFormatted.write(to: configsURL, atomically: true, encoding: .utf8)
+            let bibleBefore = try Data(contentsOf: bibleURL)
+
+            var edited = try StoryFlowCastDocument.load(fromFolder: scratch)
+            XCTAssertFalse(edited.cast.isEmpty, "\(name) has no cast to edit")
+            edited.cast[0].seed += 1
+            try edited.save(toFolder: scratch)
+
+            XCTAssertEqual(try String(contentsOf: configsURL, encoding: .utf8), handFormatted,
+                           "\(name)/configs.json was rewritten by a cast-only save")
+            XCTAssertNotEqual(try Data(contentsOf: bibleURL), bibleBefore,
+                              "\(name)/bible.json didn't take the cast edit")
+            XCTAssertEqual(try StoryFlowCastDocument.load(fromFolder: scratch).cast[0].seed,
+                           edited.cast[0].seed)
+        }
+    }
+
     // MARK: - The properties the whole design rests on
 
     func testEveryWildcardAndSweepIsInLoopMode() throws {

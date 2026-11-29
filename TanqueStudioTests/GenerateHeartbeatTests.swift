@@ -50,16 +50,19 @@ final class GenerateHeartbeatTests: XCTestCase {
 
     // MARK: - The race
 
-    /// The whole point. An operation that runs 10× its allowance survives, because it keeps
+    /// The whole point. An operation that runs 6× its allowance survives, because it keeps
     /// reporting progress. Under the old total-elapsed watchdog this was a guaranteed kill.
     func testAProgressingRenderSurvivesFarPastItsAllowance() async throws {
         let heartbeat = DrawThingsGRPCClient.ProgressHeartbeat()
-        let allowance = Duration.milliseconds(200)
+        // The allowance is 10× the step gap. It was 4× (200 ms against 50 ms steps), and under
+        // full-suite load one sleep could overrun it and fire the watchdog: a flake in the
+        // 0.9.54 release run. What's under test is the total, not the gap.
+        let allowance = Duration.milliseconds(500)
 
         let result = try await client().withGenerateTimeout(
             allowance, heartbeat: heartbeat, checkInterval: .milliseconds(20)
         ) {
-            for step in 0..<40 {                       // ~2s total, 10× the allowance
+            for step in 0..<60 {                       // ~3s total, 6× the allowance
                 try await Task.sleep(for: .milliseconds(50))
                 heartbeat.observe("sampling(step: \(step))")
             }
