@@ -96,11 +96,21 @@ ls -lh Archives/TanqueStudio-X.Y.Z.zip
 xcrun stapler validate "/tmp/TanqueStudioExport/Tanque Studio.app"
 spctl -a -vvv -t install "/tmp/TanqueStudioExport/Tanque Studio.app"
 defaults read "/tmp/TanqueStudioExport/Tanque Studio.app/Contents/Info.plist" CFBundleShortVersionString
+unzip -Z1 Archives/TanqueStudio-X.Y.Z.zip | grep -cE '(^|/)\._|^__MACOSX/'
 ```
 
-Expect the zip to exist (~13M), `The validate action worked!`, `source=Notarized Developer
-ID`, and the version you just bumped to. **A clean exit code is not evidence that any of
-this happened.**
+Expect the zip to exist (~18M), `The validate action worked!`, `source=Notarized Developer
+ID`, the version you just bumped to, and **`0`** AppleDouble entries. **A clean exit code
+is not evidence that any of this happened.**
+
+> **Why the last check.** The first 0.9.54 zip stored a `._` file for every extended
+> attribute. Finder folds those back in when it unzips, but Comet's auto-extract (and
+> `unzip`, Keka…) left them as real files inside `Sparkle.framework`. That broke the
+> framework's seal, and Gatekeeper refused the app on an iMac: "unsealed contents present
+> in the root directory of an embedded framework". `notarize.sh` now zips with
+> `--norsrc --noextattr --noqtn`, then unzips with plain `unzip` and checks the signature
+> and ticket of the result. The checks above only look at the exported `.app`, so none of
+> them can see what the zip does to it.
 
 ## 5. Tag and push
 
