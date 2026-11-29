@@ -6,8 +6,8 @@
 //  style, sequential, each inside its own try/catch so one bad style can't stop
 //  the rest. Modeled on RenderQueueController.
 //
-//  Owned by DashboardRootView, not the Labs tab, so a batch keeps running — and
-//  stays controllable — after the user leaves Labs. RenderQueueController is
+//  Owned by DashboardRootView, not its section, so a batch keeps running — and
+//  stays controllable — after the user leaves it. RenderQueueController is
 //  owned the same way, for the same reason.
 //
 
@@ -42,14 +42,24 @@ final class StyleBrowserController {
         }
     }
 
-    let library: [StyleEntry]
+    /// The bundled library, untouched.
+    let bundled: [StyleEntry]
+    /// Your additions, edits and hidden styles. See StyleLibraryOverlay.
+    private(set) var overlay: StyleLibraryOverlay = .empty
+    /// What you browse: `bundled` with `overlay` applied. Hidden styles aren't in it.
+    private(set) var library: [StyleEntry] = []
+    /// Set when user-styles.json can't be read or written. While it couldn't be
+    /// read, nothing is saved over it.
+    private(set) var stylesError: String?
+    @ObservationIgnored private var overlayUnreadable = false
     private(set) var sets: [StyleBrowserSet] = []
     var selectedSetID: UUID?
     /// The grid's filters. Kept here rather than in the view so they survive leaving
-    /// Labs, like the selected set and the batch itself.
+    /// the Style Browser, like the selected set and the batch itself.
     var searchText = ""
     var section: String?
     var renderedOnly = false
+    var source: StyleSourceFilter = .all
     /// The collection the grid is filtered to, or nil for every style.
     var selectedCollectionID: UUID?
 
@@ -88,12 +98,22 @@ final class StyleBrowserController {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private let logger = Logger(subsystem: "tanque.org.TanqueStudio", category: "StyleBrowser")
 
+    /// `library` is the bundled library; your overlay is read from `store` and applied.
     init(library: [StyleEntry] = StyleLibrary.loadBundled(),
          store: StyleBrowserStore = StyleBrowserStore(),
          makeClient: @escaping () -> any DrawThingsProvider = { AppSettings.shared.createDrawThingsClient() }) {
-        self.library = library
+        self.bundled = library
         self.store = store
         self.makeClient = makeClient
+        do {
+            overlay = try store.loadOverlay()
+        } catch {
+            overlayUnreadable = true
+            stylesError = "Couldn't read your styles (user-styles.json): \(error.localizedDescription). "
+                + "Showing the default library; changes won't be saved until the file is fixed or removed."
+            logger.error("Couldn't read user-styles.json: \(error.localizedDescription, privacy: .public)")
+        }
+        self.library = StyleLibrary.merged(library, overlay: overlay)
         reloadSets()
         collections = store.loadCollections()
     }
@@ -115,7 +135,7 @@ final class StyleBrowserController {
     }
 
     func contains(_ style: StyleEntry, in collectionID: UUID) -> Bool {
-        collections.first { $0.id == collectionID }?.styleNames.contains(style.name) ?? false
+        collections.first { $0.id == collectionID }?.styleNames.contains(style.key) ?? false
     }
 
     func isFavorite(_ style: StyleEntry) -> Bool { contains(style, in: StyleCollection.favoritesID) }
@@ -125,18 +145,19 @@ final class StyleBrowserController {
     /// Adds the style if it isn't in the collection, removes it if it is.
     func toggle(_ style: StyleEntry, in collectionID: UUID) {
         guard let index = collections.firstIndex(where: { $0.id == collectionID }) else { return }
-        if let at = collections[index].styleNames.firstIndex(of: style.name) {
+        if let at = collections[index].styleNames.firstIndex(of: style.key) {
             collections[index].styleNames.remove(at: at)
         } else {
-            collections[index].styleNames.append(style.name)
+            collections[index].styleNames.append(style.key)
         }
         saveCollections()
     }
 
-    /// Names in a collection that aren't in the library — only possible if the
-    /// bundled library ever changes. Shown, never silently dropped.
+    /// Keys in a collection that aren't in the library — only possible if the bundled
+    /// library ever changes. Shown, never silently dropped. A hidden style isn't
+    /// missing: it's still there, just out of the grid.
     func missingStyles(in collection: StyleCollection) -> [String] {
-        let known = Set(library.map(\.name))
+        let known = Set(allStyles.map(\.key))
         return collection.styleNames.filter { !known.contains($0) }
     }
 
@@ -145,7 +166,7 @@ final class StyleBrowserController {
     func createCollection(named name: String, with style: StyleEntry? = nil) -> StyleCollection? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let collection = StyleCollection(id: UUID(), name: trimmed, styleNames: style.map { [$0.name] } ?? [])
+        let collection = StyleCollection(id: UUID(), name: trimmed, styleNames: style.map { [$0.key] } ?? [])
         collections.append(collection)
         saveCollections()
         return collection
@@ -212,11 +233,14 @@ final class StyleBrowserController {
     /// The set the running or paused batch renders into. A queue belongs to one set.
     private(set) var runningSetID: UUID?
 
-    func isQueued(_ style: StyleEntry) -> Bool { queue.contains(style) }
+    func isQueued(_ style: StyleEntry) -> Bool { queue.contains { $0.key == style.key } }
+
+    /// The style rendering now, matched by key so an edited copy still matches.
+    func isCurrent(_ style: StyleEntry) -> Bool { currentStyle?.key == style.key }
 
     /// 1-based place in the queue, for the card's "Queued · 2nd".
     func queuePosition(of style: StyleEntry) -> Int? {
-        queue.firstIndex(of: style).map { $0 + 1 }
+        queue.firstIndex { $0.key == style.key }.map { $0 + 1 }
     }
 
     /// Renders `styles` into the set, in order, skipping ones already on disk.
@@ -263,7 +287,7 @@ final class StyleBrowserController {
     /// Adds styles to the end of the queue, skipping ones already queued, the one
     /// in flight, and — unless forced — ones already rendered.
     private func enqueue(_ styles: [StyleEntry], in set: StyleBrowserSet, force: Bool) {
-        for style in styles where !queue.contains(style) && style != currentStyle
+        for style in styles where !isQueued(style) && !isCurrent(style)
             && (force || !store.isRendered(style, in: set)) {
             queue.append(style)
             total += 1
@@ -272,7 +296,7 @@ final class StyleBrowserController {
 
     /// Takes a waiting style back out of the queue.
     func dequeue(_ style: StyleEntry) {
-        guard let index = queue.firstIndex(of: style) else { return }
+        guard let index = queue.firstIndex(where: { $0.key == style.key }) else { return }
         queue.remove(at: index)
         total -= 1
     }
@@ -375,11 +399,15 @@ final class StyleBrowserController {
     private func record(_ render: StyleRender, for style: StyleEntry, inSet setID: UUID) {
         guard let index = sets.firstIndex(where: { $0.id == setID }) else { return }
         var render = render
-        if render.file == nil, var previous = sets[index].renders[style.name], previous.file != nil {
+        let previous = sets[index].renders[style.key]
+        if render.file == nil, var previous, previous.file != nil {
             previous.errorMessage = render.errorMessage
             render = previous
+        } else if let previous, render.file != nil, previous.file != nil, previous.file != render.file {
+            // One of your styles, renamed since its last render: its files moved.
+            store.removeFiles(of: previous, in: sets[index])
         }
-        sets[index].renders[style.name] = render
+        sets[index].renders[style.key] = render
         do {
             try store.save(sets[index])
         } catch {
@@ -391,5 +419,192 @@ final class StyleBrowserController {
 extension StyleRender {
     init(renderedAt: Date, errorMessage: String) {
         self.init(file: nil, thumb: nil, renderedAt: renderedAt, errorMessage: errorMessage)
+    }
+}
+
+// MARK: - Your styles
+
+enum StyleSourceFilter: String, CaseIterable, Identifiable {
+    case all, mine, hidden
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .mine: "Mine"
+        case .hidden: "Hidden"
+        }
+    }
+}
+
+enum StyleEditError: Error, LocalizedError, Equatable {
+    case emptyName
+    case emptyPrompt
+    case duplicateName(String)
+    case unknownCategory(String)
+    case unknownStyle
+    case cantSave
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyName: "Give the style a name."
+        case .emptyPrompt: "Write the style paragraph."
+        case .duplicateName(let name): "There's already a style called \u{201C}\(name)\u{201D}. Pick another name."
+        case .unknownCategory(let name): "\u{201C}\(name)\u{201D} isn't one of the categories."
+        case .unknownStyle: "That style isn't in the library any more."
+        case .cantSave: "Your styles file couldn't be read, so changes aren't being saved. Fix or remove user-styles.json first."
+        }
+    }
+}
+
+extension StyleBrowserController {
+
+    /// Every style, hidden ones included: the bundled ones as edited, then yours.
+    var allStyles: [StyleEntry] {
+        StyleLibrary.editedBundled(bundled, overlay: overlay) + overlay.added
+    }
+
+    /// Bundled styles you removed, in bundled order, as edited.
+    var hiddenStyles: [StyleEntry] {
+        let hidden = Set(overlay.hidden)
+        return StyleLibrary.editedBundled(bundled, overlay: overlay).filter { hidden.contains($0.key) }
+    }
+
+    /// The categories a style can go in, in the gallery's order.
+    var categories: [String] { StyleLibrary.sections(of: bundled) }
+
+    func origin(of style: StyleEntry) -> StyleOrigin { StyleLibrary.origin(of: style.key, in: overlay) }
+
+    func isHidden(_ style: StyleEntry) -> Bool { overlay.hidden.contains(style.key) }
+
+    /// The bundled original of an edited style.
+    func original(of style: StyleEntry) -> StyleEntry? {
+        guard !style.isUserAdded else { return nil }
+        return bundled.first { $0.key == style.key }
+    }
+
+    /// The style paragraph changed after this render was made. Unknown for renders
+    /// from before renders recorded it, so those never say so.
+    func isEditedSinceRender(_ style: StyleEntry, in set: StyleBrowserSet) -> Bool {
+        guard let recorded = set.renders[style.key]?.stylePrompt, set.renders[style.key]?.file != nil else { return false }
+        return recorded != style.prompt
+    }
+
+    /// Adds one of your styles.
+    @discardableResult
+    func addStyle(name: String, prompt: String, section: String) throws -> StyleEntry {
+        let (name, prompt) = try validated(name: name, prompt: prompt, section: section, excluding: nil)
+        let style = StyleEntry(name: name, prompt: prompt, section: section, key: StyleEntry.newUserKey())
+        var next = overlay
+        next.added.append(style)
+        try commit(next)
+        return style
+    }
+
+    /// Edits any visible or hidden style. A bundled style edited back to exactly its
+    /// original stops counting as edited.
+    @discardableResult
+    func updateStyle(_ key: String, name: String, prompt: String, section: String) throws -> StyleEntry {
+        let (name, prompt) = try validated(name: name, prompt: prompt, section: section, excluding: key)
+        let style = StyleEntry(name: name, prompt: prompt, section: section, key: key)
+        var next = overlay
+        if let index = next.added.firstIndex(where: { $0.key == key }) {
+            next.added[index] = style
+        } else if let original = bundled.first(where: { $0.key == key }) {
+            if original.name == name, original.prompt == prompt, original.section == section {
+                next.edits[key] = nil
+            } else {
+                next.edits[key] = StyleEdit(name: name, prompt: prompt, section: section)
+            }
+        } else {
+            throw StyleEditError.unknownStyle
+        }
+        try commit(next)
+        return style
+    }
+
+    /// Back to the bundled text.
+    func revertToOriginal(_ style: StyleEntry) throws {
+        guard overlay.edits[style.key] != nil else { return }
+        var next = overlay
+        next.edits[style.key] = nil
+        try commit(next)
+    }
+
+    /// Yours are deleted, and leave your collections. Bundled ones are hidden and can
+    /// be brought back. Renders already made stay on disk either way.
+    func removeStyle(_ style: StyleEntry) throws {
+        var next = overlay
+        if style.isUserAdded {
+            next.added.removeAll { $0.key == style.key }
+        } else if !next.hidden.contains(style.key) {
+            next.hidden.append(style.key)
+        }
+        try commit(next)
+        if style.isUserAdded { dropFromCollections([style.key]) }
+    }
+
+    func unhide(_ style: StyleEntry) throws {
+        var next = overlay
+        next.hidden.removeAll { $0 == style.key }
+        try commit(next)
+    }
+
+    /// Clears every addition, edit and hidden style. Your styles leave your collections.
+    func restoreDefaultStyles() throws {
+        let yours = overlay.added.map(\.key)
+        try commit(.empty)
+        dropFromCollections(yours)
+        source = .all
+    }
+
+    // MARK: Private
+
+    private func validated(name: String, prompt: String, section: String,
+                           excluding key: String?) throws -> (String, String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw StyleEditError.emptyName }
+        guard !prompt.isEmpty else { throw StyleEditError.emptyPrompt }
+        guard categories.contains(section) else { throw StyleEditError.unknownCategory(section) }
+        // Against every current name and every bundled original, so reverting a
+        // renamed style can never make two styles share a name.
+        let wanted = StyleLibrary.normalizedName(name)
+        let taken = (allStyles + bundled).filter { $0.key != key }.map { StyleLibrary.normalizedName($0.name) }
+        guard !taken.contains(wanted) else { throw StyleEditError.duplicateName(name) }
+        return (name, prompt)
+    }
+
+    /// Saves first, so a failed write changes nothing on screen.
+    private func commit(_ next: StyleLibraryOverlay) throws {
+        guard !overlayUnreadable else { throw StyleEditError.cantSave }
+        do {
+            try store.saveOverlay(next)
+            stylesError = nil
+        } catch {
+            stylesError = "Couldn't save your styles: \(error.localizedDescription)"
+            throw error
+        }
+        overlay = next
+        library = StyleLibrary.merged(bundled, overlay: next)
+        refreshQueue()
+    }
+
+    /// Queued styles pick up an edit, and a removed one leaves the queue.
+    private func refreshQueue() {
+        let byKey = Dictionary(uniqueKeysWithValues: library.map { ($0.key, $0) })
+        let before = queue.count
+        queue = queue.compactMap { byKey[$0.key] }
+        total -= before - queue.count
+    }
+
+    private func dropFromCollections(_ keys: [String]) {
+        guard !keys.isEmpty else { return }
+        let gone = Set(keys)
+        var changed = false
+        for index in collections.indices where collections[index].styleNames.contains(where: gone.contains) {
+            collections[index].styleNames.removeAll(where: gone.contains)
+            changed = true
+        }
+        if changed { saveCollections() }
     }
 }

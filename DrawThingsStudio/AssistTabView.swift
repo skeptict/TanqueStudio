@@ -13,22 +13,15 @@ import TipKit
 
 struct AssistTabView: View {
     @Bindable var vm: GenerateViewModel
+    /// Owned by DashboardRootView, so a run outlives this view: leaving Generate or
+    /// collapsing the Assist section no longer throws it away.
+    @Bindable var assist: AssistController
     @Environment(\.modelContext) private var modelContext
     let canvasScale: CGFloat
     let canvasOffset: CGSize
     let canvasSize: CGSize
 
-    @State private var operations: [LLMOperation] = []
-    @State private var selectedOperation: LLMOperation? = nil
-    @State private var inputText: String = ""
-    @State private var resultText: String? = nil
-    @State private var isProcessing: Bool = false
-    @State private var errorText: String? = nil
-    /// User's override of the operation's default image source. Reset whenever the
-    /// operation changes so each one opens on the source its author intended.
-    @State private var imageSourceOverride: LLMImageSource? = nil
-
-    private var currentOp: LLMOperation? { selectedOperation ?? operations.first }
+    private var currentOp: LLMOperation? { assist.currentOperation }
 
     /// The shared LLM model setting — the same one Compose's picker writes, so it is
     /// read live rather than copied in on appear.
@@ -40,7 +33,7 @@ struct AssistTabView: View {
     // MARK: — Image source
 
     private var activeImageSource: LLMImageSource {
-        imageSourceOverride ?? currentOp?.imageSource ?? .canvas
+        assist.imageSourceOverride ?? currentOp?.imageSource ?? .canvas
     }
 
     /// The images the current source resolves to, in the order they'd be sent.
@@ -90,17 +83,17 @@ struct AssistTabView: View {
                 inputSection
 
                 // — Result preview (shown after run)
-                if let result = resultText {
+                if let result = assist.resultText {
                     resultPreview(result)
                 }
 
                 // — Run button (hidden while result is pending)
-                if resultText == nil {
+                if assist.resultText == nil {
                     runButton
                 }
 
                 // — Error
-                if let error = errorText {
+                if let error = assist.errorText {
                     HStack(alignment: .top, spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.caption)
@@ -126,31 +119,27 @@ struct AssistTabView: View {
             .padding(12)
         }
         .onAppear {
-            if operations.isEmpty {
-                operations = LLMOperationLoader.loadAll()
-            }
-            refreshInput()
+            assist.loadOperationsIfNeeded()
+            // Only the first time: coming back to Generate keeps what was typed.
+            if !assist.didFillInput { refreshInput() }
             checkPendingTrigger()
         }
         .onReceive(NotificationCenter.default.publisher(for: .tanqueLLMOperationsFolderChanged)) { _ in
-            operations = LLMOperationLoader.loadAll()
-            selectedOperation = operations.first(where: { $0.id == selectedOperation?.id }) ?? operations.first
+            assist.reloadOperations()
         }
         .onChange(of: vm.pendingLLMTrigger) { _, pending in
             if pending { checkPendingTrigger() }
         }
-        .onChange(of: selectedOperation?.id) { _, _ in
+        .onChange(of: assist.selectedOperationID) { _, _ in
             refreshInput()
             // Drop the override so the new operation opens on its own default
             // source rather than inheriting the last one's.
-            imageSourceOverride = nil
-            resultText = nil
-            errorText = nil
+            assist.imageSourceOverride = nil
+            assist.clearOutcome()
         }
         .onChange(of: vm.selectedGalleryID) { _, _ in
             refreshInput()
-            resultText = nil
-            errorText = nil
+            assist.clearOutcome()
         }
     }
 
@@ -165,10 +154,10 @@ struct AssistTabView: View {
             HStack(spacing: 6) {
                 Picker("", selection: Binding(
                     get: { currentOp?.id ?? "" },
-                    set: { id in selectedOperation = operations.first { $0.id == id } }
+                    set: { assist.selectedOperationID = $0 }
                 )) {
-                    let builtIns = operations.filter(\.isBuiltIn)
-                    let userOps  = operations.filter { !$0.isBuiltIn }
+                    let builtIns = assist.operations.filter(\.isBuiltIn)
+                    let userOps  = assist.operations.filter { !$0.isBuiltIn }
 
                     if !builtIns.isEmpty {
                         Section("Built-in") {
@@ -188,6 +177,8 @@ struct AssistTabView: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .frame(maxWidth: .infinity)
+                .disabled(assist.isProcessing)
+                .help(assist.isProcessing ? "Stop the running operation to pick another." : "The LLM operation Run sends.")
 
                 // Built-in / user badge
                 if let op = currentOp {
@@ -232,7 +223,7 @@ struct AssistTabView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Picker("", selection: Binding(
                         get: { activeImageSource },
-                        set: { imageSourceOverride = $0 }
+                        set: { assist.imageSourceOverride = $0 }
                     )) {
                         ForEach(LLMImageSource.allCases, id: \.self) { source in
                             Text(source.displayName).tag(source)
@@ -312,7 +303,7 @@ struct AssistTabView: View {
                  : currentOp?.usesCurrentPrompt == false ? "CONCEPT" : "INPUT")
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(.secondary)
-            TextEditor(text: $inputText)
+            TextEditor(text: $assist.inputText)
                 .font(.caption)
                 .frame(minHeight: 72, maxHeight: 120)
                 .scrollContentBackground(.hidden)
@@ -349,7 +340,7 @@ struct AssistTabView: View {
             // Primary action
             Button {
                 vm.prompt = result
-                resultText = nil
+                assist.resultText = nil
                 vm.generate(in: modelContext)
             } label: {
                 Label("Apply & Generate", systemImage: "paintbrush.fill")
@@ -363,7 +354,7 @@ struct AssistTabView: View {
             HStack(spacing: 6) {
                 Button {
                     vm.prompt = result
-                    resultText = nil
+                    assist.resultText = nil
                 } label: {
                     Text("Apply Prompt")
                         .font(.caption.weight(.medium))
@@ -373,8 +364,7 @@ struct AssistTabView: View {
                 .buttonStyle(.bordered)
 
                 Button {
-                    resultText = nil
-                    errorText = nil
+                    assist.clearOutcome()
                 } label: {
                     Text("Discard")
                         .font(.caption)
@@ -394,7 +384,7 @@ struct AssistTabView: View {
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(.secondary)
 
-            let promptToSend = resultText ?? inputText
+            let promptToSend = assist.resultText ?? assist.inputText
 
             HStack(spacing: 6) {
                 Button {
@@ -452,22 +442,40 @@ struct AssistTabView: View {
 
     // MARK: — Run button
 
+    @ViewBuilder
     private var runButton: some View {
-        Button { runCurrentOperation() } label: {
+        if assist.isProcessing {
             HStack(spacing: 6) {
-                if isProcessing {
+                HStack(spacing: 6) {
                     ProgressView().scaleEffect(0.7).frame(width: 14, height: 14)
-                } else {
-                    Image(systemName: "wand.and.stars")
+                    Text("Running…")
+                        .font(.callout.weight(.semibold))
                 }
-                Text(isProcessing ? "Running…" : "Run")
-                    .font(.callout.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 7)
+
+                Button { assist.stop() } label: {
+                    Label("Stop", systemImage: "stop.fill")
+                        .font(.callout.weight(.semibold))
+                        .padding(.vertical, 7)
+                        .padding(.horizontal, 4)
+                }
+                .buttonStyle(.bordered)
+                .help("Cancel the request. It keeps running if you only leave Generate.")
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
+        } else {
+            Button { runCurrentOperation() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "wand.and.stars")
+                    Text("Run")
+                        .font(.callout.weight(.semibold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 7)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!canRun)
         }
-        .buttonStyle(.borderedProminent)
-        .disabled(isProcessing || !canRun)
     }
 
     /// An image operation runs on the picture alone — its text input is optional
@@ -476,7 +484,7 @@ struct AssistTabView: View {
         guard let op = currentOp,
               !modelName.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
         if op.usesImage { return !resolvedImages.isEmpty }
-        return !inputText.trimmingCharacters(in: .whitespaces).isEmpty
+        return !assist.inputText.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     // MARK: — Footer
@@ -510,54 +518,30 @@ struct AssistTabView: View {
     // MARK: — Logic
 
     private func refreshInput() {
-        guard let op = currentOp else { return }
-        guard op.usesCurrentPrompt else { inputText = ""; return }
-        // Prefer the selected image's metadata prompt over the generation
-        // prompt — they are intentionally separate in v2
-        let metaPrompt = vm.currentMetadata?.prompt ?? ""
-        inputText = metaPrompt.isEmpty ? vm.prompt : metaPrompt
+        assist.fillInput(metadataPrompt: vm.currentMetadata?.prompt, prompt: vm.prompt)
     }
 
+    /// The ✨ button. Ignored while a run is going — that one keeps its result.
     private func checkPendingTrigger() {
         guard vm.pendingLLMTrigger else { return }
         vm.pendingLLMTrigger = false
-        if operations.isEmpty {
-            operations = LLMOperationLoader.loadAll()
-        }
-        selectedOperation = operations.first
+        guard !assist.isProcessing else { return }
+        assist.loadOperationsIfNeeded()
+        assist.selectedOperationID = assist.operations.first?.id
         refreshInput()
         runCurrentOperation()
     }
 
     private func runCurrentOperation() {
         guard let op = currentOp, canRun else { return }
-        let input = inputText.trimmingCharacters(in: .whitespaces)
-        let images = op.usesImage ? resolvedImages : []
-        let model   = modelName.wrappedValue.trimmingCharacters(in: .whitespaces)
-        let baseURL = AppSettings.shared.llmEffectiveBaseURL
-        let provider = AppSettings.shared.llmProvider
-
-        isProcessing = true
-        errorText    = nil
-        resultText   = nil
-
-        Task { @MainActor in
-            do {
-                let result = try await LLMService.runOperation(
-                    systemPrompt: op.systemPrompt,
-                    input: input,
-                    model: model,
-                    baseURL: baseURL,
-                    provider: provider,
-                    apiKey: AppSettings.shared.llmAPIKey,
-                    images: images
-                )
-                resultText = result
-            } catch {
-                errorText = error.localizedDescription
-            }
-            isProcessing = false
-        }
+        assist.run(.init(
+            systemPrompt: op.systemPrompt,
+            input: assist.inputText.trimmingCharacters(in: .whitespaces),
+            model: modelName.wrappedValue.trimmingCharacters(in: .whitespaces),
+            baseURL: AppSettings.shared.llmEffectiveBaseURL,
+            provider: AppSettings.shared.llmProvider,
+            apiKey: AppSettings.shared.llmAPIKey,
+            images: op.usesImage ? resolvedImages : []))
     }
 }
 

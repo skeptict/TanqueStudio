@@ -1,6 +1,6 @@
 ---
 title: Story Studio (Labs)
-order: 9
+order: 10
 ---
 
 # Story Studio (Labs)
