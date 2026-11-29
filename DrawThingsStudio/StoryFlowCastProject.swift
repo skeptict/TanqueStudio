@@ -663,17 +663,24 @@ extension StoryFlowCastDocument {
         return .object(members)
     }
 
-    /// Write both files back into `folder`.
+    /// Write both files back into `folder`, skipping any file whose content wouldn't change.
+    ///
+    /// Both files are hand-authored, and re-serializing one normalizes its whitespace (blank
+    /// lines between blocks go, inline objects expand). So a file whose JSON on disk already
+    /// equals what would be written is left alone, formatting and all: editing only the cast
+    /// rewrites `bible.json` and leaves `configs.json` exactly as it was. A file that can't be
+    /// read or parsed is written, as before.
     ///
     /// Not atomic across the pair: `bible.json` lands before `configs.json`. Both are small
     /// local writes and the failure mode — one file newer than the other — is visible and
     /// re-savable, which is a better trade than a temp-directory dance for two text files.
     func save(toFolder folder: URL) throws {
-        try (bibleJSON.prettyJSON + "\n")
-            .write(to: folder.appendingPathComponent(Self.bibleFilename),
-                   atomically: true, encoding: .utf8)
-        try (configsJSON.prettyJSON + "\n")
-            .write(to: folder.appendingPathComponent(Self.configsFilename),
-                   atomically: true, encoding: .utf8)
+        try Self.write(bibleJSON, to: folder.appendingPathComponent(Self.bibleFilename))
+        try Self.write(configsJSON, to: folder.appendingPathComponent(Self.configsFilename))
+    }
+
+    private static func write(_ json: OrderedJSONValue, to url: URL) throws {
+        if let onDisk = try? OrderedJSONValue.parse(contentsOf: url), onDisk == json { return }
+        try (json.prettyJSON + "\n").write(to: url, atomically: true, encoding: .utf8)
     }
 }
