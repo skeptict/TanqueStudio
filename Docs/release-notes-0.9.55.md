@@ -33,4 +33,4 @@ edited file is still on the roadmap.
   inside the app, where they broke its signature and Gatekeeper refused to open it. 0.9.54's zip
   was replaced the same day; this is the fix in the release script itself.
 
-Test suite: (filled in at release).
+Test suite: 630 passed, 8 skipped, 0 failures.
