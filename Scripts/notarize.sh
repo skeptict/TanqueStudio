@@ -138,7 +138,7 @@ ok "Sparkle helpers signed with Developer ID + hardened runtime."
 # notarytool requires a .zip/.pkg/.dmg — cannot submit a bare .app directly
 step 6 "Zip and submit for notarization (1–5 minutes…)"
 cd "${EXPORT_DIR}"
-ditto -c -k --keepParent "${APP_DISPLAY_NAME}.app" "${NOTARIZE_ZIP}"
+ditto -c -k --norsrc --noextattr --noqtn --keepParent "${APP_DISPLAY_NAME}.app" "${NOTARIZE_ZIP}"
 ok "Zipped for submission: ${NOTARIZE_ZIP}"
 
 NOTARIZE_OUTPUT=$(xcrun notarytool submit "${NOTARIZE_ZIP}" \
@@ -169,10 +169,32 @@ ok "Staple successful."
 # ─── STEP 8 — Package release zip ────────────────────────────────────────────
 step 8 "Package release zip"
 cd "${EXPORT_DIR}"
-ditto -c -k --keepParent "${APP_DISPLAY_NAME}.app" "${ZIP_PATH}"
+# --norsrc --noextattr --noqtn: store NO extended attributes. Without them, ditto
+# writes an AppleDouble "._name" entry beside every file that has an xattr (macOS
+# tags them all with com.apple.provenance). Finder folds those back into xattrs on
+# unzip, but other unzippers — Comet's auto-extract, `unzip`, Keka — leave them as
+# real files inside the bundle. Inside Sparkle.framework that breaks its seal and
+# Gatekeeper refuses the app ("unsealed contents present in the root directory of
+# an embedded framework"), which is what 0.9.54's first zip did on an iMac.
+# The stapled ticket is a file in the bundle, not an xattr, so nothing is lost.
+ditto -c -k --norsrc --noextattr --noqtn --keepParent "${APP_DISPLAY_NAME}.app" "${ZIP_PATH}"
 [[ -f "${ZIP_PATH}" ]] || die "Release zip not created at ${ZIP_PATH}"
 ZIP_SIZE=$(du -sh "${ZIP_PATH}" | cut -f1)
 ok "Release zip: ${ZIP_PATH} (${ZIP_SIZE})"
+
+# Unzip with a tool that does NOT fold AppleDouble files back into xattrs, and
+# demand the result still verifies. Checking only the exported .app (as step 9
+# does) can't see what a zip does to it.
+APPLEDOUBLE_COUNT=$(unzip -Z1 "${ZIP_PATH}" | grep -cE '(^|/)\._|^__MACOSX/' || true)
+[[ "${APPLEDOUBLE_COUNT}" == "0" ]] || die "Release zip holds ${APPLEDOUBLE_COUNT} AppleDouble/__MACOSX entries."
+UNZIP_CHECK_DIR="$(mktemp -d)"
+unzip -q "${ZIP_PATH}" -d "${UNZIP_CHECK_DIR}"
+codesign --verify --deep --strict "${UNZIP_CHECK_DIR}/${APP_DISPLAY_NAME}.app" \
+    || die "The app unzipped with plain unzip fails codesign --verify --deep --strict."
+xcrun stapler validate "${UNZIP_CHECK_DIR}/${APP_DISPLAY_NAME}.app" >/dev/null \
+    || die "The app unzipped with plain unzip has no valid stapled ticket."
+rm -rf "${UNZIP_CHECK_DIR}"
+ok "Zip has no AppleDouble entries; a plain unzip of it verifies and keeps its ticket."
 
 # ─── STEP 9 — Final Gatekeeper check ─────────────────────────────────────────
 step 9 "Final Gatekeeper check (post-staple)"
