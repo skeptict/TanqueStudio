@@ -39,7 +39,7 @@ final class StyleGridNavigationTests: XCTestCase {
     func testNoSelectionOrAFilteredOutOneStartsAtTheFirstCard() {
         XCTAssertEqual(move(.down, from: nil), "a")
         XCTAssertEqual(move(.left, from: "gone"), "a")
-        XCTAssertNil(StyleGridNavigation.move(.right, from: nil, in: [], columns: 3))
+        XCTAssertNil(StyleGridNavigation.move(.right, from: nil, in: [String](), columns: 3))
     }
 
     func testOneColumnMovesUpAndDownByOne() {
@@ -63,5 +63,32 @@ final class StyleGridNavigationTests: XCTestCase {
         XCTAssertNil(StyleGridNavigation.neighbor(of: "a", in: keys, offset: -1))
         XCTAssertNil(StyleGridNavigation.neighbor(of: "g", in: keys, offset: 1))
         XCTAssertNil(StyleGridNavigation.neighbor(of: "gone", in: keys, offset: 1))
+    }
+
+    // MARK: Project Browser — the same rules over Draw Things row ids
+
+    /// Row ids in Draw Things' order (newest first), rows of three:
+    ///   90 80 70
+    ///   60 50
+    private let rowids: [Int64] = [90, 80, 70, 60, 50]
+
+    func testRowIDsMoveLikeStyleKeys() {
+        XCTAssertEqual(StyleGridNavigation.move(.right, from: Int64(70), in: rowids, columns: 3), 60)
+        XCTAssertEqual(StyleGridNavigation.move(.down, from: Int64(80), in: rowids, columns: 3), 50)
+        XCTAssertEqual(StyleGridNavigation.move(.down, from: Int64(70), in: rowids, columns: 3), 50,
+                       "nothing directly below: the last card, on the next row")
+        XCTAssertEqual(StyleGridNavigation.move(.up, from: Int64(50), in: rowids, columns: 3), 80)
+        XCTAssertEqual(StyleGridNavigation.move(.left, from: nil, in: rowids, columns: 3), 90)
+        XCTAssertEqual(StyleGridNavigation.neighbor(of: Int64(60), in: rowids, offset: -1), 70)
+        XCTAssertNil(StyleGridNavigation.neighbor(of: Int64(50), in: rowids, offset: 1))
+    }
+
+    func testColumnCountForAnotherCardSize() {
+        // Project Browser: 120-pt cards, 8-pt gaps — n columns need n × 120 + (n − 1) × 8.
+        XCTAssertEqual(StyleGridNavigation.columnCount(forWidth: 247, minimumCardWidth: 120, spacing: 8), 1)
+        XCTAssertEqual(StyleGridNavigation.columnCount(forWidth: 248, minimumCardWidth: 120, spacing: 8), 2)
+        XCTAssertEqual(StyleGridNavigation.columnCount(forWidth: 376, minimumCardWidth: 120, spacing: 8), 3)
+        XCTAssertEqual(StyleGridNavigation.columnCount(forWidth: 0, minimumCardWidth: 120, spacing: 8), 1)
+        XCTAssertEqual(StyleGridNavigation.columnCount(forWidth: 500, minimumCardWidth: 0, spacing: 8), 1)
     }
 }
