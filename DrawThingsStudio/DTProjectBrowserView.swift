@@ -45,6 +45,24 @@ struct DTProjectBrowserView: View {
     @State private var detailStartedAt = Date()
     @State private var audio = DTClipAudioPlayer()
 
+    /// The large view over the grid column: the selection, fitted to all the
+    /// space that column has. Opened by a click, Return or Space; Escape (or
+    /// Grid) goes back. The grid stays laid out underneath, so the arrow keys
+    /// keep scrolling the selection into view and closing lands where you were.
+    @State private var largeViewOpen = false
+    /// The full-size picture for the large view. Keyed by row so a load that
+    /// finishes late never shows over the next selection.
+    @State private var largeImage: (rowid: Int64, image: NSImage)?
+    /// A row Draw Things stored no preview for, so the large view says so
+    /// instead of spinning forever.
+    @State private var largeImageMissing: Int64?
+    @FocusState private var gridFocused: Bool
+    @FocusState private var largeViewFocused: Bool
+    @State private var gridWidth: CGFloat = 0
+    private static let cardMinimumWidth: CGFloat = 120
+    private static let cardMaximumWidth: CGFloat = 160
+    private static let cardSpacing: CGFloat = 8
+
     private let multiSelectTip = CmdClickMultiSelectTip()
 
     var body: some View {
@@ -174,9 +192,27 @@ struct DTProjectBrowserView: View {
             projectListColumn
                 .frame(minWidth: 200, idealWidth: 240, maxWidth: 300)
             thumbnailGridColumn
+                // Covered by the large view: out of reach of clicks, Tab and VoiceOver.
+                .disabled(largeViewOpen)
+                .accessibilityHidden(largeViewOpen)
+                .overlay {
+                    if largeViewOpen, let entry = browser.selectedEntry {
+                        largeView(entry)
+                    }
+                }
                 .frame(minWidth: 300, idealWidth: 500)
             detailColumn
                 .frame(minWidth: 280, idealWidth: 340)
+        }
+        // Once, on arriving: the arrow keys browse renders, not whatever had focus.
+        .onAppear { gridFocused = true }
+        .onChange(of: browser.selectedProject) { _, _ in
+            largeViewOpen = false
+            largeImage = nil
+        }
+        // Deleted, or the project emptied: nothing left to show large.
+        .onChange(of: browser.selectedEntry?.id) { _, id in
+            if id == nil { largeViewOpen = false }
         }
     }
 
@@ -298,7 +334,11 @@ struct DTProjectBrowserView: View {
         .background(isSelected ? DashboardDS.brassSubtle : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
-        .onTapGesture { browser.selectProject(project) }
+        .onTapGesture {
+            browser.selectProject(project)
+            // Picking a project means browsing it: the arrow keys go to its grid.
+            gridFocused = true
+        }
     }
 
     // MARK: - Center: Thumbnail Grid
@@ -311,6 +351,9 @@ struct DTProjectBrowserView: View {
                     .foregroundStyle(DashboardDS.muted)
                 TextField("Search prompts…", text: $browser.searchText)
                     .storyFlowFieldChrome()
+                    // Return or Escape hands the arrow keys back to the grid.
+                    .onSubmit { gridFocused = true }
+                    .onExitCommand { gridFocused = true }
                 if !browser.searchText.isEmpty {
                     Button { browser.searchText = "" } label: {
                         Image(systemName: "xmark.circle.fill")
@@ -419,8 +462,9 @@ struct DTProjectBrowserView: View {
     private var thumbnailScroll: some View {
         // Snapshot once per body pass — filteredEntries filters on every access.
         let entries = browser.filteredEntries
-        return ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 8)], spacing: 8) {
+        return ScrollViewReader { proxy in
+        ScrollView {
+            LazyVGrid(columns: gridColumns, spacing: Self.cardSpacing) {
                 ForEach(entries) { entry in
                     Group {
                         if entry.id == entries.first?.id {
@@ -436,7 +480,17 @@ struct DTProjectBrowserView: View {
                     .onAppear {
                         if entry.id == entries.last?.id { browser.loadMore() }
                     }
+                    .id(entry.id)
                 }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
+            // The grid takes the arrow keys only while it has focus, so the search
+            // field keeps them while you type.
+            .focusable()
+            .focused($gridFocused)
+            .focusEffectDisabled()
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return, .space]) { press in
+                handleBrowseKey(press.key, entries: entries)
             }
             .padding(12)
 
@@ -460,6 +514,170 @@ struct DTProjectBrowserView: View {
                 .padding(.bottom, 16)
                 .disabled(browser.isLoading)
             }
+        }
+        // Keep the selection in view as the arrow keys (or the large view) move it,
+        // and fetch the next page on reaching the end of this one.
+        .onChange(of: browser.selectedEntry?.id) { _, id in
+            guard let id else { return }
+            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+            if id == entries.last?.id, browser.hasMoreEntries { browser.loadMore() }
+        }
+        // Back from the large view: the grid may have reflowed (the window was
+        // resized meanwhile), so bring the selection into view again.
+        .onChange(of: largeViewOpen) { _, open in
+            guard !open, let id = browser.selectedEntry?.id else { return }
+            proxy.scrollTo(id)
+        }
+        }
+    }
+
+    /// Exactly as many columns as an adaptive grid would choose, but counted here
+    /// so Up and Down know what's directly above and below.
+    private var gridColumns: [GridItem] {
+        guard gridWidth > 0 else {
+            return [GridItem(.adaptive(minimum: Self.cardMinimumWidth, maximum: Self.cardMaximumWidth),
+                             spacing: Self.cardSpacing)]
+        }
+        return Array(repeating: GridItem(.flexible(maximum: Self.cardMaximumWidth), spacing: Self.cardSpacing),
+                     count: gridColumnCount)
+    }
+
+    private var gridColumnCount: Int {
+        StyleGridNavigation.columnCount(forWidth: gridWidth, minimumCardWidth: Self.cardMinimumWidth,
+                                        spacing: Self.cardSpacing)
+    }
+
+    /// The arrow keys, in the grid and in the large view alike: move the selection
+    /// (↑ and ↓ by a grid row), stopping at the ends. Return or Space in the grid
+    /// opens the selection large.
+    private func handleBrowseKey(_ key: KeyEquivalent, entries: [DTGenerationEntry]) -> KeyPress.Result {
+        let move: StyleGridNavigation.Move
+        switch key {
+        case .leftArrow: move = .left
+        case .rightArrow: move = .right
+        case .upArrow: move = .up
+        case .downArrow: move = .down
+        default:
+            guard !largeViewOpen, let selected = browser.selectedEntry,
+                  entries.contains(where: { $0.id == selected.id }) else { return .ignored }
+            largeViewOpen = true
+            return .handled
+        }
+        let target = StyleGridNavigation.move(move, from: browser.selectedEntry?.id,
+                                              in: entries.map(\.id), columns: gridColumnCount)
+        if let target, target != browser.selectedEntry?.id {
+            browser.selectedEntry = entries.first { $0.id == target }
+        }
+        // Handled at the ends too: stopping there is the answer, not a beep.
+        return .handled
+    }
+
+    private func closeLargeView() {
+        largeViewOpen = false
+        // Next turn: the grid is still disabled under the large view in this one,
+        // and a disabled view can't take focus.
+        Task { @MainActor in gridFocused = true }
+    }
+
+    // MARK: - Large view (over the grid column)
+
+    private func largeView(_ entry: DTGenerationEntry) -> some View {
+        let entries = browser.filteredEntries
+        let index = entries.firstIndex { $0.id == entry.id }
+        let total = browser.searchText.isEmpty ? max(browser.entryCount, entries.count) : entries.count
+        let frameCount = browser.frameCount(for: entry)
+        let shown = (largeImage?.rowid == entry.id ? largeImage?.image : nil) ?? entry.thumbnail
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button(action: closeLargeView) {
+                    Label("Grid", systemImage: "square.grid.2x2")
+                }
+                .buttonStyle(DashboardGhostButtonStyle())
+                .fixedSize()
+                .keyboardShortcut(.cancelAction)
+                .help("Back to the grid (Esc)")
+                Spacer()
+                largePageButton("chevron.left", help: "Previous (←)",
+                                enabled: (index ?? 0) > 0) {
+                    _ = handleBrowseKey(.leftArrow, entries: entries)
+                }
+                if let index {
+                    Text(verbatim: "\(index + 1) of \(total)")
+                        .font(TanqueDS.Font.mono(10.5))
+                        .foregroundStyle(DashboardDS.muted)
+                        .monospacedDigit()
+                }
+                largePageButton("chevron.right", help: "Next (→)",
+                                enabled: index.map { $0 < entries.count - 1 } ?? false) {
+                    _ = handleBrowseKey(.rightArrow, entries: entries)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(DashboardDS.surf2)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(DashboardDS.border).frame(height: 1)
+            }
+
+            Group {
+                if let frameCount {
+                    clipViewer(entry, frameCount: frameCount, fill: true)
+                } else if let shown {
+                    // The half-size thumbnail stands in until the full picture decodes.
+                    ZoomableImageView(image: shown, resetKey: entry.id)
+                        .help("Pinch to zoom, drag to pan once zoomed, double-click to reset.")
+                } else if largeImageMissing == entry.id {
+                    VStack(spacing: 8) {
+                        Image(systemName: "photo")
+                            .font(.system(size: 28))
+                            .foregroundStyle(DashboardDS.muted)
+                        Text("Draw Things stored no preview for this render.")
+                            .font(TanqueDS.Font.bodySmall)
+                            .foregroundStyle(DashboardDS.muted2)
+                    }
+                } else {
+                    ProgressView().tint(DashboardDS.brass)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(DashboardDS.bg)
+        .focusable()
+        .focused($largeViewFocused)
+        .focusEffectDisabled()
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+            handleBrowseKey(press.key, entries: entries)
+        }
+        .onAppear { largeViewFocused = true }
+        .task(id: entry.id) { await loadLargeImage(entry) }
+    }
+
+    private func largePageButton(_ symbol: String, help: String, enabled: Bool,
+                                 action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+        }
+        .buttonStyle(.storyFlowHeaderIcon)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .help(help)
+    }
+
+    /// Decodes the full-size picture for a still (a clip plays its own frames).
+    private func loadLargeImage(_ entry: DTGenerationEntry) async {
+        guard browser.frameCount(for: entry) == nil, largeImage?.rowid != entry.id else { return }
+        // A held arrow key runs ahead of the decoder: wait a beat, and decode only
+        // where it stops.
+        try? await Task.sleep(for: .milliseconds(80))
+        guard !Task.isCancelled else { return }
+        let full = await browser.fullImage(rowid: entry.id)
+        guard !Task.isCancelled else { return }
+        if let full {
+            largeImage = (entry.id, full)
+        } else {
+            largeImageMissing = entry.id
         }
     }
 
@@ -557,13 +775,15 @@ struct DTProjectBrowserView: View {
                     }
                 }
                 .help(frameCount.map {
-                    "Video render — \($0) frames. Hover to play; click to open it in the panel; ⌘-click to select for export."
-                } ?? "Click to inspect · ⌘-click to select for export")
+                    "Video render — \($0) frames. Hover to play; click to open it large; ⌘-click to select for export."
+                } ?? "Click to view large · arrow keys browse · ⌘-click to select for export")
                 .onTapGesture {
                     if NSEvent.modifierFlags.contains(.command) {
                         browser.toggleEntrySelection(entry)
+                        gridFocused = true
                     } else {
                         browser.selectedEntry = entry
+                        largeViewOpen = true
                     }
                 }
 
@@ -734,7 +954,11 @@ struct DTProjectBrowserView: View {
     private func entryDetail(_ entry: DTGenerationEntry) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let frameCount = browser.frameCount(for: entry) {
+                // While the large view is open the picture (or clip) is there, so
+                // nothing plays twice; this column keeps the actions and metadata.
+                if largeViewOpen {
+                    EmptyView()
+                } else if let frameCount = browser.frameCount(for: entry) {
                     clipViewer(entry, frameCount: frameCount)
                 } else if let img = entry.thumbnail {
                     Image(nsImage: img)
@@ -823,7 +1047,7 @@ struct DTProjectBrowserView: View {
 
     /// The clip surface: frames, play/pause, scrubber. Shows the cover thumbnail
     /// until every frame has decoded, so playback never starts mid-clip.
-    private func clipViewer(_ entry: DTGenerationEntry, frameCount: Int) -> some View {
+    private func clipViewer(_ entry: DTGenerationEntry, frameCount: Int, fill: Bool = false) -> some View {
         let fps = browser.framesPerSecond(for: entry) ?? 25
         let ready = detailLoader.clipKey == entry.id && !detailLoader.frames.isEmpty
         let aspect = entry.height > 0 ? CGFloat(entry.width) / CGFloat(entry.height) : 1
@@ -847,7 +1071,8 @@ struct DTProjectBrowserView: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .frame(maxWidth: .infinity)
+            // In the large view the clip takes all the height there is, too.
+            .frame(maxWidth: .infinity, maxHeight: fill ? .infinity : nil)
             .overlay {
                 if detailLoader.isLoading {
                     ProgressView()

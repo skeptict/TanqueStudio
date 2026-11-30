@@ -133,68 +133,11 @@ struct FocusRoomView: View {
 
     // The edit layers get pan/zoom from ZoomableEditSurface, where plain drag
     // must keep painting/selecting (pan is ⌥-drag there). View mode has no
-    // paint action, so plain drag pans directly.
-    @State private var lastCanvasScale: CGFloat = 1.0
-    @State private var lastCanvasOffset: CGSize = .zero
-    @State private var viewDragActive = false
-    @State private var viewPinchActive = false
-
+    // paint action, so plain drag pans directly. The gestures are shared with
+    // the browsers' large views (ZoomPanGestures); the frame here stays Generate's.
     private var viewModeCanvas: some View {
         imageFrame
-            .contentShape(Rectangle())
-            .gesture(viewPanGesture)
-            .simultaneousGesture(viewPinchGesture)
-            .simultaneousGesture(TapGesture(count: 2).onEnded { resetCanvasView(animated: true) })
-            .overlay(alignment: .bottomTrailing) {
-                if abs(canvasScale - 1.0) > 0.01 {
-                    Button { resetCanvasView(animated: true) } label: {
-                        Text("\(Int(canvasScale * 100))%")
-                            .font(.caption.monospacedDigit())
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Reset zoom to 100% (drag pans, pinch zooms, double-click resets)")
-                    .padding([.bottom, .trailing], 12)
-                }
-            }
-    }
-
-    private var viewPanGesture: some Gesture {
-        DragGesture()
-            .onChanged { v in
-                if !viewDragActive {
-                    viewDragActive = true
-                    lastCanvasOffset = canvasOffset
-                }
-                canvasOffset = CGSize(width: lastCanvasOffset.width + v.translation.width,
-                                      height: lastCanvasOffset.height + v.translation.height)
-            }
-            .onEnded { _ in
-                viewDragActive = false
-                lastCanvasOffset = canvasOffset
-            }
-    }
-
-    private var viewPinchGesture: some Gesture {
-        MagnificationGesture()
-            .onChanged { value in
-                if !viewPinchActive {
-                    viewPinchActive = true
-                    lastCanvasScale = canvasScale
-                }
-                let scaled = lastCanvasScale * value
-                guard scaled.isFinite else { return }
-                canvasScale = min(6.0, max(0.5, scaled))
-            }
-            .onEnded { _ in
-                viewPinchActive = false
-                if abs(canvasScale - 1.0) < 0.05 {
-                    resetCanvasView(animated: true)
-                }
-                lastCanvasScale = canvasScale
-            }
+            .modifier(ZoomPanGestures(scale: $canvasScale, offset: $canvasOffset))
     }
 
     private func resetCanvasView(animated: Bool) {
@@ -207,8 +150,6 @@ struct FocusRoomView: View {
             canvasScale = 1.0
             canvasOffset = .zero
         }
-        lastCanvasScale = 1.0
-        lastCanvasOffset = .zero
     }
 
     // MARK: Edit-mode toolbar (Paint / Crop / Color Draw)
