@@ -29,11 +29,11 @@ struct StyleBrowserView: View {
     @State private var setPendingDelete: StyleBrowserSet?
     @State private var deleteError: String?
     @State private var showLargeBatchConfirm = false
-    /// The preview sheet, open on `selectedKey`. Holds the grid's order as it was
-    /// when the sheet opened, so ← and → flip through what the grid was showing.
+    /// The large view, open on `selectedKey`. Holds the grid's order as it was
+    /// when it opened, so the arrow keys flip through what the grid was showing.
     @State private var detail: DetailSession?
     /// The highlighted card: moved by the arrow keys and by clicks, and left on
-    /// the last style the preview sheet showed.
+    /// the last style the large view showed.
     @State private var selectedKey: String?
     @FocusState private var gridFocused: Bool
     @State private var gridWidth: CGFloat = 0
@@ -98,22 +98,37 @@ struct StyleBrowserView: View {
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // Covered by the large view: still laid out (so paging scrolls the
+        // highlight into view underneath, and closing lands where you were), but
+        // out of reach of clicks, Tab and VoiceOver.
+        .disabled(detail != nil)
+        .accessibilityHidden(detail != nil)
         // Focus the grid once, on arriving here — not whenever the grid reappears,
         // or a search that empties it and fills it again would pull focus out of
         // the search field mid-word.
         .onAppear { gridFocused = true }
-        // Keep the highlight in view as the arrow keys (or the preview sheet) move it.
+        // Keep the highlight in view as the arrow keys (or the large view) move it.
         .onChange(of: selectedKey) { _, key in
             guard let key else { return }
             withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(key) }
         }
+        // Back from the large view: the grid may have reflowed (the window was
+        // resized meanwhile), so bring the highlight into view again.
+        .onChange(of: detail?.id) { _, id in
+            guard id == nil, let key = selectedKey else { return }
+            proxy.scrollTo(key)
+        }
         }
         .background(DashboardDS.bg)
-        .sheet(item: $detail) { session in
-            if let set = controller.selectedSet {
+        // The large view: over the whole page rather than in a sheet, so the
+        // image grows with the window. Escape or Close goes back to the grid.
+        .overlay {
+            if let session = detail, let set = controller.selectedSet {
                 StyleDetailPager(sequence: session.sequence, currentKey: $selectedKey,
+                                 columns: StyleGridNavigation.columnCount(forWidth: gridWidth),
                                  set: set, controller: controller,
-                                 onSendToGenerate: { sendToGenerate($0, set: set) })
+                                 onSendToGenerate: { sendToGenerate($0, set: set) },
+                                 onClose: closeDetail)
             }
         }
         .confirmationDialog(
@@ -985,6 +1000,13 @@ struct StyleBrowserView: View {
         detail = nil
         onNavigateToGenerate()
     }
+
+    private func closeDetail() {
+        detail = nil
+        // Next turn: the grid is still disabled under the large view in this one,
+        // and a disabled view can't take focus.
+        Task { @MainActor in gridFocused = true }
+    }
 }
 
 // MARK: - Card
@@ -1166,16 +1188,20 @@ enum StyleThumbnailCache {
 
 // MARK: - Detail
 
-/// The preview sheet, paging through `sequence` — the grid's styles, in its
-/// order and filters, as they were when the sheet opened. ← and → (or the
-/// ‹ › buttons) swap the content in place and stop at the ends. The current
-/// style is the grid's highlight, so closing leaves it on the last one shown.
+/// The large view, paging through `sequence` — the grid's styles, in its
+/// order and filters, as they were when it opened. ← and → (or the ‹ ›
+/// buttons) step one style, ↑ and ↓ a grid row; all stop at the ends. The
+/// current style is the grid's highlight, so closing leaves it on the last one
+/// shown, scrolled into view.
 private struct StyleDetailPager: View {
     let sequence: [String]
     @Binding var currentKey: String?
+    /// The grid's column count, so ↑ and ↓ match the grid underneath.
+    let columns: Int
     let set: StyleBrowserSet
     let controller: StyleBrowserController
     let onSendToGenerate: (StyleEntry) -> Void
+    let onClose: () -> Void
 
     @FocusState private var focused: Bool
 
@@ -1192,27 +1218,43 @@ private struct StyleDetailPager: View {
                                  position: sequence.firstIndex(of: style.key).map { ($0 + 1, sequence.count) },
                                  onPrevious: step(-1, from: style.key),
                                  onNext: step(1, from: style.key),
-                                 onSendToGenerate: { onSendToGenerate(style) })
+                                 onSendToGenerate: { onSendToGenerate(style) },
+                                 onClose: onClose)
                     // Fresh per-style state (copied, confirmations, the image).
                     .id(style.key)
             } else {
-                Text("This style is no longer in the library.")
-                    .font(TanqueDS.Font.body).foregroundStyle(DashboardDS.muted)
-                    .frame(minWidth: 820, minHeight: 520)
+                VStack(spacing: TanqueDS.Spacing.md) {
+                    Text("This style is no longer in the library.")
+                        .font(TanqueDS.Font.body).foregroundStyle(DashboardDS.muted)
+                    Button("Back to the grid", action: onClose)
+                        .buttonStyle(DashboardGhostButtonStyle())
+                        .keyboardShortcut(.cancelAction)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(DashboardDS.bg)
             }
         }
-        // One height for every style, so the sheet doesn't jump as you flip;
-        // a long paragraph scrolls instead.
-        .frame(height: 600)
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
-        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-            if let key { step(press.key == .leftArrow ? -1 : 1, from: key)?() }
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+            if let key { go(press.key, from: key) }
             // Handled at the ends too: stopping there is the answer, not a beep.
             return .handled
         }
         .onAppear { focused = true }
+    }
+
+    private func go(_ arrow: KeyEquivalent, from key: String) {
+        switch arrow {
+        case .leftArrow: step(-1, from: key)?()
+        case .rightArrow: step(1, from: key)?()
+        default:
+            let target = StyleGridNavigation.move(arrow == .upArrow ? .up : .down,
+                                                  from: key, in: sequence, columns: columns)
+            if let target, target != key { currentKey = target }
+            focused = true
+        }
     }
 
     /// Nil at the end, so the button greys out.
@@ -1235,8 +1277,7 @@ private struct StyleDetailSheet: View {
     var onPrevious: (() -> Void)? = nil
     var onNext: (() -> Void)? = nil
     let onSendToGenerate: () -> Void
-
-    @Environment(\.dismiss) private var dismiss
+    let onClose: () -> Void
     @State private var image: NSImage?
     @State private var copied: String?
     @State private var showCollections = false
@@ -1297,14 +1338,14 @@ private struct StyleDetailSheet: View {
         HStack(alignment: .top, spacing: TanqueDS.Spacing.lg) {
             ZStack {
                 DashboardDS.surf2
-                if let image {
-                    Image(nsImage: image).resizable().scaledToFit()
-                        // The PNG itself. Draw Things' canvas takes only the image from a drop;
-                        // it reads the embedded settings only through Select From Files.
-                        .onDrag { imageURL.flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider() }
-                        .help("Drag onto Draw Things' canvas to use the image. To load its settings too, use Show in Finder and open the file in Draw Things with Select From Files.")
-                } else if let cachedThumbnail {
-                    Image(nsImage: cachedThumbnail).resizable().scaledToFit()
+                if let shown = image ?? cachedThumbnail {
+                    // Fitted to all the space left of the info column; pinch to zoom.
+                    // Dragging the unzoomed image hands over the PNG itself. Draw
+                    // Things' canvas takes only the image from a drop; it reads the
+                    // embedded settings only through Select From Files.
+                    ZoomableImageView(image: shown, resetKey: style.key, cornerRadius: 0,
+                                      dragItem: imageURL.map { url in { NSItemProvider(contentsOf: url) ?? NSItemProvider() } })
+                        .help("Pinch to zoom, double-click to reset. Drag onto Draw Things' canvas to use the image; to load its settings too, use Show in Finder and open the file in Draw Things with Select From Files.")
                 } else if !isRendered && !isRendering && queuePosition == nil {
                     // Not rendered yet: the same placeholder as its card.
                     VStack(spacing: 8) {
@@ -1327,7 +1368,7 @@ private struct StyleDetailSheet: View {
                 if isRendering { StyleRenderingBadge() }
                 else if let queuePosition { StyleRenderingBadge(queuePosition: queuePosition) }
             }
-            .frame(minWidth: 420, maxWidth: .infinity, minHeight: 420, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DashboardDS.border, lineWidth: 1))
 
@@ -1440,7 +1481,8 @@ private struct StyleDetailSheet: View {
                         pageButton("chevron.right", action: onNext, help: "Next style (→)")
                     }
                     Spacer()
-                    Button("Close") { dismiss() }
+                    Button("Close", action: onClose)
+                        .help("Back to the grid (Esc)")
                         .buttonStyle(.dashboardPlain)
                         .font(TanqueDS.Font.bodySmall)
                         .foregroundStyle(DashboardDS.muted2)
@@ -1450,7 +1492,7 @@ private struct StyleDetailSheet: View {
             .frame(width: 320)
         }
         .padding(TanqueDS.Spacing.lg)
-        .frame(minWidth: 820, minHeight: 520)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DashboardDS.bg)
         .environment(\.colorScheme, .light)
         .sheet(item: $editing) { target in

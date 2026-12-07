@@ -16,7 +16,7 @@ import TipKit
 /// Invalidated the first time an arrow key is used there.
 struct StyleBrowserKeysTip: Tip {
     var title: Text { Text("Browse with the keyboard") }
-    var message: Text? { Text("Use the arrow keys to move between styles and Return to open one. In a preview, ← and → flip to the previous and next style.") }
+    var message: Text? { Text("Use the arrow keys to move between styles and Return to open one large. There, the arrow keys keep flipping through the styles and Esc goes back to the grid.") }
     var image: Image? { Image(systemName: "keyboard") }
     var options: [any TipOption] { [Tip.MaxDisplayCount(1)] }
 }

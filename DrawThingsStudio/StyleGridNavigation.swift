@@ -2,9 +2,9 @@
 //  StyleGridNavigation.swift
 //  TanqueStudio
 //
-//  Arrow-key movement through the Style Browser's grid and its preview sheet.
-//  Pure functions over the grid's style keys, so the rules are testable
-//  without a window.
+//  Arrow-key movement through the Style Browser's and Project Browser's grids
+//  and their large views. Pure functions over the grid's keys (style keys,
+//  row ids), so the rules are testable without a window.
 //
 
 import CoreGraphics
@@ -22,15 +22,20 @@ enum StyleGridNavigation {
     /// As many columns as fit at the minimum card width — the same count an
     /// adaptive grid with these sizes would choose.
     static func columnCount(forWidth width: CGFloat) -> Int {
-        guard width > 0 else { return 1 }
-        return max(1, Int(((width + columnSpacing) / (minimumCardWidth + columnSpacing)).rounded(.down)))
+        columnCount(forWidth: width, minimumCardWidth: minimumCardWidth, spacing: columnSpacing)
+    }
+
+    /// The same count for another grid's card size (the Project Browser's).
+    static func columnCount(forWidth width: CGFloat, minimumCardWidth: CGFloat, spacing: CGFloat) -> Int {
+        guard width > 0, minimumCardWidth > 0 else { return 1 }
+        return max(1, Int(((width + spacing) / (minimumCardWidth + spacing)).rounded(.down)))
     }
 
     /// Where a key press moves the selection. Nothing selected (or a selection
     /// the filters now hide) starts at the first card. Never wraps: at an edge
     /// the selection stays put. Down from a card with nothing directly below it
     /// goes to the last card, if that's on a later row.
-    static func move(_ move: Move, from key: String?, in keys: [String], columns: Int) -> String? {
+    static func move<Key: Equatable>(_ move: Move, from key: Key?, in keys: [Key], columns: Int) -> Key? {
         guard !keys.isEmpty else { return nil }
         guard let key, let index = keys.firstIndex(of: key) else { return keys.first }
         let columns = max(1, columns)
@@ -52,7 +57,7 @@ enum StyleGridNavigation {
 
     /// The style before (-1) or after (+1) `key` in the sheet's sequence, or nil
     /// at the ends or when `key` isn't in it.
-    static func neighbor(of key: String, in keys: [String], offset: Int) -> String? {
+    static func neighbor<Key: Equatable>(of key: Key, in keys: [Key], offset: Int) -> Key? {
         guard let index = keys.firstIndex(of: key) else { return nil }
         let target = index + offset
         return keys.indices.contains(target) ? keys[target] : nil
