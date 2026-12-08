@@ -18,6 +18,8 @@ struct DashboardTopBar: View {
     var activity: [DashboardMode: String] = [:]
     let onNavigate: (DashboardMode) -> Void
 
+    @State private var settings = AppSettings.shared
+
     var body: some View {
         HStack(spacing: 14) {
             Button { onNavigate(.dashboard) } label: {
@@ -48,14 +50,7 @@ struct DashboardTopBar: View {
 
             Spacer()
 
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(isConnected ? DashboardDS.green : DashboardDS.muted)
-                    .frame(width: 6, height: 6)
-                Text(isConnected ? "connected" : "offline")
-                    .font(TanqueDS.Font.mono(10.5))
-                    .foregroundStyle(isConnected ? DashboardDS.green : DashboardDS.muted)
-            }
+            serverMenu
         }
         .padding(.leading, 8)
         .padding(.trailing, 22)
@@ -65,6 +60,53 @@ struct DashboardTopBar: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(DashboardDS.border).frame(height: 1)
         }
+    }
+
+    // Connection dot + which server, doubling as the server-preset switcher.
+    private var serverMenu: some View {
+        let active = settings.activeDTServerPreset
+        let serverLabel = active?.name ?? settings.dtHost
+        return Menu {
+            if settings.dtServerPresets.isEmpty {
+                Text("No server presets yet")
+            } else {
+                // A Toggle is what draws the native checkmark in a macOS menu;
+                // a Label's icon is dropped there.
+                ForEach(settings.dtServerPresets) { preset in
+                    Toggle("\(preset.name)  —  \(preset.address)", isOn: Binding(
+                        get: { preset.id == active?.id },
+                        set: { _ in settings.applyDTServerPreset(preset) }
+                    ))
+                }
+            }
+            Divider()
+            Button("Edit Server Presets…") { onNavigate(.settings) }
+        } label: {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(isConnected ? DashboardDS.green : DashboardDS.muted)
+                    .frame(width: 6, height: 6)
+                Text(isConnected ? "connected" : "offline")
+                    .font(TanqueDS.Font.mono(10.5))
+                    .foregroundStyle(isConnected ? DashboardDS.green : DashboardDS.muted)
+                Text("·").font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.muted)
+                Text(serverLabel)
+                    .font(TanqueDS.Font.mono(10.5))
+                    .foregroundStyle(DashboardDS.muted2)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 200, alignment: .leading)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(DashboardDS.muted)
+            }
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.dashboardPlain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Draw Things server: \(settings.dtHost):\(settings.dtPort) — click to switch")
     }
 
     private var breadcrumbView: some View {
