@@ -58,6 +58,7 @@ struct SettingsView: View {
     @State private var showLLMHostHistory = false
     @State private var revealSharedSecret = false
     @State private var newPresetName = ""
+    @State private var newLLMPresetName = ""
     @State private var connectionTestTask: Task<Void, Never>?
     @State private var llmTestTask: Task<Void, Never>?
     @ObservedObject private var updater = AppUpdater.shared
@@ -312,6 +313,9 @@ struct SettingsView: View {
                     .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
                         .strokeBorder(DashboardDS.border, lineWidth: 1))
                 }
+
+                // MARK: LLM Presets
+                llmPresetsSection
 
                 // MARK: Image Folder
                 VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
@@ -717,6 +721,118 @@ struct SettingsView: View {
                 settings.dtServerPresets[i].name = newValue
             }
         )
+    }
+
+    // MARK: - LLM presets
+
+    private var llmPresetsSection: some View {
+        VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
+            Text("LLM PRESETS").settingsSectionLabel()
+            VStack(spacing: 0) {
+                let activeID = settings.activeLLMPreset?.id
+                ForEach(settings.llmPresets) { preset in
+                    HStack(spacing: TanqueDS.Spacing.sm) {
+                        Image(systemName: preset.id == activeID ? "checkmark.circle.fill" : "circle")
+                            .font(.caption)
+                            .foregroundStyle(preset.id == activeID ? DashboardDS.green : DashboardDS.muted)
+                            .help(preset.id == activeID ? "In use" : "Not in use")
+                        VStack(alignment: .leading, spacing: 2) {
+                            TextField("Name", text: llmPresetNameBinding(for: preset.id))
+                                .textFieldStyle(.plain)
+                                .font(TanqueDS.Font.bodyMedium)
+                                .foregroundStyle(DashboardDS.text)
+                            Text(preset.summary)
+                                .font(TanqueDS.Font.bodySmall)
+                                .foregroundStyle(DashboardDS.muted2)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            if !preset.modelName.isEmpty {
+                                Text(preset.modelName)
+                                    .font(TanqueDS.Font.bodySmall)
+                                    .foregroundStyle(DashboardDS.muted)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+                        if !preset.apiKey.isEmpty {
+                            Image(systemName: "key.fill")
+                                .font(.caption2)
+                                .foregroundStyle(DashboardDS.muted)
+                                .help("Has an API key")
+                        }
+                        Spacer()
+                        Button(preset.id == activeID ? "Reload" : "Use") {
+                            settings.applyLLMPreset(preset)
+                            llmStatus = .idle
+                        }
+                        .buttonStyle(SettingsButtonStyle())
+                        .font(TanqueDS.Font.body)
+                        .help(preset.id == activeID
+                              ? "Apply this preset again, model included, and reload its models"
+                              : "Use \(preset.summary)")
+                        Button {
+                            settings.llmPresets.removeAll { $0.id == preset.id }
+                        } label: {
+                            Image(systemName: "trash").font(.caption)
+                                .foregroundStyle(DashboardDS.muted2)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Delete this preset")
+                    }
+                    .padding(.horizontal, TanqueDS.Spacing.md)
+                    .padding(.vertical, TanqueDS.Spacing.sm)
+                    .background(DashboardDS.surf1)
+                    Rectangle().fill(DashboardDS.border).frame(height: 1)
+                }
+
+                HStack(spacing: TanqueDS.Spacing.xs) {
+                    TextField("Preset name, e.g. M4 Splash", text: $newLLMPresetName)
+                        .textFieldStyle(.plain)
+                        .font(TanqueDS.Font.body)
+                        .foregroundStyle(DashboardDS.text)
+                        .onSubmit(saveCurrentLLMAsPreset)
+                    Button(action: saveCurrentLLMAsPreset) {
+                        Label("Save as Preset", systemImage: "plus")
+                            .font(TanqueDS.Font.body)
+                    }
+                    .buttonStyle(SettingsButtonStyle())
+                    .disabled(newLLMPresetName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .help("Save the provider, URL and key above, plus the model selected in Assist, as a preset. Reusing a name updates that preset.")
+                }
+                .padding(.horizontal, TanqueDS.Spacing.md)
+                .padding(.vertical, TanqueDS.Spacing.sm)
+                .background(DashboardDS.surf1)
+
+                Text(settings.llmModelName.isEmpty
+                     ? "Switch presets from the MODEL row in Assist and Compose. No model is selected yet, so a preset saved now keeps whatever model is selected when you use it."
+                     : "Switch presets from the MODEL row in Assist and Compose. Saving includes the selected model, \(settings.llmModelName).")
+                    .font(TanqueDS.Font.bodySmall)
+                    .foregroundStyle(DashboardDS.muted)
+                    .padding(.horizontal, TanqueDS.Spacing.md)
+                    .padding(.bottom, TanqueDS.Spacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DashboardDS.surf1)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
+                .strokeBorder(DashboardDS.border, lineWidth: 1))
+        }
+    }
+
+    /// By id, never by index — see `presetNameBinding(for:)`.
+    private func llmPresetNameBinding(for id: UUID) -> Binding<String> {
+        Binding(
+            get: { settings.llmPresets.first { $0.id == id }?.name ?? "" },
+            set: { newValue in
+                guard let i = settings.llmPresets.firstIndex(where: { $0.id == id }) else { return }
+                settings.llmPresets[i].name = newValue
+            }
+        )
+    }
+
+    private func saveCurrentLLMAsPreset() {
+        guard settings.saveCurrentLLMSettingsAsPreset(named: newLLMPresetName) != nil else { return }
+        newLLMPresetName = ""
     }
 
     private func saveCurrentAsPreset() {

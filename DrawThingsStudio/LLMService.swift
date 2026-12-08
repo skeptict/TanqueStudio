@@ -252,6 +252,8 @@ extension Notification.Name {
     static let tanqueDTConnectionVerified = Notification.Name("tanqueStudio.dtConnectionVerified")
     /// Posted when a server preset is applied, so views drop the old server's inventory and reload.
     static let tanqueDTServerChanged = Notification.Name("tanqueStudio.dtServerChanged")
+    /// Posted when an LLM preset is applied, so model pickers refetch from the new endpoint.
+    static let tanqueLLMServerChanged = Notification.Name("tanqueStudio.llmServerChanged")
     /// Posted when the LLM Operations folder changes so the Assist tab reloads operations.
     static let tanqueLLMOperationsFolderChanged = Notification.Name("tanqueStudio.llmOperationsFolderChanged")
 }

@@ -14,6 +14,10 @@ struct LLMModelPicker: View {
     @State private var availableModels: [String] = []
     @State private var isFetching = false
     @State private var fetchHint: String?
+    /// Identifies the latest fetch, so a reply from the server we just switched away
+    /// from can't land on top of the new server's list.
+    @State private var fetchID = UUID()
+    @State private var settings = AppSettings.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -22,6 +26,9 @@ struct LLMModelPicker: View {
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
+                if !settings.llmPresets.isEmpty {
+                    presetMenu
+                }
                 RefreshButton(isFetching: isFetching) {
                     fetchModels()
                 }
@@ -52,6 +59,50 @@ struct LLMModelPicker: View {
                 fetchModels()
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .tanqueLLMServerChanged)) { _ in
+            availableModels = []
+            fetchHint = nil
+            isFetching = false
+            fetchModels()
+        }
+    }
+
+    /// Switches LLM Assist between saved endpoints. A `Toggle` per preset, because a
+    /// macOS menu drops a `Label`'s icon and would lose the checkmark.
+    private var presetMenu: some View {
+        let active = settings.activeLLMPreset
+        return Menu {
+            ForEach(settings.llmPresets) { preset in
+                Toggle(isOn: Binding(
+                    get: { active?.id == preset.id },
+                    set: { _ in settings.applyLLMPreset(preset) }
+                )) {
+                    Text(preset.modelName.isEmpty
+                         ? "\(preset.name)  —  \(preset.summary)"
+                         : "\(preset.name)  —  \(preset.modelName)")
+                }
+            }
+        } label: {
+            HStack(spacing: 2) {
+                Text(active?.name ?? "Custom server")
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7, weight: .semibold))
+            }
+            .font(.system(size: 9, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: 160, alignment: .trailing)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+        }
+        .menuStyle(.button)
+        // Not `.plain`: that answers only on the glyphs, a few points tall at this size,
+        // and real clicks between them went nowhere. `.dashboardPlain` takes the whole frame.
+        .buttonStyle(.dashboardPlain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(active.map { "LLM server: \($0.summary). Switch to another saved preset." }
+              ?? "LLM server: \(settings.llmEffectiveBaseURL), not a saved preset. Save presets in Settings → LLM Presets.")
     }
 
     /// The menu's entries: the server's models, with the saved choice first when the
@@ -64,15 +115,18 @@ struct LLMModelPicker: View {
     private func fetchModels() {
         guard !isFetching else { return }
         isFetching = true
+        let id = UUID()
+        fetchID = id
         let baseURL = AppSettings.shared.llmEffectiveBaseURL
         let provider = AppSettings.shared.llmProvider
         let apiKey = AppSettings.shared.llmAPIKey
         Task { @MainActor in
-            defer { isFetching = false }
+            defer { if fetchID == id { isFetching = false } }
             do {
                 let models = try await LLMService.fetchModels(
                     baseURL: baseURL, provider: provider, apiKey: apiKey
                 )
+                guard fetchID == id else { return }
                 availableModels = models
                 if models.isEmpty {
                     fetchHint = "No \(provider.displayName) models found — pull one (e.g. `ollama pull llama3`), then refresh."
@@ -88,6 +142,7 @@ struct LLMModelPicker: View {
                     fetchHint = nil
                 }
             } catch {
+                guard fetchID == id else { return }
                 availableModels = []
                 fetchHint = "Couldn't reach \(provider.displayName) at \(baseURL). Make sure it's running and the host is correct in Settings, then refresh."
             }
