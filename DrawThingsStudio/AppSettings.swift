@@ -128,6 +128,10 @@ final class AppSettings {
     var llmAPIKey: String {
         didSet { UserDefaults.standard.set(llmAPIKey, forKey: "tanqueStudio.llmAPIKey") }
     }
+    /// Named LLM endpoints, switched from Assist and Compose. See `LLMPreset`.
+    var llmPresets: [LLMPreset] {
+        didSet { UserDefaults.standard.set(LLMPresets.encode(llmPresets), forKey: LLMPresets.defaultsKey) }
+    }
 
     // MARK: - Story Studio
 
@@ -194,6 +198,7 @@ final class AppSettings {
         llmBaseURL   = d.string(forKey: "tanqueStudio.llmBaseURL")   ?? ""
         llmModelName = d.string(forKey: "tanqueStudio.llmModelName") ?? ""
         llmAPIKey    = d.string(forKey: "tanqueStudio.llmAPIKey")    ?? ""
+        llmPresets   = LLMPresets.decode(d.data(forKey: LLMPresets.defaultsKey))
         selectedCollection = d.string(forKey: "tanqueStudio.selectedCollection")
         dtConfigsBookmark  = d.data(forKey: "tanqueStudio.dtConfigsBookmark")
         llmOperationsFolder         = d.string(forKey: "tanqueStudio.llmOperationsFolder") ?? ""
@@ -320,6 +325,36 @@ extension AppSettings {
         let result = DTServerPresets.saving(name: name, host: dtHost, port: dtPort,
                                             sharedSecret: dtSharedSecret, into: dtServerPresets)
         dtServerPresets = result.presets
+        return result.saved
+    }
+}
+
+// MARK: - LLM Presets
+
+extension AppSettings {
+    /// The preset whose endpoint the live LLM settings match, or nil for a hand-entered one.
+    var activeLLMPreset: LLMPreset? {
+        LLMPresets.matching(provider: llmProvider, baseURL: llmBaseURL, apiKey: llmAPIKey, in: llmPresets)
+    }
+
+    /// Points LLM Assist at `preset` (and its model, when it names one), then tells the
+    /// model pickers to reload from the new endpoint.
+    func applyLLMPreset(_ preset: LLMPreset) {
+        llmProvider = preset.provider
+        llmBaseURL = preset.baseURL
+        llmAPIKey = preset.apiKey
+        if !preset.modelName.isEmpty { llmModelName = preset.modelName }
+        if !preset.baseURL.isEmpty { addLLMHost(preset.baseURL) }
+        NotificationCenter.default.post(name: .tanqueLLMServerChanged, object: nil)
+    }
+
+    /// Saves the current LLM settings, model included, under `name` (updating a same-named preset).
+    @discardableResult
+    func saveCurrentLLMSettingsAsPreset(named name: String) -> LLMPreset? {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let result = LLMPresets.saving(name: name, provider: llmProvider, baseURL: llmBaseURL,
+                                       apiKey: llmAPIKey, modelName: llmModelName, into: llmPresets)
+        llmPresets = result.presets
         return result.saved
     }
 }
