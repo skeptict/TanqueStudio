@@ -57,6 +57,7 @@ struct SettingsView: View {
     @State private var showDTHostHistory = false
     @State private var showLLMHostHistory = false
     @State private var revealSharedSecret = false
+    @State private var newPresetName = ""
     @State private var connectionTestTask: Task<Void, Never>?
     @State private var llmTestTask: Task<Void, Never>?
     @ObservedObject private var updater = AppUpdater.shared
@@ -202,6 +203,9 @@ struct SettingsView: View {
                     .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
                         .strokeBorder(DashboardDS.border, lineWidth: 1))
                 }
+
+                // MARK: Draw Things Server Presets
+                serverPresetsSection
 
                 // MARK: LLM Assist
                 VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
@@ -616,6 +620,108 @@ struct SettingsView: View {
         // background does not reach it. Everything inside the column is correct,
         // and the Dashboard page — the surface people actually use — is unaffected.
         .environment(\.colorScheme, .light)
+    }
+
+    // MARK: - Server presets
+
+    private var serverPresetsSection: some View {
+        VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
+            Text("SERVER PRESETS").settingsSectionLabel()
+            VStack(spacing: 0) {
+                let activeID = settings.activeDTServerPreset?.id
+                ForEach(settings.dtServerPresets) { preset in
+                    HStack(spacing: TanqueDS.Spacing.sm) {
+                        Image(systemName: preset.id == activeID ? "checkmark.circle.fill" : "circle")
+                            .font(.caption)
+                            .foregroundStyle(preset.id == activeID ? DashboardDS.green : DashboardDS.muted)
+                            .help(preset.id == activeID ? "In use" : "Not in use")
+                        VStack(alignment: .leading, spacing: 2) {
+                            TextField("Name", text: presetNameBinding(for: preset.id))
+                                .textFieldStyle(.plain)
+                                .font(TanqueDS.Font.bodyMedium)
+                                .foregroundStyle(DashboardDS.text)
+                            Text(preset.address)
+                                .font(TanqueDS.Font.bodySmall)
+                                .foregroundStyle(DashboardDS.muted2)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        if !preset.sharedSecret.isEmpty {
+                            Image(systemName: "key.fill")
+                                .font(.caption2)
+                                .foregroundStyle(DashboardDS.muted)
+                                .help("Has a shared secret")
+                        }
+                        Spacer()
+                        Button(preset.id == activeID ? "Reconnect" : "Use") { settings.applyDTServerPreset(preset) }
+                            .buttonStyle(SettingsButtonStyle())
+                            .font(TanqueDS.Font.body)
+                            .help(preset.id == activeID
+                                  ? "Reconnect to \(preset.address) and reload its models"
+                                  : "Connect to \(preset.address)")
+                        Button {
+                            settings.dtServerPresets.removeAll { $0.id == preset.id }
+                        } label: {
+                            Image(systemName: "trash").font(.caption)
+                                .foregroundStyle(DashboardDS.muted2)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Delete this preset")
+                    }
+                    .padding(.horizontal, TanqueDS.Spacing.md)
+                    .padding(.vertical, TanqueDS.Spacing.sm)
+                    .background(DashboardDS.surf1)
+                    Rectangle().fill(DashboardDS.border).frame(height: 1)
+                }
+
+                HStack(spacing: TanqueDS.Spacing.xs) {
+                    TextField("Preset name, e.g. DT+ cloud", text: $newPresetName)
+                        .textFieldStyle(.plain)
+                        .font(TanqueDS.Font.body)
+                        .foregroundStyle(DashboardDS.text)
+                        .onSubmit(saveCurrentAsPreset)
+                    Button(action: saveCurrentAsPreset) {
+                        Label("Save as Preset", systemImage: "plus")
+                            .font(TanqueDS.Font.body)
+                    }
+                    .buttonStyle(SettingsButtonStyle())
+                    .disabled(newPresetName.trimmingCharacters(in: .whitespaces).isEmpty
+                              || settings.dtHost.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .help("Save the host, port and shared secret above as a preset. Reusing a name updates that preset.")
+                }
+                .padding(.horizontal, TanqueDS.Spacing.md)
+                .padding(.vertical, TanqueDS.Spacing.sm)
+                .background(DashboardDS.surf1)
+
+                Text("Switch servers from the connection status in the top bar. To change a preset, edit the fields above and save under the same name.")
+                    .font(TanqueDS.Font.bodySmall)
+                    .foregroundStyle(DashboardDS.muted)
+                    .padding(.horizontal, TanqueDS.Spacing.md)
+                    .padding(.bottom, TanqueDS.Spacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DashboardDS.surf1)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
+                .strokeBorder(DashboardDS.border, lineWidth: 1))
+        }
+    }
+
+    /// Binds a preset's name by id, never by index — an index binding crashes when
+    /// the list shrinks under it (deleting a preset while its field is focused).
+    private func presetNameBinding(for id: UUID) -> Binding<String> {
+        Binding(
+            get: { settings.dtServerPresets.first { $0.id == id }?.name ?? "" },
+            set: { newValue in
+                guard let i = settings.dtServerPresets.firstIndex(where: { $0.id == id }) else { return }
+                settings.dtServerPresets[i].name = newValue
+            }
+        )
+    }
+
+    private func saveCurrentAsPreset() {
+        guard settings.saveCurrentDTConnectionAsPreset(named: newPresetName) != nil else { return }
+        newPresetName = ""
     }
 
     private func testConnection() {

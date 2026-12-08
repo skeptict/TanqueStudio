@@ -72,6 +72,12 @@ final class AppSettings {
     var dtHostHistory: [String] {
         didSet { UserDefaults.standard.set(dtHostHistory, forKey: "tanqueStudio.dtHostHistory") }
     }
+
+    // MARK: - Draw Things Server Presets
+
+    var dtServerPresets: [DTServerPreset] {
+        didSet { UserDefaults.standard.set(DTServerPresets.encode(dtServerPresets), forKey: DTServerPresets.defaultsKey) }
+    }
     var llmHostHistory: [String] {
         didSet { UserDefaults.standard.set(llmHostHistory, forKey: "tanqueStudio.llmHostHistory") }
     }
@@ -198,6 +204,7 @@ final class AppSettings {
         castProjectFolderBookmark   = d.data(forKey: "tanqueStudio.castProjectFolderBookmark")
         castProjectParentFolder     = d.string(forKey: "tanqueStudio.castProjectParentFolder") ?? ""
         dtHostHistory  = d.stringArray(forKey: "tanqueStudio.dtHostHistory")  ?? []
+        dtServerPresets = DTServerPresets.decode(d.data(forKey: DTServerPresets.defaultsKey))
         llmHostHistory = d.stringArray(forKey: "tanqueStudio.llmHostHistory") ?? []
         storyStudioDefaultConfigName = d.string(forKey: "tanqueStudio.storyStudioDefaultConfigName") ?? ""
         screenTransition = ScreenTransitionStyle(storedRawValue: d.string(forKey: "tanqueStudio.screenTransition"))
@@ -285,6 +292,35 @@ extension AppSettings {
         llmHostHistory.removeAll { $0 == h }
         llmHostHistory.insert(h, at: 0)
         if llmHostHistory.count > 10 { llmHostHistory = Array(llmHostHistory.prefix(10)) }
+    }
+}
+
+// MARK: - Server Presets
+
+extension AppSettings {
+    /// The preset the live connection fields match, or nil for a hand-entered server.
+    var activeDTServerPreset: DTServerPreset? {
+        DTServerPresets.matching(host: dtHost, port: dtPort, sharedSecret: dtSharedSecret, in: dtServerPresets)
+    }
+
+    /// Points the app at `preset` and tells views to reload the server's inventory.
+    func applyDTServerPreset(_ preset: DTServerPreset) {
+        dtHost = preset.host
+        dtPort = preset.port
+        dtSharedSecret = preset.sharedSecret
+        addDTHost(preset.host)
+        NotificationCenter.default.post(name: .tanqueDTServerChanged, object: nil)
+    }
+
+    /// Saves the current connection fields under `name` (updating a same-named preset).
+    @discardableResult
+    func saveCurrentDTConnectionAsPreset(named name: String) -> DTServerPreset? {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !dtHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let result = DTServerPresets.saving(name: name, host: dtHost, port: dtPort,
+                                            sharedSecret: dtSharedSecret, into: dtServerPresets)
+        dtServerPresets = result.presets
+        return result.saved
     }
 }
 

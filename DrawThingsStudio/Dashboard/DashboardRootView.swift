@@ -157,6 +157,9 @@ struct DashboardRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .tanqueDTConnectionVerified)) { _ in
             if generateVM.models.isEmpty { generateVM.loadAssets() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .tanqueDTServerChanged)) { _ in
+            generateVM.serverDidChange()
+        }
     }
 
     @ViewBuilder

@@ -1161,6 +1161,16 @@ final class GenerateViewModel {
         return DTConfigClipboard.divergentFields(config: config, from: meta)
     }
 
+    /// A server preset was applied. Drop the old server's inventory before reloading:
+    /// `loadAssets()` deliberately keeps the previous list when a fetch fails, which
+    /// after a switch would show one server's models while talking to another.
+    func serverDidChange() {
+        models = []
+        loras = []
+        lastConnectionSucceeded = false
+        loadAssets()
+    }
+
     func loadAssets() {
         // Cancel any in-flight (possibly stuck) fetch so the refresh button always
         // works — a hung previous attempt must never permanently block a retry.
