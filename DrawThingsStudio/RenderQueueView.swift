@@ -27,6 +27,8 @@ struct RenderQueueView: View {
     @State private var jobPendingDelete: RenderQueueJob?
     @State private var showClearAllConfirm = false
     @State private var showingBasePicker = false
+    /// Drag-resizable height of the base prompt box; session-only.
+    @State private var basePromptHeight: CGFloat = 90
 
     /// Draw Things' model inventory, for `ModelAvailability`. Empty until the
     /// fetch lands, and empty *stays* permissive — see that type's comment. Not
@@ -85,8 +87,28 @@ struct RenderQueueView: View {
         VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
             Text("BASE").font(TanqueDS.Font.monoSemiBold(11)).foregroundStyle(DashboardDS.muted)
 
-            StoryLabeledTextField("Prompt", placeholder: "Base prompt — an axis can override this",
-                                  text: $settings.basePrompt)
+            // Multi-line and drag-resizable: real prompts run to several sentences.
+            // A TextEditor has no placeholder, so the hint sits on the label row.
+            // Styled like the Base Config editor below (light dashboard palette);
+            // Story Studio's shared editor carries the dark palette.
+            HStack {
+                Text("Prompt")
+                    .font(TanqueDS.Font.body)
+                    .foregroundStyle(DashboardDS.muted2)
+                Spacer()
+                Text("An axis can override this")
+                    .font(TanqueDS.Font.bodySmall)
+                    .foregroundStyle(DashboardDS.muted)
+            }
+            TextEditor(text: $settings.basePrompt)
+                .font(TanqueDS.Font.body)
+                .foregroundStyle(DashboardDS.text)
+                .scrollContentBackground(.hidden)
+                .padding(4)
+                .tanqueResizableHeight($basePromptHeight, min: 90, max: 400)
+                .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DashboardDS.border, lineWidth: 1))
+                .accessibilityLabel("Prompt")
 
             HStack {
                 Text("Base Config (JSON)")
