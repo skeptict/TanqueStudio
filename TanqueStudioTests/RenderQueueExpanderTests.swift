@@ -233,4 +233,58 @@ final class RenderQueueExpanderTests: XCTestCase {
         XCTAssertEqual(reparsed[0].file, "a.ckpt")
         XCTAssertEqual(reparsed[0].weight, 0.7, accuracy: 0.0001)
     }
+
+    // MARK: - Base negative prompt
+
+    private let negConfig = #"{"model":"base.ckpt","negativePrompt":"from config"}"#
+
+    func testEmptyBaseNegativeKeepsTheConfigsOwn() throws {
+        let job = try XCTUnwrap(RenderQueueExpander.expand(
+            axes: [], basePrompt: "p", baseConfigJSON: negConfig, baseNegativePrompt: "  \n").first)
+        XCTAssertEqual(try decode(job.configJSON).negativePrompt, "from config")
+    }
+
+    func testBaseNegativeBeatsTheConfig() throws {
+        let job = try XCTUnwrap(RenderQueueExpander.expand(
+            axes: [], basePrompt: "p", baseConfigJSON: negConfig, baseNegativePrompt: "blurry").first)
+        XCTAssertEqual(try decode(job.configJSON).negativePrompt, "blurry")
+    }
+
+    func testANegativeAxisBeatsTheBaseNegative() throws {
+        let axes = [RenderQueueExpander.AxisInput(kind: .negativePrompt, values: ["a", "b"])]
+        let jobs = RenderQueueExpander.expand(
+            axes: axes, basePrompt: "p", baseConfigJSON: negConfig, baseNegativePrompt: "blurry")
+        XCTAssertEqual(try jobs.map { try decode($0.configJSON).negativePrompt }, ["a", "b"])
+    }
+
+    // MARK: - Breakdown
+
+    func testBreakdownIsNilBelowTwoAxes() {
+        XCTAssertNil(RenderQueueExpander.breakdown(axes: []))
+        XCTAssertNil(RenderQueueExpander.breakdown(axes: [.init(kind: .seed, values: ["1", "2"])]))
+        // An empty axis doesn't count.
+        XCTAssertNil(RenderQueueExpander.breakdown(axes: [.init(kind: .seed, values: ["1", "2"]),
+                                                          .init(kind: .steps, values: [])]))
+    }
+
+    func testBreakdownCrossesInAxisOrder() {
+        let axes: [RenderQueueExpander.AxisInput] = [
+            .init(kind: .prompt, values: ["a", "b", "c"]),
+            .init(kind: .steps, values: ["8", "12"]),
+        ]
+        XCTAssertEqual(RenderQueueExpander.breakdown(axes: axes), "Prompt 3 × Steps 2 = 6 jobs")
+    }
+
+    /// Paired axes read as one factor at the shortest length, and the total
+    /// matches what `plan` actually produces.
+    func testBreakdownFoldsPairedAxesAndMatchesThePlan() {
+        let axes: [RenderQueueExpander.AxisInput] = [
+            .init(kind: .seed, values: ["1", "2"]),
+            .init(kind: .sourceImage, values: ["x", "y", "z"], mode: .pair),
+            .init(kind: .prompt, values: ["a", "b", "c", "d"], mode: .pair),
+        ]
+        XCTAssertEqual(RenderQueueExpander.breakdown(axes: axes),
+                       "Seed 2 × (Source Image ⇄ Prompt) 3 = 6 jobs")
+        XCTAssertEqual(RenderQueueExpander.plan(axes: axes, basePrompt: "p", baseConfigJSON: baseConfig).jobs.count, 6)
+    }
 }

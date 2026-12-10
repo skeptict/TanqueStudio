@@ -85,8 +85,33 @@ struct RenderQueueView: View {
         VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
             Text("BASE").font(TanqueDS.Font.monoSemiBold(11)).foregroundStyle(DashboardDS.muted)
 
-            StoryLabeledTextField("Prompt", placeholder: "Base prompt — an axis can override this",
-                                  text: $settings.basePrompt)
+            // Multi-line and drag-resizable: real prompts run to several sentences.
+            // A TextEditor has no placeholder, so the hint sits on the label row.
+            // Styled like the Base Config editor below (light dashboard palette);
+            // Story Studio's shared editor carries the dark palette.
+            HStack {
+                Text("Prompt")
+                    .font(TanqueDS.Font.body)
+                    .foregroundStyle(DashboardDS.muted2)
+                Spacer()
+                Text("An axis can override this")
+                    .font(TanqueDS.Font.bodySmall)
+                    .foregroundStyle(DashboardDS.muted)
+            }
+            promptEditor($settings.basePrompt, height: heightBinding(\.basePromptHeight),
+                         min: 90, label: "Prompt")
+
+            HStack {
+                Text("Negative Prompt")
+                    .font(TanqueDS.Font.body)
+                    .foregroundStyle(DashboardDS.muted2)
+                Spacer()
+                Text("Empty keeps the config's · an axis can override this")
+                    .font(TanqueDS.Font.bodySmall)
+                    .foregroundStyle(DashboardDS.muted)
+            }
+            promptEditor($settings.baseNegativePrompt, height: heightBinding(\.baseNegativeHeight),
+                         min: 44, label: "Negative Prompt")
 
             HStack {
                 Text("Base Config (JSON)")
@@ -123,6 +148,26 @@ struct RenderQueueView: View {
                 .foregroundStyle(DashboardDS.muted2)
                 .help("Reshape each job's canvas to its source image's aspect ratio, keeping the config's pixel count. Draw Things stretches a source to fill the canvas, so without this a square reference in a 1280×768 config comes back squashed.")
         }
+    }
+
+    /// The base prompt boxes: multi-line, drag-resizable, light dashboard palette.
+    private func promptEditor(_ text: Binding<String>, height: Binding<CGFloat>,
+                              min: CGFloat, label: String) -> some View {
+        TextEditor(text: text)
+            .font(TanqueDS.Font.body)
+            .foregroundStyle(DashboardDS.text)
+            .scrollContentBackground(.hidden)
+            .padding(4)
+            .tanqueResizableHeight(height, min: min, max: 400)
+            .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DashboardDS.border, lineWidth: 1))
+            .accessibilityLabel(label)
+    }
+
+    /// A box height stored as `Double` in settings, as the `CGFloat` the resize modifier wants.
+    private func heightBinding(_ key: ReferenceWritableKeyPath<RenderQueueSettings, Double>) -> Binding<CGFloat> {
+        Binding(get: { CGFloat(settings[keyPath: key]) },
+                set: { settings[keyPath: key] = Double($0) })
     }
 
     /// The base source is a single image, but the strip and picker both speak
@@ -181,6 +226,15 @@ struct RenderQueueView: View {
                       systemImage: "exclamationmark.octagon.fill")
                     .font(TanqueDS.Font.bodySmall)
                     .foregroundStyle(DashboardDS.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // How the count comes about — the button only has the total, which
+            // can't show whether two axes crossed or paired.
+            if let breakdown = RenderQueueExpander.breakdown(axes: axisInputs) {
+                Text(breakdown)
+                    .font(TanqueDS.Font.mono(11))
+                    .foregroundStyle(DashboardDS.muted2)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -291,7 +345,8 @@ struct RenderQueueView: View {
         RenderQueueExpander.plan(
             axes: axisInputs, basePrompt: settings.basePrompt,
             baseConfigJSON: settings.baseConfigJSON,
-            baseSourceImageID: settings.baseSourceImageID.isEmpty ? nil : settings.baseSourceImageID
+            baseSourceImageID: settings.baseSourceImageID.isEmpty ? nil : settings.baseSourceImageID,
+            baseNegativePrompt: settings.baseNegativePrompt
         )
     }
 

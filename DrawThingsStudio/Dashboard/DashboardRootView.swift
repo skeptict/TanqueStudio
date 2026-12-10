@@ -78,6 +78,7 @@ struct DashboardRootView: View {
     var body: some View {
         VStack(spacing: 0) {
             DashboardTopBar(mode: mode, crumb: breadcrumb, isConnected: generateVM.lastConnectionSucceeded,
+                            isChecking: generateVM.isLoadingAssets,
                             activity: navActivity, onNavigate: { navigate(to: $0) })
                 // Only the screen below animates. The breadcrumb changes width with
                 // the mode, and under the screen's animation the nav labels slid

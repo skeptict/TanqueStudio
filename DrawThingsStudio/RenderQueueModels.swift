@@ -240,6 +240,18 @@ final class RenderQueueSettings {
     var basePrompt: String {
         didSet { UserDefaults.standard.set(basePrompt, forKey: "tanqueStudio.renderQueue.basePrompt") }
     }
+    /// Applied to every job; beats the base config's own `negativePrompt`, and a
+    /// Negative Prompt axis beats it. Empty leaves the config's value alone.
+    var baseNegativePrompt: String {
+        didSet { UserDefaults.standard.set(baseNegativePrompt, forKey: "tanqueStudio.renderQueue.baseNegativePrompt") }
+    }
+    /// Dragged heights of the two prompt boxes, remembered across launches.
+    var basePromptHeight: Double {
+        didSet { UserDefaults.standard.set(basePromptHeight, forKey: "tanqueStudio.renderQueue.basePromptHeight") }
+    }
+    var baseNegativeHeight: Double {
+        didSet { UserDefaults.standard.set(baseNegativeHeight, forKey: "tanqueStudio.renderQueue.baseNegativeHeight") }
+    }
     var baseConfigJSON: String {
         didSet { UserDefaults.standard.set(baseConfigJSON, forKey: "tanqueStudio.renderQueue.baseConfigJSON") }
     }
@@ -279,6 +291,9 @@ final class RenderQueueSettings {
     private init() {
         let d = UserDefaults.standard
         basePrompt = d.string(forKey: "tanqueStudio.renderQueue.basePrompt") ?? ""
+        baseNegativePrompt = d.string(forKey: "tanqueStudio.renderQueue.baseNegativePrompt") ?? ""
+        basePromptHeight = d.object(forKey: "tanqueStudio.renderQueue.basePromptHeight") as? Double ?? 90
+        baseNegativeHeight = d.object(forKey: "tanqueStudio.renderQueue.baseNegativeHeight") as? Double ?? 60
         // Same starting point Story Studio gives a new project — a real,
         // renderable model rather than DrawThingsGenerationConfig()'s empty
         // one, and it already respects the user's Story Studio default setting.

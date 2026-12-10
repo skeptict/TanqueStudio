@@ -17,6 +17,9 @@ struct LLMModelPicker: View {
     /// Identifies the latest fetch, so a reply from the server we just switched away
     /// from can't land on top of the new server's list.
     @State private var fetchID = UUID()
+    /// Whether the last fetch reached the server: nil before the first answer.
+    /// Drives the dot beside the preset name, so a dead preset shows at a glance.
+    @State private var serverReachable: Bool?
     @State private var settings = AppSettings.shared
 
     var body: some View {
@@ -63,6 +66,7 @@ struct LLMModelPicker: View {
             availableModels = []
             fetchHint = nil
             isFetching = false
+            serverReachable = nil
             fetchModels()
         }
     }
@@ -84,6 +88,11 @@ struct LLMModelPicker: View {
             }
         } label: {
             HStack(spacing: 2) {
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 5, height: 5)
+                    .padding(.trailing, 2)
+                    .accessibilityLabel(statusLabel)
                 Text(active?.name ?? "Custom server")
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
@@ -103,6 +112,16 @@ struct LLMModelPicker: View {
         .fixedSize()
         .help(active.map { "LLM server: \($0.summary). Switch to another saved preset." }
               ?? "LLM server: \(settings.llmEffectiveBaseURL), not a saved preset. Save presets in Settings → LLM Presets.")
+    }
+
+    private var statusColor: Color {
+        if isFetching || serverReachable == nil { return .secondary.opacity(0.5) }
+        return serverReachable == true ? .green : .red
+    }
+
+    private var statusLabel: String {
+        if isFetching || serverReachable == nil { return "Checking server" }
+        return serverReachable == true ? "Server reachable" : "Server unreachable"
     }
 
     /// The menu's entries: the server's models, with the saved choice first when the
@@ -127,6 +146,7 @@ struct LLMModelPicker: View {
                     baseURL: baseURL, provider: provider, apiKey: apiKey
                 )
                 guard fetchID == id else { return }
+                serverReachable = true
                 availableModels = models
                 if models.isEmpty {
                     fetchHint = "No \(provider.displayName) models found — pull one (e.g. `ollama pull llama3`), then refresh."
@@ -143,6 +163,7 @@ struct LLMModelPicker: View {
                 }
             } catch {
                 guard fetchID == id else { return }
+                serverReachable = false
                 availableModels = []
                 fetchHint = "Couldn't reach \(provider.displayName) at \(baseURL). Make sure it's running and the host is correct in Settings, then refresh."
             }

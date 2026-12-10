@@ -14,6 +14,8 @@ struct DashboardTopBar: View {
     let mode: DashboardMode
     let crumb: [DashboardCrumb]
     let isConnected: Bool
+    /// A connection probe is in flight (launch, refresh, or a server switch).
+    var isChecking: Bool = false
     /// Sections with work running, and the tooltip saying what.
     var activity: [DashboardMode: String] = [:]
     let onNavigate: (DashboardMode) -> Void
@@ -62,6 +64,18 @@ struct DashboardTopBar: View {
         }
     }
 
+    // "checking…" rather than "offline" while a probe runs: right after a server
+    // switch the badge used to say offline until the answer came back.
+    private var statusText: String {
+        if isConnected { return "connected" }
+        return isChecking ? "checking…" : "offline"
+    }
+
+    private var statusColor: SwiftUI.Color {
+        if isConnected { return DashboardDS.green }
+        return isChecking ? DashboardDS.brass : DashboardDS.muted
+    }
+
     // Connection dot + which server, doubling as the server-preset switcher.
     private var serverMenu: some View {
         let active = settings.activeDTServerPreset
@@ -84,11 +98,11 @@ struct DashboardTopBar: View {
         } label: {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(isConnected ? DashboardDS.green : DashboardDS.muted)
+                    .fill(statusColor)
                     .frame(width: 6, height: 6)
-                Text(isConnected ? "connected" : "offline")
+                Text(statusText)
                     .font(TanqueDS.Font.mono(10.5))
-                    .foregroundStyle(isConnected ? DashboardDS.green : DashboardDS.muted)
+                    .foregroundStyle(statusColor)
                 Text("·").font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.muted)
                 Text(serverLabel)
                     .font(TanqueDS.Font.mono(10.5))
