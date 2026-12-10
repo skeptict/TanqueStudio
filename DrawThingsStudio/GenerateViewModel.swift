@@ -1168,16 +1168,30 @@ final class GenerateViewModel {
         models = []
         loras = []
         lastConnectionSucceeded = false
-        loadAssets()
+        loadAssets(announcingResult: true)
     }
 
-    func loadAssets() {
+    /// What to say once the probe after a server switch lands. Without it a dead
+    /// server just leaves the badge on "offline", which reads the same as "not
+    /// checked yet". `nil` when the result is a shared-secret or timeout warning
+    /// that `loadAssets` reports itself.
+    static func serverSwitchMessage(serverName: String, reached: Bool, address: String) -> String {
+        reached ? "Connected to \(serverName)"
+                : "Couldn't reach \(serverName) at \(address) — is Draw Things running with its gRPC server on?"
+    }
+
+    /// - Parameter announcingResult: toast whether the server answered; set after a
+    ///   server-preset switch, where the user is waiting to know.
+    func loadAssets(announcingResult: Bool = false) {
         // Cancel any in-flight (possibly stuck) fetch so the refresh button always
         // works — a hung previous attempt must never permanently block a retry.
         loadAssetsTask?.cancel()
         isLoadingAssets = true
+        let settings = AppSettings.shared
+        let serverName = settings.activeDTServerPreset?.name ?? settings.dtHost
+        let address = "\(settings.dtHost):\(settings.dtPort)"
         loadAssetsTask = Task {
-            let client = AppSettings.shared.createDrawThingsClient()
+            let client = settings.createDrawThingsClient()
             do {
                 let fetchedModels = try await client.fetchModels()
                 let fetchedLoRAs  = try await client.fetchLoRAs()
@@ -1193,6 +1207,8 @@ final class GenerateViewModel {
                 self.lastConnectionSucceeded = !secretMissing
                 if secretMissing {
                     self.transientWarning = "Draw Things requires a shared secret that's missing or incorrect (Settings → Draw Things)."
+                } else if announcingResult {
+                    self.transientWarning = Self.serverSwitchMessage(serverName: serverName, reached: true, address: address)
                 }
                 self.isLoadingAssets = false
             } catch {
@@ -1201,7 +1217,9 @@ final class GenerateViewModel {
                 // because one refresh failed; just record the failed probe.
                 self.lastConnectionCheck = Date()
                 self.lastConnectionSucceeded = false
-                if case DrawThingsError.timeout = error {
+                if announcingResult {
+                    self.transientWarning = Self.serverSwitchMessage(serverName: serverName, reached: false, address: address)
+                } else if case DrawThingsError.timeout = error {
                     self.transientWarning = "Draw Things didn't respond in time — check the connection in Settings."
                 }
                 self.isLoadingAssets = false
