@@ -33,6 +33,20 @@ xcodebuild test -project TanqueStudio.xcodeproj -scheme TanqueStudio \
                 -only-testing:TanqueStudioTests -derivedDataPath .build
 ```
 
+Regenerate the third-party notices after that build, so the package checkouts exist:
+
+```bash
+Scripts/make_notices.py
+git status --short DrawThingsStudio/Resources/THIRD_PARTY_NOTICES.txt
+```
+
+If the file changed (a dependency was added, removed or bumped, i.e. `Package.resolved`
+changed), commit it before bumping. It ships in the app as the Settings → About → Third-party
+licenses sheet and is how Sparkle's, the Apache-2.0 packages' and the bundled resources'
+license terms are met. `Package.resolved` lives under the gitignored `xcshareddata`, so the
+script reads the local copy the build resolved; a new bundled resource that is not a Swift
+package needs its license added to `Scripts/notices/` and the script by hand.
+
 The StoryFlow round-trip harness used to be a separate hand-run `swiftc` invocation; as of
 2026-07-26 it lives in `TanqueStudioTests` (`StoryFlowPipelineExportTests`) and runs with the
 command above, so there is no extra step.

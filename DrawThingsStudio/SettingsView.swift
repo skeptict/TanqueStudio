@@ -12,7 +12,7 @@ import SwiftUI
 
 /// Section heading on paper. `tanqueSectionLabel()` uses the dark palette's muted
 /// grey, which is near-invisible here.
-private struct SettingsSectionLabel: ViewModifier {
+struct SettingsSectionLabel: ViewModifier {
     func body(content: Content) -> some View {
         content
             .font(TanqueDS.Font.sectionLabel)
@@ -22,7 +22,7 @@ private struct SettingsSectionLabel: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func settingsSectionLabel() -> some View { modifier(SettingsSectionLabel()) }
 }
 
@@ -61,6 +61,7 @@ struct SettingsView: View {
     @State private var newLLMPresetName = ""
     @State private var connectionTestTask: Task<Void, Never>?
     @State private var llmTestTask: Task<Void, Never>?
+    @State private var showAcknowledgements = false
     @ObservedObject private var updater = AppUpdater.shared
 
     private var updatesLastCheckedText: String {
@@ -559,6 +560,40 @@ struct SettingsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
                     .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
                         .strokeBorder(DashboardDS.border, lineWidth: 1))
+                }
+
+                // MARK: About
+                VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
+                    Text("ABOUT").settingsSectionLabel()
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("Third-party licenses")
+                                .font(TanqueDS.Font.body)
+                                .foregroundStyle(DashboardDS.muted2)
+                            Spacer()
+                            Button("View\u{2026}") { showAcknowledgements = true }
+                                .buttonStyle(SettingsButtonStyle())
+                        }
+                        .padding(.horizontal, TanqueDS.Spacing.md)
+                        .padding(.vertical, TanqueDS.Spacing.sm)
+                        .background(DashboardDS.surf1)
+
+                        Rectangle().fill(DashboardDS.border).frame(height: 1)
+
+                        Text("Tanque Studio is MIT licensed. It is built on Sparkle, gRPC Swift, Draw Things' gRPC client and other open-source projects, whose licenses and notices are listed here.")
+                            .font(TanqueDS.Font.bodySmall)
+                            .foregroundStyle(DashboardDS.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, TanqueDS.Spacing.md)
+                            .padding(.vertical, TanqueDS.Spacing.sm)
+                            .background(DashboardDS.surf1)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
+                        .strokeBorder(DashboardDS.border, lineWidth: 1))
+                    .sheet(isPresented: $showAcknowledgements) {
+                        AcknowledgementsView()
+                    }
                 }
 
                 // MARK: Appearance
