@@ -28,6 +28,7 @@ struct DashboardLabsPage: View {
         case castStaging = "Cast & Staging"
         case storyStudio = "Story Studio"
         case renderQueue = "Render Queue"
+        case library = "Library"
         case writingDesk = "Writing Desk"
 
         /// The tabs to offer. Writing Desk is built on `RealityView`, which
@@ -78,6 +79,8 @@ struct DashboardLabsPage: View {
                                     onNavigateToGenerate: onNavigateToGenerate)
                 case .renderQueue:
                     RenderQueueView(controller: renderQueue)
+                case .library:
+                    LibraryView(generateVM: generateVM, onNavigateToGenerate: onNavigateToGenerate)
                 case .writingDesk:
                     if #available(macOS 15, *) {
                         WritingDeskView()

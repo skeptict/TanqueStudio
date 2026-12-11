@@ -781,3 +781,65 @@ struct PNGMetadataParser {
         return meta
     }
 }
+
+// MARK: - Bulk (index) entry point
+
+extension PNGMetadataParser {
+    /// Parses metadata from already-extracted PNG text chunks, with no file access.
+    ///
+    /// For the Library index, which reads tens of thousands of files and can't afford
+    /// `parse(url:)`: that path loads the whole file, copies it into a byte array,
+    /// asks ImageIO for every property and (in Debug) writes a diagnostics log on
+    /// every call. `LibraryPNGReader` reads only the chunks before the image data.
+    ///
+    /// Draw Things' XMP carries its JSON XML-escaped (`{&quot;c&quot;:…`) inside
+    /// `exif:UserComment`, which the iTXt fallback in `parse(data:url:)` never
+    /// unescapes. That path normally isn't reached because ImageIO hands back the
+    /// unescaped string first; here there is no ImageIO, so unescape it ourselves.
+    static func parse(textChunks chunks: [String: String]) -> PNGMetadata? {
+        if let parameters = chunks["parameters"] {
+            var meta = parseA1111(parameters)
+            meta.rawText = parameters
+            return meta
+        }
+        if let promptJSON = chunks["prompt"] {
+            var meta = parseComfyUI(promptJSON: promptJSON, workflowJSON: chunks["workflow"])
+            meta.rawText = promptJSON
+            return meta
+        }
+        if let xmp = chunks["XML:com.adobe.xmp"] {
+            if let start = xmp.range(of: "<exif:UserComment>"),
+               let end = xmp.range(of: "</exif:UserComment>", range: start.upperBound..<xmp.endIndex) {
+                let inner = unescapeXML(String(xmp[start.upperBound..<end.lowerBound]))
+                if let open = inner.firstIndex(of: "{"), let close = inner.lastIndex(of: "}"), open < close,
+                   var meta = parseDrawThingsJSON(String(inner[open...close])) {
+                    enrichFromDTSMetadata(&meta, chunks: chunks)
+                    return meta
+                }
+            }
+            var meta = parseDrawThingsFromXMP(xmp)
+            if meta.hasPrompt || meta.hasConfig {
+                enrichFromDTSMetadata(&meta, chunks: chunks)
+                return meta
+            }
+        }
+        if chunks["dts_metadata"] != nil {
+            var meta = PNGMetadata(format: .drawThings)
+            enrichFromDTSMetadata(&meta, chunks: chunks)
+            if meta.prompt != nil || meta.model != nil { return meta }
+        }
+        return nil
+    }
+
+    static func unescapeXML(_ s: String) -> String {
+        guard s.contains("&") else { return s }
+        return s.replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&#xA;", with: "\n")
+            .replacingOccurrences(of: "&#10;", with: "\n")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&amp;", with: "&")
+    }
+}
