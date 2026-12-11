@@ -241,11 +241,25 @@ private struct LibraryToolbar: View {
                 .font(TanqueDS.Font.mono(11))
                 .foregroundStyle(DashboardDS.muted2)
                 .fixedSize()
-            Picker("", selection: $store.query.sort) {
-                ForEach(LibraryIndex.Query.Sort.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            // The Labs tab-bar pill, not `.segmented`, which takes the system accent colour.
+            HStack(spacing: 2) {
+                ForEach(LibraryIndex.Query.Sort.allCases, id: \.self) { sort in
+                    let active = store.query.sort == sort
+                    Button { store.query.sort = sort } label: {
+                        Text(sort.rawValue)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(active ? DashboardDS.brass : .clear, in: RoundedRectangle(cornerRadius: 5))
+                            .contentShape(RoundedRectangle(cornerRadius: 5))
+                    }
+                    .buttonStyle(.plain)
+                    .font(TanqueDS.Font.mono(11))
+                    .foregroundStyle(active ? DashboardDS.onBrass : DashboardDS.muted2)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
+            .padding(3)
+            .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border, lineWidth: 1))
             .fixedSize()
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
