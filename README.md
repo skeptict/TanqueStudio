@@ -420,7 +420,8 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 - [ ] **README demo GIF** — a short GIF of one real workflow end to end. The four stills (Dashboard, Focus Room, DT Project Browser, Render Queue) are done — Screen Recording permission was granted to Claude 2026-08-01, `screencapture` works fine now
 - [ ] StoryFlow: native `interrogate` execution — needs `LLMService` extended with a multimodal call (Ollama's `images` field or an OpenAI-compatible `image_url` content part) plus making `interrogate` authorable (currently deliberately excluded from the instruction schema). Separable second piece after `enhance` ships
 - [ ] StoryFlow: remaining Vision-framework ops — `maskBody` (no single Vision API covers per-body-part segmentation), `depthExtract`/`depthCanvas`/`depthToCanvas` (fidelity risk vs. DT's own depth model), `poseExtract` (Vision's joint names need mapping to DT's undocumented pose JSON shape), `askZoom`/`maskAsk` (actually gated on the same multimodal-LLM gap as `interrogate`, not Vision-framework work)
-- [ ] Gallery collections / organization
+- [ ] **Style Browser: Reveal in Finder** on a rendered card's right-click menu. Reveals the full-size render, not its thumbnail. Renders live inside the app's own container (`~/Library/Containers/…/Application Support`), so Finder opens a deep Library folder; and a render renamed or moved there leaves a blank card, since the set records each file by relative path
+- [ ] **Labs → Library** — an image library over folders of images (Draw Things output first, any images after): projects, metadata search, and AI tagging against a lexicon you edit. Replaces the old "Gallery collections / organization" item. Plan: `Docs/library-plan.md`
 - [ ] Soft-edged inpaint brush (mask transport is binary today)
 
 ---
