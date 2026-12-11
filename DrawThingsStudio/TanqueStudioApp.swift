@@ -188,6 +188,7 @@ struct TanqueStudioApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesCommand(updater: AppUpdater.shared)
+                AcknowledgementsCommand()
             }
             CommandGroup(replacing: .help) {
                 HelpMenuCommands()
@@ -199,6 +200,11 @@ struct TanqueStudioApp: App {
             HelpWindowView()
         }
         .defaultSize(width: 780, height: 560)
+
+        Window("Acknowledgements", id: tanqueAcknowledgementsWindowID) {
+            AcknowledgementsView(showsDoneButton: false)
+        }
+        .defaultSize(width: 680, height: 600)
 
         Settings {
             SettingsView()
