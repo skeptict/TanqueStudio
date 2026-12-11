@@ -1,4 +1,5 @@
 import XCTest
+import SQLite3
 @testable import Tanque_Studio
 
 /// Labs → Library prototype: the metadata reading and index queries underneath the grid.
@@ -275,6 +276,152 @@ final class LibraryTests: XCTestCase {
         try idx.removeRoot(root)
         XCTAssertEqual(try idx.count(LibraryIndex.Query()), 0)
         XCTAssertTrue(try idx.loraFacets(rootID: nil).isEmpty)
+    }
+
+    private func copyRec(_ path: String, prompt: String, negative: String? = nil, seed: Int? = 7, w: Int = 1024,
+                         source: LibraryRecord.MetaSource, core: String = "8|euler|4.00", params: String? = nil,
+                         extras: Bool = false) -> LibraryRecord {
+        LibraryRecord(relativePath: path, fileSize: 10, modified: 1, taken: 1, width: w, height: w,
+                      prompt: prompt, negativePrompt: negative, model: "m.ckpt", seed: seed, source: source,
+                      copyCore: seed == nil ? nil : core, copyParams: params, copyExtras: extras)
+    }
+
+    /// Same prompt, seed, model and size but different settings is a re-render, not a copy.
+    func testCopiesMustAlsoMatchSettings() throws {
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let root = try idx.addRoot(path: "/T9/x", bookmark: nil)
+        try idx.upsert(rootID: root, records: [
+            copyRec("a.png", prompt: "p", source: .png),
+            copyRec("b.png", prompt: "p", source: .png, core: "8|euler|4.00|0.60"),            // img2img strength
+            copyRec("t1.png", prompt: "p", source: .takeoutSidecar, params: "Steps: 8, Seed: 7"),
+            copyRec("t2.png", prompt: "p", source: .takeoutSidecar, params: "Steps: 8, Seed: 7, CLIP Skip: 2"),
+            copyRec("c1.png", prompt: "q", source: .png),
+            copyRec("c2.png", prompt: "q", source: .takeoutSidecar, params: "Steps: 8, Control: canny", extras: true),
+            copyRec("c3.png", prompt: "q", source: .takeoutSidecar, params: "Steps: 8, Control: canny", extras: true),
+        ])
+        let copies = Set(try idx.items(LibraryIndex.Query(onlyCopies: true), limit: 50, offset: 0).map(\.relativePath))
+        // t1 and t2 each match a.png (a PNG has no params to compare), but not each other;
+        // b.png differs in strength; c2/c3 used ControlNet so only match each other.
+        XCTAssertEqual(copies, ["t1.png", "t2.png", "c3.png"])
+    }
+
+    func testCopySignatureFromParsedSettings() {
+        let side = TakeoutSidecar.parseDescription("a fox-blurrySteps: 8, Sampler: Euler A, Guidance Scale: 4.0, Seed: 7, Size: 512x512, Model: m.ckpt, LoRA Model: l.ckpt, LoRA Weight: 0.8")
+        var png = PNGMetadata(format: .drawThings)
+        png.steps = 8; png.sampler = "euler a"; png.guidanceScale = 4; png.seed = 7
+        png.loras = [PNGMetadataLoRA(file: "l.ckpt", weight: 0.8)]
+        XCTAssertEqual(CopySignature.core(side), CopySignature.core(png))
+        png.loras[0].weight = 0.6
+        XCTAssertNotEqual(CopySignature.core(side), CopySignature.core(png))
+        XCTAssertEqual(CopySignature.sidecarParams(side.rawText), "Steps: 8, Sampler: Euler A, Guidance Scale: 4.0, Seed: 7, Size: 512x512, Model: m.ckpt, LoRA Model: l.ckpt, LoRA Weight: 0.8")
+        XCTAssertTrue(CopySignature.sidecarHasExtras("Steps: 8, Control: canny, Control Weight: 1"))
+        XCTAssertTrue(CopySignature.pngHasExtras(["XML:com.adobe.xmp": "&quot;controls&quot;:[{&quot;file&quot;:&quot;c.ckpt&quot;}]"]))
+        XCTAssertFalse(CopySignature.pngHasExtras(["parameters": #"{"controls":[],"upscaler":""}"#]))
+    }
+
+    func testFlagsFilterAndSurviveARescan() throws {
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let root = try idx.addRoot(path: "/tmp/f", bookmark: nil)
+        try idx.upsert(rootID: root, records: [rec("a.png", prompt: "owl", model: "m", taken: 1),
+                                               rec("b.png", prompt: "heron", model: "m", taken: 2),
+                                               rec("c.png", prompt: "crow", model: "m", taken: 3)])
+        let ids = Dictionary(uniqueKeysWithValues: try idx.items(LibraryIndex.Query(), limit: 9, offset: 0).map { ($0.relativePath, $0.id) })
+        try idx.setFlag(.rejected, ids: [ids["a.png"]!])
+        try idx.setFlag(.picked, ids: [ids["b.png"]!])
+        XCTAssertEqual(try idx.items(LibraryIndex.Query(flag: .rejected), limit: 9, offset: 0).map(\.relativePath), ["a.png"])
+        XCTAssertEqual(try idx.count(LibraryIndex.Query(flag: .picked)), 1)
+        XCTAssertEqual(try idx.count(LibraryIndex.Query(flag: .unflagged)), 1)
+        XCTAssertEqual(try idx.flagCount(.rejected), 1)
+
+        // A rescan that re-reads a changed file keeps its flag.
+        try idx.beginScan(rootID: root)
+        try idx.upsert(rootID: root, records: [rec("a.png", prompt: "owl, larger", model: "m", taken: 1)])
+        XCTAssertEqual(try idx.detail(id: ids["a.png"]!)?.item.flag, .rejected)
+
+        // Bulk: mark everything a search matches, then clear it.
+        XCTAssertEqual(try idx.setFlag(.rejected, matching: LibraryIndex.Query(text: "crow")), 1)
+        XCTAssertEqual(try idx.flagCount(.rejected), 2)
+        try idx.setFlag(.none, matching: LibraryIndex.Query(flag: .rejected))
+        XCTAssertEqual(try idx.flagCount(.rejected), 0)
+    }
+
+    /// The "has a copy elsewhere" filter lists every copy but one, prefers keeping a
+    /// DT original over a re-encoded Takeout copy, and matches a Takeout sidecar's
+    /// `prompt-negative` text against a PNG's separate prompt and negative.
+    func testCopyFilterKeepsExactlyOneOfEachGroup() throws {
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let dt = try idx.addRoot(path: "/T9/DT", bookmark: nil)
+        let takeout = try idx.addRoot(path: "/T9/GoogleTakeoutKS", bookmark: nil)
+        try idx.upsert(rootID: takeout, records: [
+            copyRec("Takeout 9/album/fox.png", prompt: "a red fox-blurry, lowres", source: .takeoutSidecar),
+            copyRec("Takeout 11/Photos/fox.png", prompt: "a red fox-blurry, lowres", source: .takeoutSidecar),
+            copyRec("Takeout 9/album/hare.png", prompt: "a hare", source: .takeoutSidecar),          // only copy
+            copyRec("Takeout 9/album/owl.png", prompt: "an owl", source: .takeoutSidecar),
+            copyRec("Takeout 9/album/owl-other-seed.png", prompt: "an owl", seed: 8, source: .takeoutSidecar),
+            copyRec("Takeout 9/album/owl-small.png", prompt: "an owl", w: 512, source: .takeoutSidecar),
+            copyRec("Takeout 9/album/noseed.png", prompt: "a wren", seed: nil, source: .takeoutSidecar),
+            copyRec("Takeout 11/album/noseed.png", prompt: "a wren", seed: nil, source: .takeoutSidecar),
+        ])
+        try idx.upsert(rootID: dt, records: [
+            copyRec("fox.png", prompt: "a red fox", negative: "blurry, lowres", source: .png),       // the original
+            copyRec("owl-a.png", prompt: "an owl", source: .png),
+            copyRec("owl-b.png", prompt: "an owl ", source: .png),                                    // trailing space
+        ])
+        let q = LibraryIndex.Query(onlyCopies: true)
+        let copies = Set(try idx.items(q, limit: 50, offset: 0).map(\.relativePath))
+        XCTAssertEqual(copies, ["Takeout 9/album/fox.png", "Takeout 11/Photos/fox.png",
+                                "Takeout 9/album/owl.png", "owl-b.png"],
+                       "the DT originals fox.png and owl-a.png are kept; different seed/size and no seed aren't copies")
+
+        let all = try idx.items(LibraryIndex.Query(), limit: 50, offset: 0)
+        let id = { (p: String) in all.first { $0.relativePath == p }!.id }
+        XCTAssertEqual(try idx.detail(id: id("Takeout 11/Photos/fox.png"))?.keptCopy?.relativePath, "fox.png")
+        XCTAssertNil(try idx.detail(id: id("fox.png"))?.keptCopy)
+
+        // Picking a copy makes it the one kept.
+        try idx.setFlag(.picked, ids: [id("Takeout 9/album/owl.png")])
+        let after = Set(try idx.items(q, limit: 50, offset: 0).map(\.relativePath))
+        XCTAssertTrue(after.contains("owl-a.png") && after.contains("owl-b.png") && !after.contains("Takeout 9/album/owl.png"))
+
+        // Marking everything the filter shows still leaves one of each group unmarked.
+        try idx.setFlag(.rejected, matching: q)
+        for group in [["fox.png", "Takeout 9/album/fox.png", "Takeout 11/Photos/fox.png"],
+                      ["owl-a.png", "owl-b.png", "Takeout 9/album/owl.png"]] {
+            let kept = try group.filter { try idx.detail(id: id($0))?.item.flag != .rejected }
+            XCTAssertEqual(kept.count, 1, "\(group)")
+        }
+    }
+
+    func testMigrationAddsFlagAndCopyColumnsToAnOldIndex() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lib-old-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {   // the first prototype's images table, without flag/dupkey
+            var db: OpaquePointer?
+            XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
+            sqlite3_exec(db, """
+                CREATE TABLE roots(id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, bookmark BLOB, added REAL NOT NULL);
+                CREATE TABLE images(id INTEGER PRIMARY KEY, root_id INTEGER NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+                    relpath TEXT NOT NULL, size INTEGER NOT NULL, mtime REAL NOT NULL, taken REAL NOT NULL,
+                    width INTEGER, height INTEGER, prompt TEXT, negative TEXT, model TEXT, sampler TEXT,
+                    steps INTEGER, seed INTEGER, guidance REAL, loras TEXT, source INTEGER NOT NULL DEFAULT 0,
+                    seen INTEGER NOT NULL DEFAULT 0, UNIQUE(root_id, relpath));
+                INSERT INTO roots VALUES(1, '/x', NULL, 0);
+                INSERT INTO images(root_id, relpath, size, mtime, taken, prompt, model, seed, source) VALUES
+                    (1, 'a.png', 1, 1, 1, 'owl', 'm', 3, 1), (1, 'b.png', 1, 1, 2, 'owl', 'm', 3, 2);
+                """, nil, nil, nil)
+            sqlite3_close(db)
+        }
+        let idx = try LibraryIndex(url: url)
+        XCTAssertEqual(try idx.count(LibraryIndex.Query(flag: .unflagged)), 2)
+        // Old rows lack settings, so they can't be copies until re-read, and the next
+        // scan re-reads them because their stored mtime no longer matches.
+        XCTAssertEqual(try idx.count(LibraryIndex.Query(onlyCopies: true)), 0)
+        XCTAssertEqual(try idx.needsRereadForCopies(), 2)
+        XCTAssertEqual(try idx.fingerprints(rootID: 1)["a.png"]?.1, -1)
+        _ = try LibraryIndex(url: url)   // reopening doesn't migrate (or clear mtimes) again
     }
 
     func testFTSQueryQuotesEveryWord() {

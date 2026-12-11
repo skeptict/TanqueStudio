@@ -155,6 +155,14 @@ private struct LibrarySidebar: View {
                 .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border2, lineWidth: 1))
             }
+            markMenu
+            checkRow("Has a copy elsewhere", isOn: $store.query.onlyCopies)
+                .help("Images whose prompt, seed, model, size and settings match another image. One copy of each group is never listed, so marking everything here for deletion still keeps one.")
+            if store.query.onlyCopies && store.copiesNeedRescan > 0 {
+                Text("\(store.copiesNeedRescan.formatted()) images were indexed by an earlier build. Use Scan for changes on each folder so they can be matched.")
+                    .font(TanqueDS.Font.mono(9.5)).foregroundStyle(DashboardDS.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             dateRow(title: "From", date: $store.query.from)
             dateRow(title: "Before", date: $store.query.to)
             checkRow("Only images with a prompt", isOn: $store.query.onlyWithPrompt)
@@ -163,6 +171,61 @@ private struct LibrarySidebar: View {
                     store.query = LibraryIndex.Query(rootID: store.query.rootID, sort: store.query.sort)
                 }
                 .buttonStyle(DashboardGhostButtonStyle())
+                bulkActions
+            }
+        }
+        .confirmationDialog(bulkConfirmTitle, isPresented: $confirmBulkReject) {
+            Button("Mark \(store.total.formatted()) for deletion", role: .destructive) { store.setFlagOnAllShown(.rejected) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Only marks them in the Library. No files are moved or deleted, and you can clear the marks again.")
+        }
+    }
+
+    @State private var confirmBulkReject = false
+    private var bulkConfirmTitle: String { "Mark all \(store.total.formatted()) images shown for deletion?" }
+
+    private static func markLabel(_ f: LibraryIndex.Query.FlagFilter) -> String {
+        switch f {
+        case .any: return "Any"
+        case .picked: return "To keep"
+        case .rejected: return "To delete"
+        case .unflagged: return "Not marked"
+        }
+    }
+
+    private var markMenu: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Marked").font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.muted2)
+            Menu {
+                ForEach(LibraryIndex.Query.FlagFilter.allCases, id: \.self) { f in
+                    Button(f == .rejected ? "To delete (\(store.rejectedCount.formatted()))" : Self.markLabel(f)) {
+                        store.query.flag = f
+                    }
+                }
+            } label: {
+                Text(store.query.flag == .rejected ? "To delete (\(store.rejectedCount.formatted()))" : Self.markLabel(store.query.flag))
+                    .lineLimit(1)
+            }
+            .menuStyle(.borderlessButton)
+            .font(TanqueDS.Font.mono(11))
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border2, lineWidth: 1))
+            Text("X marks to delete · P to keep · U clears")
+                .font(TanqueDS.Font.mono(9.5)).foregroundStyle(DashboardDS.muted)
+        }
+    }
+
+    /// Acts on everything the current filters match. Only offered once something is
+    /// filtered, so the whole library can't be marked by accident.
+    @ViewBuilder private var bulkActions: some View {
+        if store.total > 0 {
+            VStack(alignment: .leading, spacing: 6) {
+                Button("Mark all \(store.total.formatted()) for deletion") { confirmBulkReject = true }
+                    .buttonStyle(DashboardGhostButtonStyle())
+                Button("Clear marks on all \(store.total.formatted())") { store.setFlagOnAllShown(.none) }
+                    .buttonStyle(DashboardGhostButtonStyle())
             }
         }
     }
@@ -307,6 +370,15 @@ private struct LibraryGrid: View {
             .onKeyPress(.leftArrow) { step(-1) }
             .onKeyPress(.rightArrow) { step(1) }
             .onKeyPress(.escape) { store.selectedID = nil; return .handled }
+            .onKeyPress(characters: CharacterSet(charactersIn: "xXpPuU")) { press in
+                guard let sel = store.selectedID else { return .ignored }
+                switch press.characters.lowercased() {
+                case "x": store.setFlag(.rejected, id: sel)
+                case "p": store.setFlag(.picked, id: sel)
+                default: store.setFlag(.none, id: sel)
+                }
+                return step(1)   // Lightroom-style: flag, then move on
+            }
         }
     }
 
@@ -349,6 +421,20 @@ private struct LibraryCell: View {
                     .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
                     .foregroundStyle(.white)
                     .padding(5)
+            }
+        }
+        .overlay {
+            if item.flag == .rejected { Color.black.opacity(0.45) }
+        }
+        .overlay(alignment: .topTrailing) {
+            if item.flag != .none {
+                Image(systemName: item.flag == .rejected ? "xmark" : "checkmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(item.flag == .rejected ? DashboardDS.red : DashboardDS.green, in: Circle())
+                    .padding(6)
+                    .accessibilityLabel(item.flag == .rejected ? "Marked for deletion" : "Marked to keep")
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -401,6 +487,29 @@ private struct LibraryDetailPanel: View {
                         .fixedSize()
                         .help("Close")
                 }
+                HStack(spacing: 8) {
+                    flagButton(.rejected, title: "Delete", key: "X", color: DashboardDS.red)
+                    flagButton(.picked, title: "Keep", key: "P", color: DashboardDS.green)
+                    if detail.item.flag != .none {
+                        Button("Clear") { store.setFlag(.none, id: detail.item.id) }
+                            .buttonStyle(.plain)
+                            .font(TanqueDS.Font.mono(10.5))
+                            .foregroundStyle(DashboardDS.muted2)
+                    }
+                }
+                if let kept = detail.keptCopy {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Copy of an image kept elsewhere:").font(TanqueDS.Font.mono(10)).foregroundStyle(DashboardDS.muted)
+                        Button((store.roots.first { $0.id == kept.rootID }?.name ?? "") + "/" + kept.relativePath) {
+                            store.selectedID = kept.id
+                        }
+                        .buttonStyle(.plain)
+                        .font(TanqueDS.Font.mono(10.5))
+                        .foregroundStyle(DashboardDS.brass)
+                        .lineLimit(2).truncationMode(.middle)
+                        .help("Show the kept copy")
+                    }
+                }
                 if !store.isOnline(detail.item) {
                     Text("This image's drive is offline.").font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.orange)
                 }
@@ -422,6 +531,23 @@ private struct LibraryDetailPanel: View {
             }.value
             if let big { preview = NSImage(cgImage: big, size: NSSize(width: big.width, height: big.height)) }
         }
+    }
+
+    /// Toggles: pressing the active flag clears it.
+    private func flagButton(_ flag: LibraryIndex.Flag, title: String, key: String, color: Color) -> some View {
+        let active = detail.item.flag == flag
+        return Button { store.setFlag(active ? .none : flag, id: detail.item.id) } label: {
+            Label(active ? (flag == .rejected ? "Marked to delete" : "Marked to keep") : title,
+                  systemImage: flag == .rejected ? "xmark" : "checkmark")
+                .font(TanqueDS.Font.mono(11))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .foregroundStyle(active ? .white : color)
+                .background(active ? color : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(color, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help("\(title) (\(key))")
     }
 
     private var sourceNote: String {

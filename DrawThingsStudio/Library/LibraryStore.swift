@@ -44,6 +44,10 @@ final class LibraryStore {
     private(set) var models: [LibraryIndex.Facet] = []
     private(set) var loras: [LibraryIndex.Facet] = []
     private(set) var detail: LibraryIndex.Detail?
+    private(set) var rejectedCount = 0
+    /// Images that need a rescan before they can be matched as copies (indexed by an
+    /// earlier build that didn't record their settings).
+    private(set) var copiesNeedRescan = 0
     var lastMessage: String?
     var selectedID: Int64? { didSet { if selectedID != oldValue { loadDetail() } } }
     var query = LibraryIndex.Query() { didSet { if query != oldValue { reload() } } }
@@ -209,12 +213,13 @@ final class LibraryStore {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
             do {
-                let (n, page, m, l) = try await db.perform { idx in
+                let (n, page, m, l, r, stale) = try await db.perform { idx in
                     (try idx.count(q), try idx.items(q, limit: limit, offset: 0),
-                     try idx.modelFacets(rootID: q.rootID), try idx.loraFacets(rootID: q.rootID))
+                     try idx.modelFacets(rootID: q.rootID), try idx.loraFacets(rootID: q.rootID),
+                     try idx.flagCount(.rejected), q.onlyCopies ? try idx.needsRereadForCopies() : 0)
                 }
                 guard !Task.isCancelled else { return }
-                total = n; items = page; models = m; loras = l
+                total = n; items = page; models = m; loras = l; rejectedCount = r; copiesNeedRescan = stale
                 if let sel = selectedID, !page.contains(where: { $0.id == sel }) { selectedID = nil }
             } catch {
                 lastMessage = "Search failed: \(error)"
@@ -240,6 +245,39 @@ final class LibraryStore {
         Task {
             let d = try? await db.perform { try $0.detail(id: id) }
             if selectedID == id { detail = d }
+        }
+    }
+
+    // MARK: Flags
+
+    /// Flags one image. The grid keeps it in place even if the current filter would
+    /// now exclude it, so a fast review pass doesn't jump around; the next search
+    /// or filter change applies the filter again.
+    func setFlag(_ flag: LibraryIndex.Flag, id: Int64) {
+        guard let db else { return }
+        if let i = items.firstIndex(where: { $0.id == id }) { items[i].flag = flag }
+        if detail?.item.id == id { detail?.item.flag = flag }
+        Task {
+            do {
+                let r = try await db.perform { idx in try idx.setFlag(flag, ids: [id]); return try idx.flagCount(.rejected) }
+                rejectedCount = r
+            } catch { lastMessage = "Couldn't save the flag: \(error)" }
+        }
+    }
+
+    /// Flags everything the current search and filters match (all `total`, not just
+    /// the loaded page).
+    func setFlagOnAllShown(_ flag: LibraryIndex.Flag) {
+        guard let db else { return }
+        let q = query
+        Task {
+            do {
+                let n = try await db.perform { try $0.setFlag(flag, matching: q) }
+                lastMessage = flag == .rejected ? "Marked \(n.formatted()) images for deletion."
+                    : flag == .picked ? "Marked \(n.formatted()) images to keep." : "Cleared flags on \(n.formatted()) images."
+                reload()
+                loadDetail()
+            } catch { lastMessage = "Couldn't save the flags: \(error)" }
         }
     }
 

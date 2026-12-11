@@ -23,6 +23,47 @@ struct LibraryRecord: Equatable {
     var guidance: Double?
     var loras: [String] = []
     var source: MetaSource = .none
+    /// What two images must share, beyond prompt, seed, model and size, to count as
+    /// copies of each other (see `CopySignature`). nil = never a copy.
+    var copyCore: String?
+    /// A Takeout sidecar's whole parameter string: two sidecars must match on all of it.
+    var copyParams: String?
+    /// Used ControlNet, a refiner or an upscaler: settings a DT PNG and a Takeout
+    /// sidecar can't be compared on, so only an identical sidecar counts as a copy.
+    var copyExtras = false
+}
+
+/// The settings that decide whether two images with the same prompt, seed, model and
+/// size are really the same picture. Measured on 31k Takeout sidecars (2026-12-11):
+/// 10% of same-prompt/seed/model/size groups were re-renders with a different
+/// strength, ControlNet, refiner, upscaler, LoRA weight or step count.
+enum CopySignature {
+    static func core(_ m: PNGMetadata) -> String? {
+        guard m.seed != nil else { return nil }
+        func f(_ v: Double?, _ absent: Double) -> String { String(format: "%.2f", v ?? absent) }
+        let loras = m.loras.filter { !$0.file.isEmpty }.map { "\($0.file):\(f($0.weight, 1))" }.sorted()
+        return [m.steps.map(String.init) ?? "", (m.sampler ?? "").lowercased(), f(m.guidanceScale, 0),
+                f(m.strength, 1), f(m.shift, 1), loras.joined(separator: ";"), m.refinerModel ?? ""]
+            .joined(separator: "|")
+    }
+
+    /// The parameter part of a DT copied-parameters string (from `Steps:` on).
+    static func sidecarParams(_ description: String?) -> String? {
+        guard let d = description, let r = d.ranges(of: #/Steps: \d+, /#).last else { return nil }
+        return String(d[r.lowerBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func sidecarHasExtras(_ params: String) -> Bool {
+        params.contains("Control") || params.contains("Refiner") || params.contains("Upscaler")
+    }
+
+    /// A DT PNG's raw metadata naming a ControlNet or an upscaler.
+    static func pngHasExtras(_ chunks: [String: String]) -> Bool {
+        chunks.values.contains { v in
+            v.contains(#/"controls"\s*:\s*\[\s*\{/#) || v.contains(#/"upscaler"\s*:\s*"[^"]/#)
+                || v.contains(#/&quot;controls&quot;\s*:\s*\[\s*\{/#) || v.contains(#/&quot;upscaler&quot;\s*:\s*&quot;[^&]/#)
+        }
+    }
 }
 
 // MARK: - Fast PNG text-chunk reader
@@ -292,7 +333,7 @@ enum LibraryRecordReader {
         if fileURL.pathExtension.lowercased() == "png", let png = LibraryPNGReader.read(url: fileURL) {
             rec.width = png.width; rec.height = png.height
             meta = PNGMetadataParser.parse(textChunks: png.chunks)
-            if meta != nil { rec.source = .png }
+            if meta != nil { rec.source = .png; rec.copyExtras = CopySignature.pngHasExtras(png.chunks) }
         } else if let src = CGImageSourceCreateWithURL(fileURL as CFURL, nil),
                   let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [String: Any] {
             rec.width = props[kCGImagePropertyPixelWidth as String] as? Int
@@ -301,7 +342,11 @@ enum LibraryRecordReader {
         if meta == nil || !(meta?.hasPrompt ?? false),
            let side = (index ?? TakeoutSidecar.Index(Array(sidecars.keys))).match(imageName: fileURL.lastPathComponent),
            let path = sidecars[side], let info = TakeoutSidecar.read(url: URL(fileURLWithPath: path)) {
-            if let m = info.meta { meta = m; rec.source = .takeoutSidecar }
+            if let m = info.meta {
+                meta = m; rec.source = .takeoutSidecar
+                rec.copyParams = CopySignature.sidecarParams(m.rawText)
+                rec.copyExtras = rec.copyParams.map(CopySignature.sidecarHasExtras) ?? false
+            }
             if let t = info.taken { rec.taken = t }
         }
         if let m = meta {
@@ -313,6 +358,7 @@ enum LibraryRecordReader {
             rec.seed = m.seed
             rec.guidance = m.guidanceScale
             rec.loras = m.loras.map(\.file).filter { !$0.isEmpty }
+            rec.copyCore = CopySignature.core(m)
             if rec.width == nil { rec.width = m.width }
             if rec.height == nil { rec.height = m.height }
         }

@@ -24,7 +24,12 @@ final class LibraryIndex {
         let taken: Double
         let model: String?
         let hasPrompt: Bool
+        var flag: Flag = .none
     }
+
+    /// Lightroom-style review flags. Stored in the index only: rejecting never touches
+    /// the file (moving rejects to a Cull folder is a separate, later step).
+    enum Flag: Int, CaseIterable { case rejected = -1, none = 0, picked = 1 }
 
     struct Detail: Equatable {
         var item: Item
@@ -37,6 +42,9 @@ final class LibraryIndex {
         var guidance: Double?
         var loras: [String]
         var source: LibraryRecord.MetaSource
+        /// For a copy: the image this one duplicates (the copy the "has a copy
+        /// elsewhere" filter keeps).
+        var keptCopy: Item?
     }
 
     struct Query: Equatable {
@@ -50,6 +58,10 @@ final class LibraryIndex {
         var to: Date?
         var onlyWithPrompt = false
         var sort: Sort = .newest
+        enum FlagFilter: String, CaseIterable { case any = "Any", picked = "Picked", rejected = "Rejected", unflagged = "Unflagged" }
+        var flag: FlagFilter = .any
+        /// Only images with an identical copy elsewhere (see `copyCondition`).
+        var onlyCopies = false
     }
 
     struct Facet: Identifiable, Hashable { let name: String; let count: Int; var id: String { name } }
@@ -94,6 +106,43 @@ final class LibraryIndex {
             VALUES ('delete', old.id, old.prompt, old.negative, old.model, old.loras, old.relpath);
             INSERT INTO images_fts(rowid, prompt, negative, model, loras, relpath)
             VALUES (new.id, new.prompt, new.negative, new.model, new.loras, new.relpath); END;
+        """)
+        try migrate()
+    }
+
+    /// Columns added after the first prototype, so an existing index keeps its rows.
+    private func migrate() throws {
+        // `table_xinfo`, not `table_info`: the latter hides generated columns (dupkey), so a
+        // reopened index tried to add it again and failed with "duplicate column name".
+        let cols = Set(try rows("PRAGMA table_xinfo(images)", []) { Self.text($0, 1) ?? "" })
+        if !cols.contains("flag") {
+            try exec("ALTER TABLE images ADD COLUMN flag INTEGER NOT NULL DEFAULT 0")
+        }
+        if !cols.contains("dupkey") {
+            // The prompt text as one string, matching how each source records it. A
+            // Takeout sidecar writes `prompt-negative` (no spaces, measured on the T9),
+            // a DT PNG keeps the two apart, so join a PNG's the same way to compare.
+            try exec("""
+            ALTER TABLE images ADD COLUMN dupkey TEXT GENERATED ALWAYS AS (
+                CASE WHEN prompt IS NULL THEN NULL
+                     WHEN source = 2 OR COALESCE(trim(negative), '') = '' THEN trim(prompt)
+                     ELSE trim(prompt) || '-' || trim(negative) END) VIRTUAL
+            """)
+        }
+        if !cols.contains("copy_core") {
+            // Copies are now also compared on their settings, which only a fresh read of
+            // each file provides: clear the stored mtimes so the next scan re-reads
+            // everything instead of skipping it as unchanged. Flags are kept.
+            try exec("""
+            ALTER TABLE images ADD COLUMN copy_core TEXT;
+            ALTER TABLE images ADD COLUMN copy_params TEXT;
+            ALTER TABLE images ADD COLUMN copy_extras INTEGER NOT NULL DEFAULT 0;
+            UPDATE images SET mtime = -1;
+            """)
+        }
+        try exec("""
+        CREATE INDEX IF NOT EXISTS images_dup ON images(seed, model, dupkey);
+        CREATE INDEX IF NOT EXISTS images_flag ON images(flag);
         """)
     }
 
@@ -158,16 +207,18 @@ final class LibraryIndex {
                 let lorasText = r.loras.joined(separator: "\n")
                 try run("""
                 INSERT INTO images(root_id, relpath, size, mtime, taken, width, height, prompt, negative, model, sampler,
-                                   steps, seed, guidance, loras, source, seen)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)
+                                   steps, seed, guidance, loras, source, copy_core, copy_params, copy_extras, seen)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)
                 ON CONFLICT(root_id, relpath) DO UPDATE SET size=excluded.size, mtime=excluded.mtime, taken=excluded.taken,
                     width=excluded.width, height=excluded.height, prompt=excluded.prompt, negative=excluded.negative,
                     model=excluded.model, sampler=excluded.sampler, steps=excluded.steps, seed=excluded.seed,
-                    guidance=excluded.guidance, loras=excluded.loras, source=excluded.source, seen=1
+                    guidance=excluded.guidance, loras=excluded.loras, source=excluded.source,
+                    copy_core=excluded.copy_core, copy_params=excluded.copy_params, copy_extras=excluded.copy_extras, seen=1
                 """, [.int(rootID), .text(r.relativePath), .int(r.fileSize), .real(r.modified), .real(r.taken),
                       .optInt(r.width), .optInt(r.height), .optText(r.prompt), .optText(r.negativePrompt),
                       .optText(r.model), .optText(r.sampler), .optInt(r.steps), .optInt(r.seed),
-                      r.guidance.map { .real($0) } ?? .null, .text(lorasText), .int(Int64(r.source.rawValue))])
+                      r.guidance.map { .real($0) } ?? .null, .text(lorasText), .int(Int64(r.source.rawValue)),
+                      .optText(r.copyCore), .optText(r.copyParams), .int(r.copyExtras ? 1 : 0)])
                 let id = try scalarInt("SELECT id FROM images WHERE root_id=? AND relpath=?", [.int(rootID), .text(r.relativePath)]) ?? 0
                 try run("DELETE FROM image_loras WHERE image_id=?", [.int(id)])
                 for l in r.loras { try run("INSERT INTO image_loras(image_id, file) VALUES(?,?)", [.int(id), .text(l)]) }
@@ -175,7 +226,47 @@ final class LibraryIndex {
         }
     }
 
+    // MARK: Flags
+
+    func setFlag(_ flag: Flag, ids: [Int64]) throws {
+        guard !ids.isEmpty else { return }
+        try transaction {
+            for id in ids { try run("UPDATE images SET flag=? WHERE id=?", [.int(Int64(flag.rawValue)), .int(id)]) }
+        }
+    }
+
+    /// Flags every image the query matches, for "Reject all shown". Returns how many.
+    @discardableResult
+    func setFlag(_ flag: Flag, matching q: Query) throws -> Int {
+        let (w, b) = whereClause(q)
+        try run("UPDATE images SET flag=? WHERE id IN (SELECT i.id FROM images i \(w))", [.int(Int64(flag.rawValue))] + b)
+        return Int(sqlite3_changes(db))
+    }
+
+    func flagCount(_ flag: Flag) throws -> Int {
+        Int(try scalarInt("SELECT COUNT(*) FROM images WHERE flag=?", [.int(Int64(flag.rawValue))]) ?? 0)
+    }
+
     // MARK: Queries
+
+    /// `o` is an identical image to `i` that should be kept instead of it: same prompt
+    /// text, seed, model and pixel size. Of a group of copies exactly one is never
+    /// matched (the keeper), so rejecting everything this filter shows always leaves
+    /// one copy: a picked copy first, then one whose own PNG carries the metadata
+    /// (a DT original, not a re-encoded Takeout copy), then the earliest indexed.
+    private static let betterCopy = """
+        o.seed = i.seed AND o.model IS i.model AND o.dupkey = i.dupkey
+        AND o.width IS i.width AND o.height IS i.height AND o.id != i.id
+        AND o.copy_core = i.copy_core
+        AND (o.copy_params = i.copy_params
+             OR ((o.copy_params IS NULL OR i.copy_params IS NULL) AND o.copy_extras = 0 AND i.copy_extras = 0))
+        AND ((o.flag = 1) > (i.flag = 1)
+             OR ((o.flag = 1) = (i.flag = 1) AND ((o.source = 1) > (i.source = 1)
+                 OR ((o.source = 1) = (i.source = 1) AND o.id < i.id))))
+        """
+    private static let copyCondition =
+        "i.dupkey IS NOT NULL AND i.copy_core IS NOT NULL AND EXISTS (SELECT 1 FROM images o WHERE \(betterCopy))"
+
 
     /// Turns what the user typed into an FTS5 query: each word becomes a quoted prefix
     /// term, all of which must match. Quoting keeps `-`, `:` and `"` in a prompt from
@@ -201,6 +292,13 @@ final class LibraryIndex {
         if let f = q.from { parts.append("i.taken >= ?"); binds.append(.real(f.timeIntervalSince1970)) }
         if let t = q.to { parts.append("i.taken < ?"); binds.append(.real(t.timeIntervalSince1970)) }
         if q.onlyWithPrompt { parts.append("i.prompt IS NOT NULL") }
+        switch q.flag {
+        case .any: break
+        case .picked: parts.append("i.flag = 1")
+        case .rejected: parts.append("i.flag = -1")
+        case .unflagged: parts.append("i.flag = 0")
+        }
+        if q.onlyCopies { parts.append(Self.copyCondition) }
         return (parts.isEmpty ? "" : "WHERE " + parts.joined(separator: " AND "), binds)
     }
 
@@ -213,30 +311,53 @@ final class LibraryIndex {
         let (w, b) = whereClause(q)
         let order = q.sort == .newest ? "i.taken DESC, i.id DESC" : "i.taken ASC, i.id ASC"
         return try rows("""
-            SELECT i.id, i.root_id, i.relpath, i.width, i.height, i.taken, i.model, i.prompt IS NOT NULL
+            SELECT i.id, i.root_id, i.relpath, i.width, i.height, i.taken, i.model, i.prompt IS NOT NULL, i.flag
             FROM images i \(w) ORDER BY \(order) LIMIT ? OFFSET ?
-            """, b + [.int(Int64(limit)), .int(Int64(offset))]) { s in
-            Item(id: sqlite3_column_int64(s, 0), rootID: sqlite3_column_int64(s, 1), relativePath: Self.text(s, 2) ?? "",
-                 width: Self.optInt(s, 3), height: Self.optInt(s, 4), taken: sqlite3_column_double(s, 5),
-                 model: Self.text(s, 6), hasPrompt: sqlite3_column_int(s, 7) != 0)
+            """, b + [.int(Int64(limit)), .int(Int64(offset))], Self.item)
+    }
+
+    private static func item(_ s: OpaquePointer?) -> Item {
+        Item(id: sqlite3_column_int64(s, 0), rootID: sqlite3_column_int64(s, 1), relativePath: text(s, 2) ?? "",
+             width: optInt(s, 3), height: optInt(s, 4), taken: sqlite3_column_double(s, 5),
+             model: text(s, 6), hasPrompt: sqlite3_column_int(s, 7) != 0,
+             flag: Flag(rawValue: Int(sqlite3_column_int(s, 8))) ?? .none)
+    }
+
+    /// The copy kept in place of `id`, if `id` is a duplicate. Follows the same
+    /// ordering as the filter, so it names the group's keeper.
+    func keptCopy(of id: Int64) throws -> Item? {
+        var current = id
+        for _ in 0..<64 {   // a chain of better copies ends at the keeper
+            guard let next = try rows("""
+                SELECT o.id, o.root_id, o.relpath, o.width, o.height, o.taken, o.model, o.prompt IS NOT NULL, o.flag
+                FROM images i JOIN images o ON \(Self.betterCopy)
+                WHERE i.id = ? AND i.dupkey IS NOT NULL AND i.copy_core IS NOT NULL
+                ORDER BY (o.flag = 1) DESC, (o.source = 1) DESC, o.id LIMIT 1
+                """, [.int(current)], Self.item).first else { break }
+            current = next.id
         }
+        guard current != id else { return nil }
+        return try rows("""
+            SELECT id, root_id, relpath, width, height, taken, model, prompt IS NOT NULL, flag FROM images i WHERE id=?
+            """, [.int(current)], Self.item).first
     }
 
     func detail(id: Int64) throws -> Detail? {
         try rows("""
             SELECT id, root_id, relpath, width, height, taken, model, prompt, negative, sampler, steps, seed, guidance,
-                   loras, source, size FROM images WHERE id=?
+                   loras, source, size, flag FROM images WHERE id=?
             """, [.int(id)]) { s in
             let prompt = Self.text(s, 7)
             let item = Item(id: sqlite3_column_int64(s, 0), rootID: sqlite3_column_int64(s, 1), relativePath: Self.text(s, 2) ?? "",
                             width: Self.optInt(s, 3), height: Self.optInt(s, 4), taken: sqlite3_column_double(s, 5),
-                            model: Self.text(s, 6), hasPrompt: prompt != nil)
+                            model: Self.text(s, 6), hasPrompt: prompt != nil,
+                            flag: Flag(rawValue: Int(sqlite3_column_int(s, 16))) ?? .none)
             return Detail(item: item, fileSize: sqlite3_column_int64(s, 15), prompt: prompt, negativePrompt: Self.text(s, 8),
                           sampler: Self.text(s, 9), steps: Self.optInt(s, 10), seed: Self.optInt(s, 11),
                           guidance: sqlite3_column_type(s, 12) == SQLITE_NULL ? nil : sqlite3_column_double(s, 12),
                           loras: (Self.text(s, 13) ?? "").split(separator: "\n").map(String.init),
                           source: LibraryRecord.MetaSource(rawValue: Int(sqlite3_column_int(s, 14))) ?? .none)
-        }.first
+        }.first.map { d in var d = d; d.keptCopy = try keptCopy(of: id); return d }
     }
 
     /// Model and LoRA lists with counts, for the filter pickers. Counted over the
@@ -254,6 +375,12 @@ final class LibraryIndex {
             SELECT l.file, COUNT(*) c FROM image_loras l JOIN images i ON i.id = l.image_id \(w)
             GROUP BY l.file ORDER BY c DESC
             """, rootID.map { [.int($0)] } ?? []) { s in Facet(name: Self.text(s, 0) ?? "", count: Int(sqlite3_column_int64(s, 1))) }
+    }
+
+    /// Images with a prompt that were indexed before copies were compared on their
+    /// settings. Until a rescan re-reads them they can't be matched as copies.
+    func needsRereadForCopies() throws -> Int {
+        Int(try scalarInt("SELECT COUNT(*) FROM images WHERE prompt IS NOT NULL AND copy_core IS NULL AND seed IS NOT NULL", []) ?? 0)
     }
 
     func totalCount(rootID: Int64) throws -> Int {
