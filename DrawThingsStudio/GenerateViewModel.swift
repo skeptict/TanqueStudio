@@ -1286,6 +1286,24 @@ final class GenerateViewModel {
         selectedRightTab = .metadata
     }
 
+    /// Labs → Library's "Load into Generate": the image goes on the canvas as an import
+    /// (like a drop) and, unlike a drop, its settings are applied as well, because
+    /// reproducing or riffing on an archived render is what the button is for.
+    /// `applyMetadataToConfig` is a refresh, not a merge, so nothing from the previous
+    /// config rides along.
+    func loadLibraryImage(_ image: NSImage, metadata: PNGMetadata?) {
+        clearSeriesSelection()
+        generatedImage = image
+        currentImageSource = .imported
+        currentMetadata = metadata
+        if let meta = metadata {
+            if let p = meta.prompt, !p.isEmpty { prompt = p }
+            if let np = meta.negativePrompt, !np.isEmpty { negativePrompt = np }
+            if meta.hasConfig { applyMetadataToConfig(meta) }
+        }
+        selectedRightTab = .metadata
+    }
+
     // MARK: — LoRA management
 
     func addLoRA(_ lora: DrawThingsLoRA) {
