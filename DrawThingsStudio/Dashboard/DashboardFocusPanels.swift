@@ -1256,8 +1256,14 @@ struct Img2ImgMoodboardSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let source = vm.sourceImage {
-                Image(nsImage: source).resizable().aspectRatio(contentMode: .fill)
-                    .frame(height: 100).clipShape(RoundedRectangle(cornerRadius: 8)).clipped()
+                // Fit, not fill: the box is ~2.9:1, so filling it cropped a portrait
+                // source to a thin middle strip. A palette sent at a portrait canvas
+                // size (stacked bands) then looked like a single colour, though
+                // Draw Things received every band. Show what will actually be sent.
+                Image(nsImage: source).resizable().aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: .infinity).frame(height: 100)
+                    .background(DashboardDS.surf2)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
             } else {
                 RoundedRectangle(cornerRadius: 9)
                     .strokeBorder(isDropTargeted ? DashboardDS.brass : DashboardDS.border2,
