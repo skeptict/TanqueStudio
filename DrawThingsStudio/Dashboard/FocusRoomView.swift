@@ -733,6 +733,7 @@ struct FocusRoomView: View {
                     NSWorkspace.shared.selectFile(image.filePath, inFileViewerRootedAtPath: "")
                 }
                 Button("Copy to Clipboard") { copyToClipboard(image) }
+                Button("Extract Palette") { extractPalette(image) }
                 Divider()
                 Button("Delete", role: .destructive) { imageToDelete = image }
             }
@@ -785,6 +786,12 @@ struct FocusRoomView: View {
     }
 
     // Mirrors GalleryStripView's private copyToClipboard(_:)/deleteImage(_:).
+    private func extractPalette(_ tsImage: TSImage) {
+        guard let data = try? ImageFolderAccess.readData(at: URL(fileURLWithPath: tsImage.filePath)),
+              let image = NSImage(data: data) else { return }
+        NotificationCenter.default.post(name: .tanqueExtractPalette, object: image)
+    }
+
     private func copyToClipboard(_ tsImage: TSImage) {
         let url = URL(fileURLWithPath: tsImage.filePath)
         guard let data = try? ImageFolderAccess.readData(at: url),

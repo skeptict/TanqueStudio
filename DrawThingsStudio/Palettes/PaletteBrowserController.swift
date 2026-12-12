@@ -38,6 +38,15 @@ final class PaletteBrowserController {
     }
     var selection: Selection?
 
+    /// An image sent here by Extract Palette elsewhere in the app.
+    var pendingExtraction: PaletteExtraction?
+
+    /// Selects a palette and clears whatever filter would hide it.
+    func reveal(_ palette: Palette) {
+        if !visiblePalettes.contains(where: { $0.id == palette.id }) { clearFilters() }
+        selection = .init(paletteID: palette.id, colorIndex: 0)
+    }
+
     init(wadaPalettes: [Palette] = WadaDictionary.shared.palettes, defaults: UserDefaults = .standard,
          store: PaletteStore = PaletteStore()) {
         self.wadaPalettes = wadaPalettes

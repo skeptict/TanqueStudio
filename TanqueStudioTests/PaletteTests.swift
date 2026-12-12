@@ -175,4 +175,50 @@ final class PaletteTests: XCTestCase {
         XCTAssertFalse(c.save(MyPalette(name: "x", colors: [PaletteColor(r: 0, g: 0, b: 0), PaletteColor(r: 1, g: 1, b: 1)])))
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "not json")
     }
+
+    // MARK: — Extract
+
+    func testExtractsTheMainColoursMostCommonFirst() throws {
+        // 60% red, 30% blue, 10% white, in blocks.
+        let w = 100, h = 10
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8,
+                                                 samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        for x in 0..<w { for y in 0..<h {
+            // Device colours: setColor silently writes nothing for an sRGB NSColor
+            // into a deviceRGB bitmap.
+            let c: NSColor = x < 60 ? .init(deviceRed: 0.8, green: 0.1, blue: 0.1, alpha: 1)
+                : x < 90 ? .init(deviceRed: 0.1, green: 0.2, blue: 0.8, alpha: 1) : .init(deviceRed: 1, green: 1, blue: 1, alpha: 1)
+            rep.setColor(c, atX: x, y: y)
+        } }
+        let image = NSImage(size: NSSize(width: w, height: h)); image.addRepresentation(rep)
+        let colors = PaletteExtractor.extract(from: image, count: 3)
+        guard colors.count == 3 else { return XCTFail("got \(colors.count) colours") }
+        func near(_ c: PaletteColor, _ r: Double, _ g: Double, _ b: Double) -> Bool {
+            abs(c.r - r) < 12 && abs(c.g - g) < 12 && abs(c.b - b) < 12
+        }
+        XCTAssertTrue(near(colors[0], 204, 26, 26), colors[0].hex)
+        XCTAssertTrue(near(colors[1], 26, 51, 204), colors[1].hex)
+        XCTAssertTrue(near(colors[2], 255, 255, 255), colors[2].hex)
+        // Same input, same answer.
+        XCTAssertEqual(PaletteExtractor.extract(from: image, count: 3).map(\.hex), colors.map(\.hex))
+        // Asking for more colours than the image has gives what's there.
+        XCTAssertLessThanOrEqual(PaletteExtractor.extract(from: image, count: 6).count, 6)
+    }
+
+    func testNearestFindsAWadaPaletteFromItsOwnColours() throws {
+        let wada = WadaDictionary.shared.palettes
+        for n in [1, 150, 300] {
+            let target = wada[n - 1]
+            let found = try XCTUnwrap(PaletteExtractor.nearest(to: target.colors.reversed(), in: wada))
+            XCTAssertEqual(found.palette.id, target.id)
+            XCTAssertEqual(found.distance, 0, accuracy: 0.001)
+        }
+        // Covering only part of the colours costs: one of a palette's two colours
+        // is not a perfect match for the pair.
+        let lab = { (c: PaletteColor) in c.lab }
+        let pair = wada[0].colors.map(lab)
+        XCTAssertGreaterThan(PaletteExtractor.symmetricDistance([pair[0]], pair), 1)
+        XCTAssertEqual(PaletteExtractor.symmetricDistance(pair, pair.reversed()), 0, accuracy: 0.001)
+    }
 }

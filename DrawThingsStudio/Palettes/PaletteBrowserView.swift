@@ -12,20 +12,30 @@ struct PaletteBrowserView: View {
     @State private var sentNote: String?
     @State private var editorTarget: PaletteEditorTarget?
     @State private var pendingDelete: MyPalette?
+    /// Set by the extract sheet; opened as the editor once that sheet has gone.
+    @State private var editorAfterExtract: PaletteEditorTarget?
+    @State private var scrollTarget: String?
 
     var body: some View {
         HStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: TanqueDS.Spacing.lg) {
-                    header
-                    filters
-                    grid
-                    credit
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: TanqueDS.Spacing.lg) {
+                        header
+                        filters
+                        grid
+                        credit
+                    }
+                    .padding(.horizontal, 40)
+                    .padding(.top, 32)
+                    .padding(.bottom, 32)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, 40)
-                .padding(.top, 32)
-                .padding(.bottom, 32)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .onChange(of: scrollTarget) { _, id in
+                    guard let id else { return }
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
+                    scrollTarget = nil
+                }
             }
             if let palette = controller.selectedPalette, let selection = controller.selection {
                 Divider().overlay(DashboardDS.border)
@@ -42,6 +52,17 @@ struct PaletteBrowserView: View {
         }
         .background(DashboardDS.bg)
         .onChange(of: controller.selection?.paletteID) { sentNote = nil }
+        .sheet(item: $controller.pendingExtraction, onDismiss: {
+            if let next = editorAfterExtract { editorAfterExtract = nil; editorTarget = next }
+        }) { extraction in
+            PaletteExtractSheet(extraction: extraction, wadaPalettes: controller.wadaPalettes,
+                                onEdit: { colors, nearest in
+                                    editorAfterExtract = .new(
+                                        name: "", colors: colors,
+                                        note: "Extracted from an image" + (nearest.map { ". Closest Wada palette: \($0.name)." } ?? "."))
+                                },
+                                onShow: { controller.reveal($0); scrollTarget = $0.id })
+        }
         .sheet(item: $editorTarget) { target in
             PaletteEditorSheet(target: target, controller: controller,
                                onSaved: { id in controller.selection = .init(paletteID: id, colorIndex: 0) })
@@ -212,6 +233,7 @@ struct PaletteBrowserView: View {
                                 isStarred: controller.isStarred(palette),
                                 onToggleStar: { controller.toggleStar(palette) },
                                 onSelectColor: { controller.selection = .init(paletteID: palette.id, colorIndex: $0) })
+                        .id(palette.id)
                 }
             }
         }

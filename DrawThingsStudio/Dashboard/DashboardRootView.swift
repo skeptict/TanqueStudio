@@ -163,6 +163,12 @@ struct DashboardRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .tanqueDTServerChanged)) { _ in
             generateVM.serverDidChange()
         }
+        // Extract Palette, from any image view: off to Palettes, which opens the sheet.
+        .onReceive(NotificationCenter.default.publisher(for: .tanqueExtractPalette)) { note in
+            guard let image = note.object as? NSImage else { return }
+            paletteBrowser.pendingExtraction = PaletteExtraction(image: image)
+            navigate(to: .palettes)
+        }
     }
 
     @ViewBuilder

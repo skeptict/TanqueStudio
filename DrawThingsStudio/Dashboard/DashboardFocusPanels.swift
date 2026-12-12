@@ -1452,6 +1452,11 @@ struct ActionsSection: View {
             }
 
             actionButton("Copy Image", enabled: vm.generatedImage != nil, action: copyImage)
+            actionButton("Extract Palette", enabled: vm.generatedImage != nil) {
+                if let image = vm.generatedImage {
+                    NotificationCenter.default.post(name: .tanqueExtractPalette, object: image)
+                }
+            }
             actionButton("Copy Config for DT", enabled: true, action: copyPanelConfigToDT)
 
             // The panel's config and the displayed image's metadata are the same thing

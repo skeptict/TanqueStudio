@@ -576,6 +576,14 @@ private struct LibraryDetailPanel: View {
                         .fixedSize()
                         .help("Reveal in Finder")
                         .disabled(!store.isOnline(detail.item))
+                    Button {
+                        if let preview { NotificationCenter.default.post(name: .tanqueExtractPalette, object: preview) }
+                    } label: { Image(systemName: "paintpalette") }
+                        .buttonStyle(DashboardGhostButtonStyle())
+                        .fixedSize()
+                        .help("Extract Palette: this image's main colours and the closest Wada palette")
+                        .accessibilityLabel("Extract Palette")
+                        .disabled(preview == nil)
                     Button { store.selectedID = nil } label: { Image(systemName: "xmark") }
                         .buttonStyle(DashboardGhostButtonStyle())
                         .fixedSize()
