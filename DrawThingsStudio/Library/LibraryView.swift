@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Labs → Library: browse and search image folders by their generation metadata.
-/// Prototype scope (Ned, 2026-12-10): browse and search only — no projects,
-/// characters, tags or culling yet.
+/// Browse, search, mark images to keep or delete, and move the ones marked for
+/// deletion to a Cull folder (never deleted by the app). No projects, characters or
+/// tags yet.
 struct LibraryView: View {
     @Bindable var store: LibraryStore = .shared
     let generateVM: GenerateViewModel
@@ -49,6 +50,7 @@ private struct LibrarySidebar: View {
                         .textSelection(.enabled)
                 }
                 filters
+                cullSection
             }
             .padding(16)
         }
@@ -183,6 +185,98 @@ private struct LibrarySidebar: View {
     }
 
     @State private var confirmBulkReject = false
+    @State private var cullPlan: LibraryStore.CullPlan?
+
+    // MARK: Cull
+
+    @ViewBuilder private var cullSection: some View {
+        let batches = store.roots.flatMap { root in (store.cullBatches[root.id] ?? []).map { (root, $0) } }
+        if store.rejectedCount > 0 || !batches.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                DashboardCardLabel(text: "Cull")
+                if store.rejectedCount > 0 {
+                    Button {
+                        Task { cullPlan = await store.cullPlan() }
+                    } label: {
+                        Label("Move \(store.rejectedCount.formatted()) marked to Cull…", systemImage: "tray.and.arrow.down")
+                    }
+                    .buttonStyle(DashboardGhostButtonStyle())
+                    .disabled(store.moving || store.scan != nil)
+                    .help("Moves every image marked for deletion into a Tanque Cull folder inside its Library folder. Nothing is deleted; you can restore them.")
+                }
+                if store.moving {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Moving files…").font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.muted2)
+                    }
+                }
+                ForEach(batches, id: \.1.id) { root, batch in
+                    batchRow(root: root, batch: batch)
+                }
+                if !batches.isEmpty {
+                    Text("Delete a Cull folder in Finder once you're sure. Until then the space isn't freed.")
+                        .font(TanqueDS.Font.mono(9.5)).foregroundStyle(DashboardDS.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .confirmationDialog(cullTitle, isPresented: Binding(get: { cullPlan != nil }, set: { if !$0 { cullPlan = nil } })) {
+                if let p = cullPlan, p.count > 0 {
+                    Button("Move \(p.count.formatted()) to Cull") { store.cullRejected() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(cullMessage)
+            }
+        }
+    }
+
+    private var cullTitle: String {
+        guard let p = cullPlan else { return "" }
+        return p.count == 0 ? "No marked images on a connected drive"
+            : "Move \(p.count.formatted()) \(p.count == 1 ? "image" : "images") to Tanque Cull?"
+    }
+
+    private var cullMessage: String {
+        guard let p = cullPlan else { return "" }
+        var lines: [String] = []
+        if p.count > 0 {
+            let size = ByteCountFormatter.string(fromByteCount: p.bytes, countStyle: .file)
+            lines.append("\(p.count.formatted()) \(p.count == 1 ? "file" : "files"), \(size), from \(p.folders.formatted()) \(p.folders == 1 ? "folder" : "folders").")
+            lines.append("They move into “Tanque Cull” inside \(p.roots == 1 ? "their Library folder" : "each Library folder"), keeping their paths. Nothing is deleted, and Restore puts them back.")
+            lines.append("No space is freed until you delete the Cull folder yourself in Finder.")
+        }
+        if p.offlineCount > 0 {
+            lines.append(p.offlineCount == 1 ? "1 marked image is on a drive that isn't connected and stays where it is."
+                         : "\(p.offlineCount.formatted()) marked images are on a drive that isn't connected and stay where they are.")
+        }
+        return lines.joined(separator: "\n\n")
+    }
+
+    private func batchRow(root: LibraryStore.RootState, batch: LibraryCull.Batch) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(batch.created.formatted(date: .abbreviated, time: .shortened))
+                .font(TanqueDS.Font.monoSemiBold(11)).foregroundStyle(DashboardDS.text)
+            Text("\(root.name) · \(batch.present.formatted()) \(batch.present == 1 ? "file" : "files") · \(ByteCountFormatter.string(fromByteCount: batch.presentBytes, countStyle: .file))")
+                .font(TanqueDS.Font.mono(10)).foregroundStyle(DashboardDS.muted2)
+                .lineLimit(1).truncationMode(.middle)
+            HStack(spacing: 6) {
+                Button("Restore") { store.restore(batch, rootID: root.id) }
+                    .buttonStyle(DashboardGhostButtonStyle())
+                    .disabled(store.moving || batch.present == 0)
+                    .help("Moves these files back to where they were. Files whose place is taken stay in the Cull folder.")
+                // An icon, not "Show in Finder": the words wrapped onto two lines in the
+                // 250-pt sidebar.
+                Button { store.revealInFinder(batch) } label: { Image(systemName: "folder") }
+                    .buttonStyle(DashboardGhostButtonStyle())
+                    .fixedSize()
+                    .help("Show in Finder")
+                    .accessibilityLabel("Show in Finder")
+            }
+        }
+        .padding(8)
+        .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DashboardDS.border, lineWidth: 1))
+    }
     private var bulkConfirmTitle: String { "Mark all \(store.total.formatted()) images shown for deletion?" }
 
     private static func markLabel(_ f: LibraryIndex.Query.FlagFilter) -> String {

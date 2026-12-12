@@ -90,8 +90,11 @@ Culling is two steps, so nothing disappears by accident:
    another root: the Takeout case) do the heavy lifting.
 2. **Move rejected to the Cull folder.** A deliberate batch with a summary ("2,314 files,
    18.2 GB, from 41 folders"). Files are **moved on the same drive** into
-   `<drive>/Tanque Cull/<date>/`, keeping their original folder structure, with a manifest of
-   where each came from. A move on the same drive is instant and needs no extra space.
+   `<Library folder>/Tanque Cull/<date>/`, keeping their original folder structure, with a
+   manifest of where each came from. A move on the same drive is instant and needs no extra space.
+   *(Built 2026-12-12. First planned at the drive's root, but the sandbox only grants the folder
+   you added, so it sits inside each Library folder; scans skip it. Takeout `.json` sidecars stay
+   where they are, so deleting a Cull folder leaves those behind.)*
    - **Restore** in the app puts files back from the manifest.
    - **You delete the Cull folder yourself** in Finder when you're sure. The app never
      deletes.
@@ -100,8 +103,8 @@ Culling is two steps, so nothing disappears by accident:
 Why not the macOS Trash: emptying it also empties everything else in it, Finder's *Put Back*
 doesn't reliably work for files trashed by another app, and on the T9 it's a hidden
 `.Trashes` folder. A visible Cull folder with a manifest is easier to check before deleting.
-Moving needs **read-write** access to the root folder, so a root is added read-only by default
-and asks for write access the first time you cull from it.
+Moving needs **read-write** access to the root folder. As built, folders are added read-write
+(the app's existing file entitlement), so there is no separate prompt.
 
 ### The Google Takeout case
 
