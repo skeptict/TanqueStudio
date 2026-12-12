@@ -10,6 +10,8 @@ struct PaletteBrowserView: View {
     let onNavigateToGenerate: () -> Void
     /// What the last Send to did, shown in the side panel until the selection changes.
     @State private var sentNote: String?
+    @State private var editorTarget: PaletteEditorTarget?
+    @State private var pendingDelete: MyPalette?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -32,12 +34,41 @@ struct PaletteBrowserView: View {
                                    onSelect: { controller.selection?.colorIndex = $0 },
                                    onSend: { send(palette, to: $0) },
                                    onOpenGenerate: onNavigateToGenerate,
+                                   onEdit: { editorTarget = editTarget(for: palette) },
+                                   onDelete: myPalette(palette).map { mine in { pendingDelete = mine } },
                                    onClose: { controller.selection = nil })
                     .frame(width: 300)
             }
         }
         .background(DashboardDS.bg)
         .onChange(of: controller.selection?.paletteID) { sentNote = nil }
+        .sheet(item: $editorTarget) { target in
+            PaletteEditorSheet(target: target, controller: controller,
+                               onSaved: { id in controller.selection = .init(paletteID: id, colorIndex: 0) })
+        }
+        .confirmationDialog("Delete \u{201C}\(pendingDelete?.name ?? "")\u{201D}?",
+                            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete Palette", role: .destructive) {
+                if let p = pendingDelete { controller.delete(p.id) }
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: {
+            Text("It's removed from your palettes. This can't be undone.")
+        }
+    }
+
+    private func myPalette(_ palette: Palette) -> MyPalette? {
+        if case .mine(let id) = palette.source { return controller.myPalette(id: id) }
+        return nil
+    }
+
+    /// Yours open as they are; a Wada palette opens as a new copy of yours.
+    private func editTarget(for palette: Palette) -> PaletteEditorTarget {
+        if let mine = myPalette(palette) { return .edit(mine) }
+        return .new(name: "\(palette.name) variation", colors: palette.colors,
+                    note: "A copy of Wada's \(palette.name). The original stays as it is.")
     }
 
     // MARK: - Send to
@@ -91,16 +122,26 @@ struct PaletteBrowserView: View {
                 .frame(maxWidth: 320)
                 pills {
                     pill("Any count", active: controller.colorCount == nil) { controller.colorCount = nil }
-                    ForEach([2, 3, 4], id: \.self) { n in
+                    ForEach([2, 3, 4] + controller.extraCounts, id: \.self) { n in
                         pill("\(n) colours", active: controller.colorCount == n) { controller.colorCount = n }
                     }
                 }
                 Spacer()
+                Button { editorTarget = .blank } label: { Label("New palette", systemImage: "plus") }
+                    .buttonStyle(DashboardGhostButtonStyle())
+                    .fixedSize()
+                    .help("Make a palette of your own: 2–6 colours, set with sliders or hex codes.")
                 Text("\(controller.visiblePalettes.count) shown")
                     .font(TanqueDS.Font.mono(10.5))
                     .foregroundStyle(DashboardDS.muted)
             }
             HStack(spacing: TanqueDS.Spacing.md) {
+                pills {
+                    ForEach(PaletteBrowserController.SourceFilter.allCases, id: \.self) { s in
+                        pill(s == .mine ? "Mine (\(controller.mine.count))" : s.rawValue,
+                             active: controller.sourceFilter == s) { controller.sourceFilter = s }
+                    }
+                }
                 pills {
                     pill("All books", active: controller.book == nil) { controller.book = nil }
                     ForEach(0..<WadaDictionary.bookCount, id: \.self) { b in
@@ -122,6 +163,9 @@ struct PaletteBrowserView: View {
                         .font(TanqueDS.Font.bodySmall)
                         .foregroundStyle(DashboardDS.muted2)
                 }
+            }
+            if let error = controller.storeError {
+                Text(error).font(TanqueDS.Font.bodySmall).foregroundStyle(DashboardDS.red)
             }
         }
     }
@@ -152,7 +196,9 @@ struct PaletteBrowserView: View {
     @ViewBuilder private var grid: some View {
         let palettes = controller.visiblePalettes
         if palettes.isEmpty {
-            Text("No palettes match.")
+            Text(controller.sourceFilter == .mine && controller.mine.isEmpty
+                 ? "None of yours yet. New palette makes one; so does Copy to edit on any Wada palette."
+                 : "No palettes match.")
                 .font(TanqueDS.Font.body)
                 .foregroundStyle(DashboardDS.muted)
                 .padding(.vertical, 40)
@@ -218,12 +264,25 @@ struct PaletteCard: View {
                 }
             }
             .frame(height: 96)
+            // Yours are tagged on the strip, so the tag never squeezes the name.
+            .overlay(alignment: .topTrailing) {
+                if !palette.isWada {
+                    Text("MINE")
+                        .font(TanqueDS.Font.monoSemiBold(8.5))
+                        .foregroundStyle(DashboardDS.onBrass)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(DashboardDS.brass, in: RoundedRectangle(cornerRadius: 3))
+                        .padding(6)
+                        .allowsHitTesting(false)
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DashboardDS.border, lineWidth: 1))
             HStack {
                 Text(palette.name)
                     .font(TanqueDS.Font.monoSemiBold(11))
                     .foregroundStyle(DashboardDS.text)
+                    .lineLimit(1)
                 Spacer()
                 Text("\(palette.colors.count) colours")
                     .font(TanqueDS.Font.mono(10))
@@ -258,6 +317,9 @@ struct PaletteColorDetail: View {
     let onSelect: (Int) -> Void
     let onSend: (PaletteBrowserView.SendTarget) -> Void
     let onOpenGenerate: () -> Void
+    let onEdit: () -> Void
+    /// nil for Wada palettes, which can't be deleted.
+    let onDelete: (() -> Void)?
     let onClose: () -> Void
     @State private var copied: String?
 
@@ -323,6 +385,17 @@ struct PaletteColorDetail: View {
                 .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DashboardDS.border, lineWidth: 1))
                 .help("Send the whole palette to Generate as an image of colour blocks.")
+                HStack(spacing: 8) {
+                    Button(palette.isWada ? "Copy to edit" : "Edit…", action: onEdit)
+                        .buttonStyle(DashboardGhostButtonStyle())
+                        .fixedSize()
+                        .help(palette.isWada ? "Make a palette of yours from this one, to change." : "Change this palette's name and colours.")
+                    if let onDelete {
+                        Button("Delete…", action: onDelete)
+                            .buttonStyle(DashboardGhostButtonStyle())
+                            .fixedSize()
+                    }
+                }
                 if let sentNote {
                     Text(sentNote)
                         .font(TanqueDS.Font.bodySmall)

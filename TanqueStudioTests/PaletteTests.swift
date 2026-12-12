@@ -121,4 +121,58 @@ final class PaletteTests: XCTestCase {
         again.toggleStar(all[9])
         XCTAssertEqual(PaletteBrowserController(wadaPalettes: all, defaults: defaults).favorites, ["wada-201"])
     }
+
+    // MARK: — Yours
+
+    @MainActor
+    func testYourPalettesSaveReloadAndDelete() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PaletteTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "PaletteTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let wada = WadaDictionary.shared.palettes
+        let c = PaletteBrowserController(wadaPalettes: wada, defaults: defaults, store: PaletteStore(root: dir))
+        XCTAssertTrue(c.mine.isEmpty)
+        let five = MyPalette(name: "Five", colors: (0..<5).map { PaletteColor(r: Double($0 * 50), g: 10, b: 20) },
+                             created: Date(timeIntervalSince1970: 100))
+        let two = MyPalette(name: "Two", colors: [PaletteColor(r: 1, g: 2, b: 3), PaletteColor(r: 4, g: 5, b: 6)],
+                            created: Date(timeIntervalSince1970: 200))
+        XCTAssertTrue(c.save(five)); XCTAssertTrue(c.save(two))
+        XCTAssertEqual(c.allPalettes.count, 350)
+        XCTAssertEqual(c.extraCounts, [5])
+        c.sourceFilter = .mine
+        XCTAssertEqual(c.visiblePalettes.map(\.name), ["Two", "Five"])
+        c.colorCount = 5
+        XCTAssertEqual(c.visiblePalettes.map(\.name), ["Five"])
+
+        // Reloads newest first; an edit replaces in place.
+        let again = PaletteBrowserController(wadaPalettes: wada, defaults: defaults, store: PaletteStore(root: dir))
+        XCTAssertEqual(again.mine.map(\.name), ["Two", "Five"])
+        var renamed = five; renamed.name = "Five, renamed"
+        XCTAssertTrue(again.save(renamed))
+        XCTAssertEqual(again.mine.map(\.name), ["Two", "Five, renamed"])
+
+        // Deleting takes its star with it.
+        again.toggleStar(two.palette)
+        XCTAssertTrue(again.delete(two.id))
+        XCTAssertFalse(again.favorites.contains(two.palette.id))
+        XCTAssertEqual(try PaletteStore(root: dir).load().map(\.name), ["Five, renamed"])
+    }
+
+    @MainActor
+    func testAnUnreadablePalettesFileIsNeverSavedOver() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PaletteTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("palettes.json")
+        try Data("not json".utf8).write(to: file)
+        let suite = "PaletteTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let c = PaletteBrowserController(wadaPalettes: [], defaults: defaults, store: PaletteStore(root: dir))
+        XCTAssertNotNil(c.storeError)
+        XCTAssertFalse(c.save(MyPalette(name: "x", colors: [PaletteColor(r: 0, g: 0, b: 0), PaletteColor(r: 1, g: 1, b: 1)])))
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "not json")
+    }
 }
