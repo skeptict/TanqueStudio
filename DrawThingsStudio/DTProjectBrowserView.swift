@@ -990,6 +990,16 @@ struct DTProjectBrowserView: View {
                         .buttonStyle(DashboardGhostButtonStyle())
                     }
 
+                    // The full picture once decoded, else the thumbnail: colours
+                    // survive the downscale either way.
+                    if let image = (largeImage?.rowid == entry.id ? largeImage?.image : nil) ?? entry.thumbnail {
+                        Button("Extract Palette") {
+                            NotificationCenter.default.post(name: .tanqueExtractPalette, object: image)
+                        }
+                        .buttonStyle(DashboardGhostButtonStyle())
+                        .help("Find this image's main colours and the closest Wada palette")
+                    }
+
                     // Own row, not squeezed into the HStack above — three items
                     // there wrapped "Copy Prompt"/"Copy Config" into a vertical
                     // stack of single letters at this panel's width.
