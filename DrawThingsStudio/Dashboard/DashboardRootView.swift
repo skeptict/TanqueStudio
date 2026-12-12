@@ -192,7 +192,9 @@ struct DashboardRootView: View {
                              generateVM: generateVM,
                              onNavigateToGenerate: { navigate(to: .focus) })
         case .palettes:
-            PaletteBrowserView(controller: paletteBrowser)
+            PaletteBrowserView(controller: paletteBrowser,
+                               generateVM: generateVM,
+                               onNavigateToGenerate: { navigate(to: .focus) })
         case .labs:
             DashboardLabsPage(storyFlowVM: storyFlowVM,
                               generateVM: generateVM,

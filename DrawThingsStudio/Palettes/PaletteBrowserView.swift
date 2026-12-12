@@ -5,6 +5,11 @@ import AppKit
 /// filtered by colour count, swatch book and colour name. Styled like the Style Browser.
 struct PaletteBrowserView: View {
     @Bindable var controller: PaletteBrowserController
+    /// Written only by Send to: the moodboard and the img2img canvas.
+    let generateVM: GenerateViewModel
+    let onNavigateToGenerate: () -> Void
+    /// What the last Send to did, shown in the side panel until the selection changes.
+    @State private var sentNote: String?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -23,12 +28,37 @@ struct PaletteBrowserView: View {
             if let palette = controller.selectedPalette, let selection = controller.selection {
                 Divider().overlay(DashboardDS.border)
                 PaletteColorDetail(palette: palette, colorIndex: selection.colorIndex,
+                                   sentNote: sentNote,
                                    onSelect: { controller.selection?.colorIndex = $0 },
+                                   onSend: { send(palette, to: $0) },
+                                   onOpenGenerate: onNavigateToGenerate,
                                    onClose: { controller.selection = nil })
                     .frame(width: 300)
             }
         }
         .background(DashboardDS.bg)
+        .onChange(of: controller.selection?.paletteID) { sentNote = nil }
+    }
+
+    // MARK: - Send to
+
+    enum SendTarget { case moodboard, canvas }
+
+    /// The palette as colour blocks: square on the moodboard (a reference, so its
+    /// shape doesn't matter), and at Generate's own size on the canvas so img2img
+    /// starts from the frame it will render.
+    private func send(_ palette: Palette, to target: SendTarget) {
+        switch target {
+        case .moodboard:
+            guard let image = PaletteImage.render(palette, width: 1024, height: 1024) else { return }
+            generateVM.addToMoodboard(image)
+            sentNote = "Added to the moodboard (\(generateVM.moodboardEntries.count) image\(generateVM.moodboardEntries.count == 1 ? "" : "s") there now)."
+        case .canvas:
+            let w = max(64, generateVM.config.width), h = max(64, generateVM.config.height)
+            guard let image = PaletteImage.render(palette, width: w, height: h) else { return }
+            generateVM.sourceImage = image
+            sentNote = "Set as the img2img canvas at \(w)×\(h). Lower the strength to keep more of the colours."
+        }
     }
 
     // MARK: - Header and filters
@@ -203,7 +233,10 @@ struct PaletteCard: View {
 struct PaletteColorDetail: View {
     let palette: Palette
     let colorIndex: Int
+    let sentNote: String?
     let onSelect: (Int) -> Void
+    let onSend: (PaletteBrowserView.SendTarget) -> Void
+    let onOpenGenerate: () -> Void
     let onClose: () -> Void
     @State private var copied: String?
 
@@ -254,6 +287,29 @@ struct PaletteColorDetail: View {
                         .buttonStyle(.plain)
                         .help(c.name ?? c.hex)
                     }
+                }
+                Menu {
+                    Button("Generate Moodboard") { onSend(.moodboard) }
+                    Button("Generate Canvas (img2img source)") { onSend(.canvas) }
+                } label: {
+                    Label("Send to…", systemImage: "paperplane")
+                        .font(TanqueDS.Font.body)
+                        .foregroundStyle(DashboardDS.text)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DashboardDS.border, lineWidth: 1))
+                .help("Send the whole palette to Generate as an image of colour blocks.")
+                if let sentNote {
+                    Text(sentNote)
+                        .font(TanqueDS.Font.bodySmall)
+                        .foregroundStyle(DashboardDS.muted2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Open Generate", action: onOpenGenerate)
+                        .buttonStyle(DashboardGhostButtonStyle())
+                        .fixedSize()
                 }
             }
             .padding(16)

@@ -78,4 +78,24 @@ final class PaletteTests: XCTestCase {
         XCTAssertEqual(PaletteBrowserController.filter(all, count: 2, book: nil, search: "hermosa").count,
                        pink.filter { $0.colors.count == 2 }.count)
     }
+
+    // MARK: — Send to image
+
+    func testPaletteImageHasEqualBandsInOrder() throws {
+        let p = Palette(source: .wada(0), name: "t", colors: [
+            PaletteColor(r: 255, g: 0, b: 0), PaletteColor(r: 0, g: 255, b: 0), PaletteColor(r: 0, g: 0, b: 255)])
+        let img = try XCTUnwrap(PaletteImage.render(p, width: 300, height: 100))
+        let rep = try XCTUnwrap(img.representations.first as? NSBitmapImageRep)
+        XCTAssertEqual(rep.pixelsWide, 300); XCTAssertEqual(rep.pixelsHigh, 100)
+        func px(_ x: Int, _ y: Int) -> [Int] {
+            let c = rep.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+            return [c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }
+        }
+        XCTAssertEqual(px(10, 50), [255, 0, 0]); XCTAssertEqual(px(99, 50), [255, 0, 0])
+        XCTAssertEqual(px(100, 50), [0, 255, 0]); XCTAssertEqual(px(299, 0), [0, 0, 255])
+        // Portrait: bands run top to bottom.
+        let tall = try XCTUnwrap(PaletteImage.render(p, width: 60, height: 90)?.representations.first as? NSBitmapImageRep)
+        let top = tall.colorAt(x: 30, y: 1)!.usingColorSpace(.sRGB)!
+        XCTAssertEqual(top.redComponent, 1, accuracy: 0.01)
+    }
 }
