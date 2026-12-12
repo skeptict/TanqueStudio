@@ -5,7 +5,7 @@ import AppKit
 /// filtered by colour count, swatch book and colour name. Styled like the Style Browser.
 struct PaletteBrowserView: View {
     @Bindable var controller: PaletteBrowserController
-    /// Written only by Send to: the moodboard and the img2img canvas.
+    /// Written only by Send to: the moodboard and the img2img source.
     let generateVM: GenerateViewModel
     let onNavigateToGenerate: () -> Void
     /// What the last Send to did, shown in the side panel until the selection changes.
@@ -94,10 +94,10 @@ struct PaletteBrowserView: View {
 
     // MARK: - Send to
 
-    enum SendTarget { case moodboard, canvas }
+    enum SendTarget { case moodboard, img2imgSource }
 
     /// The palette as colour blocks: square on the moodboard (a reference, so its
-    /// shape doesn't matter), and at Generate's own size on the canvas so img2img
+    /// shape doesn't matter), and at Generate's own size as the img2img source so img2img
     /// starts from the frame it will render.
     private func send(_ palette: Palette, to target: SendTarget) {
         switch target {
@@ -105,11 +105,11 @@ struct PaletteBrowserView: View {
             guard let image = PaletteImage.render(palette, width: 1024, height: 1024) else { return }
             generateVM.addToMoodboard(image)
             sentNote = "Added to the moodboard (\(generateVM.moodboardEntries.count) image\(generateVM.moodboardEntries.count == 1 ? "" : "s") there now)."
-        case .canvas:
+        case .img2imgSource:
             let w = max(64, generateVM.config.width), h = max(64, generateVM.config.height)
             guard let image = PaletteImage.render(palette, width: w, height: h) else { return }
             generateVM.sourceImage = image
-            sentNote = "Set as the img2img canvas at \(w)×\(h). Lower the strength to keep more of the colours."
+            sentNote = "Set as Generate's img2img source at \(w)×\(h) (in the img2img & Moodboard section, not the main canvas). Lower the strength to keep more of the colours."
         }
     }
 
@@ -395,7 +395,7 @@ struct PaletteColorDetail: View {
                 }
                 Menu {
                     Button("Generate Moodboard") { onSend(.moodboard) }
-                    Button("Generate Canvas (img2img source)") { onSend(.canvas) }
+                    Button("Generate img2img Source") { onSend(.img2imgSource) }
                 } label: {
                     Label("Send to…", systemImage: "paperplane")
                         .font(TanqueDS.Font.body)
