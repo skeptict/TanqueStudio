@@ -26,7 +26,7 @@ Three columns: project list, thumbnail grid, and a detail column for the selecte
 
 ## Sending to Generate
 
-**Send to Generate** applies the full stored config to the Generate pane: prompt, negative, model, dimensions, steps, CFG, seed, sampler, seed mode, strength, shift, and LoRAs — and sets the thumbnail as the img2img source. From there, regenerate or riff.
+**Send to Generate** applies the full stored config to the Generate pane: prompt, negative, model, dimensions, steps, text guidance (CFG), seed, sampler, seed mode, strength, shift, and LoRAs — and sets the thumbnail as the img2img source. From there, regenerate or riff.
 
 ## Exporting
 

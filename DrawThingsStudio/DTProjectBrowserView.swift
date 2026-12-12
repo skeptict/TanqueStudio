@@ -1031,7 +1031,7 @@ struct DTProjectBrowserView: View {
                     metadataRow("Model", value: entry.model.isEmpty ? "Unknown" : entry.model)
                     metadataRow("Size", value: "\(entry.width) × \(entry.height)")
                     metadataRow("Steps", value: "\(entry.steps)")
-                    metadataRow("CFG", value: String(format: "%.1f", entry.guidanceScale))
+                    metadataRow("Text Guidance", value: String(format: "%.1f", entry.guidanceScale))
                     metadataRow("Seed", value: "\(entry.seed)")
                     metadataRow("Sampler", value: entry.sampler)
                     if !entry.seedMode.isEmpty {
