@@ -4,7 +4,7 @@ import SwiftData
 // MARK: - Navigation
 
 enum DashboardMode: Hashable {
-    case dashboard, focus, projects, styleBrowser, labs, settings
+    case dashboard, focus, projects, styleBrowser, palettes, labs, settings
 }
 
 // MARK: - Toast (mirrors CommandDeckToast — this fork doesn't share code with
@@ -53,6 +53,8 @@ struct DashboardRootView: View {
     /// Here rather than in its own section, which `.id(mode)` rebuilds on every
     /// visit: a running style batch keeps going, and stays controllable, after leaving.
     @State private var styleBrowser = StyleBrowserController()
+    /// Here so the Palette Browser's filters and selection survive leaving it.
+    @State private var paletteBrowser = PaletteBrowserController()
     /// Here for the same reason: an Assist run keeps going after leaving Generate.
     @State private var assist = AssistController()
     @State private var renderQueue = RenderQueueController()
@@ -189,6 +191,8 @@ struct DashboardRootView: View {
             StyleBrowserView(controller: styleBrowser,
                              generateVM: generateVM,
                              onNavigateToGenerate: { navigate(to: .focus) })
+        case .palettes:
+            PaletteBrowserView(controller: paletteBrowser)
         case .labs:
             DashboardLabsPage(storyFlowVM: storyFlowVM,
                               generateVM: generateVM,
@@ -232,6 +236,7 @@ struct DashboardRootView: View {
         case .focus: crumbs.append(.init(id: .focus, label: "Focus Room"))
         case .projects: crumbs.append(.init(id: .projects, label: "Projects"))
         case .styleBrowser: crumbs.append(.init(id: .styleBrowser, label: "Style Browser"))
+        case .palettes: crumbs.append(.init(id: .palettes, label: "Palettes"))
         case .labs: crumbs.append(.init(id: .labs, label: "Labs"))
         case .settings: crumbs.append(.init(id: .settings, label: "Settings"))
         }

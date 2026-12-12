@@ -55,8 +55,9 @@ enum ScreenTransitionStyle: String, CaseIterable, Identifiable {
         case .focus:        1
         case .projects:     2
         case .styleBrowser: 3
-        case .labs:         4
-        case .settings:     5
+        case .palettes:     4
+        case .labs:         5
+        case .settings:     6
         }
     }
 

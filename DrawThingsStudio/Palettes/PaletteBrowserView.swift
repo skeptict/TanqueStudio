@@ -1,0 +1,287 @@
+import SwiftUI
+import AppKit
+
+/// Palette Browser: Sanzo Wada's 348 colour combinations as a grid of swatch strips,
+/// filtered by colour count, swatch book and colour name. Styled like the Style Browser.
+struct PaletteBrowserView: View {
+    @Bindable var controller: PaletteBrowserController
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: TanqueDS.Spacing.lg) {
+                    header
+                    filters
+                    grid
+                    credit
+                }
+                .padding(.horizontal, 40)
+                .padding(.top, 32)
+                .padding(.bottom, 32)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let palette = controller.selectedPalette, let selection = controller.selection {
+                Divider().overlay(DashboardDS.border)
+                PaletteColorDetail(palette: palette, colorIndex: selection.colorIndex,
+                                   onSelect: { controller.selection?.colorIndex = $0 },
+                                   onClose: { controller.selection = nil })
+                    .frame(width: 300)
+            }
+        }
+        .background(DashboardDS.bg)
+    }
+
+    // MARK: - Header and filters
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Palettes")
+                .font(TanqueDS.Font.monoSemiBold(18))
+                .foregroundStyle(DashboardDS.text)
+            Text("\(controller.wadaPalettes.count) colour combinations from Sanzo Wada's A Dictionary of Color Combinations")
+                .font(TanqueDS.Font.mono(11.5))
+                .foregroundStyle(DashboardDS.muted)
+        }
+    }
+
+    private var filters: some View {
+        VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
+            HStack(spacing: TanqueDS.Spacing.md) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(DashboardDS.muted)
+                    TextField("", text: $controller.searchText,
+                              prompt: Text("Search colour names").foregroundStyle(DashboardDS.muted))
+                        .textFieldStyle(.plain)
+                        .font(TanqueDS.Font.body)
+                        .foregroundStyle(DashboardDS.text)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DashboardDS.border, lineWidth: 1))
+                .frame(maxWidth: 320)
+                pills {
+                    pill("Any count", active: controller.colorCount == nil) { controller.colorCount = nil }
+                    ForEach([2, 3, 4], id: \.self) { n in
+                        pill("\(n) colours", active: controller.colorCount == n) { controller.colorCount = n }
+                    }
+                }
+                Spacer()
+                Text("\(controller.visiblePalettes.count) shown")
+                    .font(TanqueDS.Font.mono(10.5))
+                    .foregroundStyle(DashboardDS.muted)
+            }
+            HStack(spacing: TanqueDS.Spacing.md) {
+                pills {
+                    pill("All books", active: controller.book == nil) { controller.book = nil }
+                    ForEach(0..<WadaDictionary.bookCount, id: \.self) { b in
+                        pill("Book \(b + 1)", active: controller.book == b) { controller.book = b }
+                    }
+                }
+                .help("Wada's colours are split into six swatch books. A palette shows under a book if any of its colours is from it.")
+                if controller.hasFilters {
+                    Button("Clear filters") { controller.clearFilters() }
+                        .buttonStyle(.dashboardPlain)
+                        .font(TanqueDS.Font.bodySmall)
+                        .foregroundStyle(DashboardDS.muted2)
+                }
+            }
+        }
+    }
+
+    private func pills<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 2) { content() }
+            .padding(4)
+            .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(DashboardDS.border, lineWidth: 1))
+            .fixedSize()
+    }
+
+    /// Same look as the Style Browser's section pills and the Labs tabs.
+    private func pill(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(active ? DashboardDS.brass : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .font(TanqueDS.Font.mono(11))
+        .foregroundStyle(active ? DashboardDS.onBrass : DashboardDS.muted2)
+    }
+
+    // MARK: - Grid
+
+    @ViewBuilder private var grid: some View {
+        let palettes = controller.visiblePalettes
+        if palettes.isEmpty {
+            Text("No palettes match.")
+                .font(TanqueDS.Font.body)
+                .foregroundStyle(DashboardDS.muted)
+                .padding(.vertical, 40)
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 320), spacing: 16)],
+                      alignment: .leading, spacing: 16) {
+                ForEach(palettes) { palette in
+                    PaletteCard(palette: palette,
+                                selectedIndex: controller.selection?.paletteID == palette.id
+                                    ? controller.selection?.colorIndex : nil,
+                                onSelectColor: { controller.selection = .init(paletteID: palette.id, colorIndex: $0) })
+                }
+            }
+        }
+    }
+
+    private var credit: some View {
+        Text("Colours from Sanzo Wada's A Dictionary of Color Combinations · data via mattdesl/dictionary-of-colour-combinations (MIT)")
+            .font(TanqueDS.Font.mono(10))
+            .foregroundStyle(DashboardDS.muted)
+            .padding(.top, TanqueDS.Spacing.sm)
+    }
+}
+
+// MARK: - Card
+
+/// A palette as a strip of equal colour bands. Hovering shows each colour's name;
+/// clicking a band selects that colour.
+struct PaletteCard: View {
+    let palette: Palette
+    /// The selected colour's index, if it's in this palette.
+    let selectedIndex: Int?
+    let onSelectColor: (Int) -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 0) {
+                ForEach(Array(palette.colors.enumerated()), id: \.offset) { i, c in
+                    Button { onSelectColor(i) } label: {
+                        ZStack(alignment: .bottomLeading) {
+                            Rectangle().fill(c.swiftUIColor)
+                            if hovering, let name = c.name {
+                                Text(name)
+                                    .font(TanqueDS.Font.mono(9.5))
+                                    .foregroundStyle(c.readableTextColor)
+                                    .lineLimit(2)
+                                    .padding(6)
+                            }
+                            if selectedIndex == i {
+                                Rectangle().strokeBorder(c.readableTextColor, lineWidth: 2)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(c.name.map { "\($0) · \(c.hex)" } ?? c.hex)
+                    .accessibilityLabel(c.name ?? c.hex)
+                }
+            }
+            .frame(height: 96)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DashboardDS.border, lineWidth: 1))
+            HStack {
+                Text(palette.name)
+                    .font(TanqueDS.Font.monoSemiBold(11))
+                    .foregroundStyle(DashboardDS.text)
+                Spacer()
+                Text("\(palette.colors.count) colours")
+                    .font(TanqueDS.Font.mono(10))
+                    .foregroundStyle(DashboardDS.muted)
+            }
+        }
+        .padding(10)
+        .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10)
+            .strokeBorder(selectedIndex != nil ? DashboardDS.brass : DashboardDS.border, lineWidth: selectedIndex != nil ? 1.5 : 1))
+        .onHover { hovering = $0 }
+    }
+}
+
+// MARK: - Colour detail
+
+/// The selected colour: a large swatch, its name and values with copy buttons, and
+/// the rest of its palette to step through.
+struct PaletteColorDetail: View {
+    let palette: Palette
+    let colorIndex: Int
+    let onSelect: (Int) -> Void
+    let onClose: () -> Void
+    @State private var copied: String?
+
+    private var color: PaletteColor? { palette.colors.indices.contains(colorIndex) ? palette.colors[colorIndex] : nil }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text(palette.name).font(TanqueDS.Font.monoSemiBold(12)).foregroundStyle(DashboardDS.text)
+                    Spacer()
+                    Button(action: onClose) { Image(systemName: "xmark") }
+                        .buttonStyle(DashboardGhostButtonStyle())
+                        .fixedSize()
+                        .help("Close")
+                }
+                if let color {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(color.swiftUIColor)
+                        .frame(height: 140)
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(DashboardDS.border, lineWidth: 1))
+                    Text(color.name ?? "Unnamed colour")
+                        .font(TanqueDS.Font.monoSemiBold(14))
+                        .foregroundStyle(DashboardDS.text)
+                    if let book = color.swatch {
+                        Text("Swatch book \(book + 1)").font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.muted)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        valueRow("HEX", color.hex)
+                        valueRow("RGB", "\(ColorMath.clamp8(color.r)), \(ColorMath.clamp8(color.g)), \(ColorMath.clamp8(color.b))")
+                        valueRow("CMYK", color.cmyk.map(String.init).joined(separator: ", "),
+                                 help: color.printCMYK == nil ? "Converted from RGB without a print profile." : "The book's print values, in percent.")
+                        let lab = color.lab
+                        valueRow("LAB", String(format: "%.1f, %.1f, %.1f", lab.l, lab.a, lab.b),
+                                 help: "CIE L*a*b*, D50.")
+                    }
+                }
+                DashboardCardLabel(text: "In this palette")
+                HStack(spacing: 6) {
+                    ForEach(Array(palette.colors.enumerated()), id: \.offset) { i, c in
+                        Button { onSelect(i) } label: {
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(c.swiftUIColor)
+                                .frame(height: 36)
+                                .overlay(RoundedRectangle(cornerRadius: 6)
+                                    .strokeBorder(i == colorIndex ? DashboardDS.brass : DashboardDS.border, lineWidth: i == colorIndex ? 2 : 1))
+                        }
+                        .buttonStyle(.plain)
+                        .help(c.name ?? c.hex)
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .background(DashboardDS.bg)
+    }
+
+    private func valueRow(_ label: String, _ value: String, help: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            Text(label).font(TanqueDS.Font.mono(10)).foregroundStyle(DashboardDS.muted).frame(width: 38, alignment: .leading)
+            Text(value).font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.text).textSelection(.enabled)
+            Spacer()
+            Button(copied == label ? "Copied" : "Copy") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(value, forType: .string)
+                copied = label
+            }
+            .buttonStyle(DashboardGhostButtonStyle())
+            .fixedSize()
+            .help("Copy \(label) to the clipboard")
+        }
+        .help(help ?? "")
+        .onChange(of: colorIndex) { copied = nil }
+    }
+}
+
+extension PaletteColor {
+    var swiftUIColor: Color { Color(.sRGB, red: r / 255, green: g / 255, blue: b / 255) }
+    /// Black or white, whichever reads better on this colour.
+    var readableTextColor: Color { lab.l > 60 ? Color.black.opacity(0.8) : Color.white.opacity(0.92) }
+}

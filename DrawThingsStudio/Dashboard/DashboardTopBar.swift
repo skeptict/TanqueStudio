@@ -154,6 +154,7 @@ struct DashboardTopBar: View {
             navButton("Generate", target: .focus)
             navButton("Project Browser", target: .projects)
             navButton("Style Browser", target: .styleBrowser)
+            navButton("Palettes", target: .palettes)
             navButton("Labs", target: .labs)
             navButton("Settings", target: .settings)
         }

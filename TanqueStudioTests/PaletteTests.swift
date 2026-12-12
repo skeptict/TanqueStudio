@@ -60,4 +60,22 @@ final class PaletteTests: XCTestCase {
         XCTAssertEqual(ColorMath.cmyk(255, 0, 0), [0, 100, 100, 0])
         XCTAssertEqual(ColorMath.cmyk(0, 0, 0), [0, 0, 0, 100])
     }
+
+    // MARK: — Browser filters
+
+    func testFiltersByCountBookAndColourName() {
+        let all = WadaDictionary.shared.palettes
+        XCTAssertEqual(PaletteBrowserController.filter(all, count: 4, book: nil, search: "").count, 108)
+        let book6 = PaletteBrowserController.filter(all, count: nil, book: 5, search: "")
+        XCTAssertFalse(book6.isEmpty)
+        XCTAssertTrue(book6.allSatisfy { $0.colors.contains { $0.swatch == 5 } })
+        // "Hermosa Pink" is in combinations 176, 227 and 273.
+        let pink = PaletteBrowserController.filter(all, count: nil, book: nil, search: "hermosa")
+        XCTAssertEqual(pink.map(\.name), ["No. 176", "No. 227", "No. 273"])
+        // Every word has to match some colour in the palette.
+        XCTAssertEqual(PaletteBrowserController.filter(all, count: nil, book: nil, search: "HERMOSA pink").count, 3)
+        XCTAssertTrue(PaletteBrowserController.filter(all, count: nil, book: nil, search: "hermosa zzz").isEmpty)
+        XCTAssertEqual(PaletteBrowserController.filter(all, count: 2, book: nil, search: "hermosa").count,
+                       pink.filter { $0.colors.count == 2 }.count)
+    }
 }
