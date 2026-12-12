@@ -28,7 +28,7 @@ final class LibraryIndex {
     }
 
     /// Lightroom-style review flags. Stored in the index only: rejecting never touches
-    /// the file (moving rejects to a Cull folder is a separate, later step).
+    /// the file (moving rejects to a Cull folder is a separate step, `LibraryCull`).
     enum Flag: Int, CaseIterable { case rejected = -1, none = 0, picked = 1 }
 
     struct Detail: Equatable {
@@ -160,8 +160,20 @@ final class LibraryIndex {
         try run("UPDATE roots SET bookmark=? WHERE id=?", [.blob(bookmark), .int(rootID)])
     }
 
-    func removeRoot(_ id: Int64) throws {
+    /// Removes a root and its rows; returns the image ids that went, so their cached
+    /// thumbnails can go too (see `maxImageID`).
+    @discardableResult
+    func removeRoot(_ id: Int64) throws -> [Int64] {
+        let ids = try rows("SELECT id FROM images WHERE root_id=?", [.int(id)]) { sqlite3_column_int64($0, 0) }
         try run("DELETE FROM roots WHERE id=?", [.int(id)])
+        return ids
+    }
+
+    /// The highest image id in use. `images.id` is a plain rowid, so SQLite hands a
+    /// deleted top id to the next insert: a thumbnail cached under that id would then
+    /// show for a different image. Anything cached above this is stale.
+    func maxImageID() throws -> Int64 {
+        try scalarInt("SELECT MAX(id) FROM images", []) ?? 0
     }
 
     func roots() throws -> [Root] {
@@ -194,10 +206,12 @@ final class LibraryIndex {
     /// Removes rows for files that no longer exist. Only called after a scan that ran
     /// to completion: an interrupted scan hasn't seen everything and would delete
     /// rows for files that are still there.
+    /// Returns the ids removed, so their thumbnails can go too.
     @discardableResult
-    func pruneUnseen(rootID: Int64) throws -> Int {
+    func pruneUnseen(rootID: Int64) throws -> [Int64] {
+        let ids = try rows("SELECT id FROM images WHERE root_id=? AND seen=0", [.int(rootID)]) { sqlite3_column_int64($0, 0) }
         try run("DELETE FROM images WHERE root_id=? AND seen=0", [.int(rootID)])
-        return Int(sqlite3_changes(db))
+        return ids
     }
 
     func upsert(rootID: Int64, records: [LibraryRecord]) throws {
@@ -245,6 +259,43 @@ final class LibraryIndex {
 
     func flagCount(_ flag: Flag) throws -> Int {
         Int(try scalarInt("SELECT COUNT(*) FROM images WHERE flag=?", [.int(Int64(flag.rawValue))]) ?? 0)
+    }
+
+    // MARK: Culling
+
+    struct CullTally: Equatable {
+        let rootID: Int64
+        let count: Int
+        let bytes: Int64
+        let folders: Int
+    }
+
+    /// Images marked for deletion, per Library folder, for the summary before a cull.
+    func rejectedTally() throws -> [CullTally] {
+        // A file's folder is its relpath up to the last "/" (the root itself if none).
+        try rows("""
+            SELECT root_id, COUNT(*), COALESCE(SUM(size), 0),
+                   COUNT(DISTINCT rtrim(relpath, replace(relpath, '/', '')))
+            FROM images WHERE flag = -1 GROUP BY root_id
+            """, []) { s in
+            CullTally(rootID: sqlite3_column_int64(s, 0), count: Int(sqlite3_column_int64(s, 1)),
+                      bytes: sqlite3_column_int64(s, 2), folders: Int(sqlite3_column_int64(s, 3)))
+        }
+    }
+
+    func rejectedCandidates(rootID: Int64) throws -> [LibraryCull.Candidate] {
+        try rows("SELECT id, relpath, size FROM images WHERE flag = -1 AND root_id = ? ORDER BY relpath", [.int(rootID)]) { s in
+            LibraryCull.Candidate(id: sqlite3_column_int64(s, 0), relativePath: Self.text(s, 1) ?? "", size: sqlite3_column_int64(s, 2))
+        }
+    }
+
+    /// Drops rows for files that have been moved out (their LoRA rows and search text
+    /// go with them).
+    func deleteImages(ids: [Int64]) throws {
+        guard !ids.isEmpty else { return }
+        try transaction {
+            for id in ids { try run("DELETE FROM images WHERE id=?", [.int(id)]) }
+        }
     }
 
     // MARK: Queries

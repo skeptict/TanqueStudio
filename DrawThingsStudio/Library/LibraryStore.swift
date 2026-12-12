@@ -48,6 +48,10 @@ final class LibraryStore {
     /// Images that need a rescan before they can be matched as copies (indexed by an
     /// earlier build that didn't record their settings).
     private(set) var copiesNeedRescan = 0
+    /// Cull batches per Library folder (online folders only), newest first.
+    private(set) var cullBatches: [Int64: [LibraryCull.Batch]] = [:]
+    /// A cull or restore is moving files.
+    private(set) var moving = false
     var lastMessage: String?
     var selectedID: Int64? { didSet { if selectedID != oldValue { loadDetail() } } }
     var query = LibraryIndex.Query() { didSet { if query != oldValue { reload() } } }
@@ -74,6 +78,15 @@ final class LibraryStore {
             }
         }
         refreshRoots()
+        // Thumbnails orphaned by builds that didn't delete them with their rows (see
+        // `LibraryIndex.maxImageID`): clear them once at launch.
+        if let db {
+            let thumbs = thumbnails
+            Task.detached(priority: .utility) {
+                guard let maxID = try? await db.perform({ try $0.maxImageID() }) else { return }
+                thumbs.removeAll(above: maxID)
+            }
+        }
     }
 
     // MARK: Roots
@@ -107,6 +120,7 @@ final class LibraryStore {
             }
             roots = states
             reload()
+            loadCullBatches()
         }
     }
 
@@ -148,7 +162,9 @@ final class LibraryStore {
         accessURLs[id] = nil
         if query.rootID == id { query.rootID = nil }
         Task {
-            try? await db.perform { try $0.removeRoot(id) }
+            let (gone, maxID) = (try? await db.perform { idx in (try idx.removeRoot(id), try idx.maxImageID()) }) ?? ([], 0)
+            thumbnails.remove(ids: gone)
+            await Task.detached(priority: .utility) { [thumbnails] in thumbnails.removeAll(above: maxID) }.value
             refreshRoots()
         }
     }
@@ -176,8 +192,10 @@ final class LibraryStore {
         }
         scan = ScanProgress(rootID: rootID, phase: "Looking for images…")
         let rootURL = URL(fileURLWithPath: root.path)
+        let thumbs = thumbnails
         scanTask = Task.detached(priority: .utility) { [weak self] in
-            let outcome = await LibraryScanner.run(rootID: rootID, rootURL: rootURL, db: db) { progress in
+            let outcome = await LibraryScanner.run(rootID: rootID, rootURL: rootURL, db: db,
+                                                   thumbnails: thumbs) { progress in
                 await MainActor.run {
                     guard let self else { return }
                     self.scan = progress
@@ -281,6 +299,116 @@ final class LibraryStore {
         }
     }
 
+    // MARK: Culling
+
+    struct CullPlan: Equatable {
+        var count = 0
+        var bytes: Int64 = 0
+        var folders = 0
+        var roots = 0
+        /// Marked images on drives that aren't connected: left alone this time.
+        var offlineCount = 0
+    }
+
+    /// What "Move to Cull" would do right now.
+    func cullPlan() async -> CullPlan {
+        guard let db, let tallies = try? await db.perform({ try $0.rejectedTally() }) else { return CullPlan() }
+        var plan = CullPlan()
+        for t in tallies {
+            if roots.first(where: { $0.id == t.rootID })?.online == true {
+                plan.count += t.count; plan.bytes += t.bytes; plan.folders += t.folders; plan.roots += 1
+            } else {
+                plan.offlineCount += t.count
+            }
+        }
+        return plan
+    }
+
+    /// Moves every image marked for deletion, on every connected folder, into that
+    /// folder's `Tanque Cull/<date>/`. See `LibraryCull`.
+    func cullRejected() {
+        guard let db, !moving, scan == nil else {
+            lastMessage = scan != nil ? "Wait for the scan to finish before moving files." : lastMessage
+            return
+        }
+        let online = roots.filter(\.online)
+        moving = true
+        Task {
+            var moved = 0, bytes: Int64 = 0, failed: [(String, String)] = []
+            let date = Date()
+            for root in online {
+                guard let candidates = try? await db.perform({ try $0.rejectedCandidates(rootID: root.id) }),
+                      !candidates.isEmpty else { continue }
+                let rootURL = URL(fileURLWithPath: root.path)
+                do {
+                    let r = try await Task.detached(priority: .userInitiated) {
+                        try LibraryCull.move(candidates, rootURL: rootURL, date: date)
+                    }.value
+                    try await db.perform { try $0.deleteImages(ids: r.movedIDs) }
+                    thumbnails.remove(ids: r.movedIDs)
+                    moved += r.movedIDs.count; bytes += r.bytes
+                    failed += r.failures.map { ("\(root.name)/\($0.path)", $0.reason) }
+                } catch {
+                    failed.append((root.name, error.localizedDescription))
+                }
+            }
+            moving = false
+            var msg = "Moved \(moved.formatted()) \(moved == 1 ? "image" : "images") (\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))) to Tanque Cull. Nothing is deleted until you delete that folder in Finder."
+            if let first = failed.first {
+                msg += " \(failed.count.formatted()) couldn't be moved and are still marked — first: \(first.0): \(first.1)"
+            }
+            lastMessage = msg
+            await refreshRootsNow()
+        }
+    }
+
+    func loadCullBatches() {
+        let online = roots.filter(\.online)
+        Task {
+            let found = await Task.detached(priority: .utility) {
+                var out: [Int64: [LibraryCull.Batch]] = [:]
+                for r in online {
+                    let b = LibraryCull.batches(rootURL: URL(fileURLWithPath: r.path))
+                    if !b.isEmpty { out[r.id] = b }
+                }
+                return out
+            }.value
+            cullBatches = found
+        }
+    }
+
+    /// Puts a batch back and indexes the restored files again (unmarked).
+    func restore(_ batch: LibraryCull.Batch, rootID: Int64) {
+        guard let db, !moving, let root = roots.first(where: { $0.id == rootID }), root.online else { return }
+        let rootURL = URL(fileURLWithPath: root.path)
+        moving = true
+        Task {
+            let r = await Task.detached(priority: .userInitiated) {
+                LibraryCull.restore(batchURL: batch.url, rootURL: rootURL)
+            }.value
+            let records = await LibraryScanner.readFiles(r.restored, rootURL: rootURL)
+            // The restored rows take fresh ids; clear any stale thumbnail above the
+            // current top id first so none of them inherits another image's picture.
+            if let maxID = try? await db.perform({ try $0.maxImageID() }) {
+                await Task.detached(priority: .utility) { [thumbnails] in thumbnails.removeAll(above: maxID) }.value
+            }
+            try? await db.perform { try $0.upsert(rootID: rootID, records: records) }
+            moving = false
+            var msg = "Restored \(r.restored.count.formatted()) \(r.restored.count == 1 ? "image" : "images") to “\(root.name)”."
+            if !r.blocked.isEmpty {
+                msg += " \(r.blocked.count.formatted()) left in the Cull folder because a file with the same name is back in its place."
+            }
+            if r.missing > 0 { msg += " \(r.missing.formatted()) were no longer in the Cull folder." }
+            if let f = r.failures.first { msg += " \(r.failures.count.formatted()) failed — first: \(f.path): \(f.reason)" }
+            lastMessage = msg
+            await refreshRootsNow()
+        }
+    }
+
+    func revealInFinder(_ batch: LibraryCull.Batch) {
+        NSWorkspace.shared.activateFileViewerSelecting([batch.url])
+    }
+
     // MARK: Actions
 
     /// Full metadata for Generate, re-read from the file (or its sidecar) rather than
@@ -320,12 +448,36 @@ final class LibraryStore {
 
 enum LibraryScanner {
     /// Folders never worth descending into.
-    static let skippedFolders: Set<String> = [".Trashes", ".Spotlight-V100", ".fseventsd", ".DocumentRevisions-V100", ".TemporaryItems"]
+    static let skippedFolders: Set<String> = [LibraryCull.folderName, ".Trashes", ".Spotlight-V100", ".fseventsd", ".DocumentRevisions-V100", ".TemporaryItems"]
+
+    /// Reads specific files under a root (e.g. ones just restored from a Cull folder),
+    /// pairing Takeout sidecars the same way a scan does.
+    static func readFiles(_ relativePaths: [String], rootURL: URL) async -> [LibraryRecord] {
+        guard !relativePaths.isEmpty else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            var sidecars: [String: (paths: [String: String], index: TakeoutSidecar.Index)] = [:]
+            var out: [LibraryRecord] = []
+            for rel in relativePaths {
+                let url = rootURL.appendingPathComponent(rel)
+                guard let v = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { continue }
+                let dir = url.deletingLastPathComponent().path
+                if sidecars[dir] == nil {
+                    let paths = TakeoutSidecar.sidecarListing(for: URL(fileURLWithPath: dir, isDirectory: true))
+                    sidecars[dir] = (paths, TakeoutSidecar.Index(Array(paths.keys)))
+                }
+                let side = sidecars[dir]
+                out.append(LibraryRecordReader.read(fileURL: url, relativePath: rel, size: Int64(v.fileSize ?? 0),
+                                                    modified: v.contentModificationDate?.timeIntervalSince1970 ?? 0,
+                                                    sidecars: side?.paths ?? [:], index: side?.index))
+            }
+            return out
+        }.value
+    }
 
     /// Walks a root, reading only new or changed images, and returns a one-line summary.
     /// Resumable by construction: unchanged files (same size and mtime) are skipped, so a
     /// scan stopped by an unplugged drive picks up where it left off next time.
-    static func run(rootID: Int64, rootURL: URL, db: LibraryDatabase,
+    static func run(rootID: Int64, rootURL: URL, db: LibraryDatabase, thumbnails: LibraryThumbnails? = nil,
                     report: @escaping @Sendable (LibraryStore.ScanProgress) async -> Void) async -> String {
         var progress = LibraryStore.ScanProgress(rootID: rootID, phase: "Looking for images…")
         let known: [String: (Int64, Double)]
@@ -425,7 +577,9 @@ enum LibraryScanner {
         guard FileManager.default.fileExists(atPath: rootPath) else {
             return "The drive went away during the scan (\(summary)). Reconnect it and scan again to resume."
         }
-        let removed = (try? await db.perform { try $0.pruneUnseen(rootID: rootID) }) ?? 0
+        let pruned = (try? await db.perform { try $0.pruneUnseen(rootID: rootID) }) ?? []
+        thumbnails?.remove(ids: pruned)
+        let removed = pruned.count
         return "Indexed “\(rootURL.lastPathComponent)”: \(summary)" + (removed > 0 ? ", \(removed) missing files removed." : ".")
     }
 }
@@ -444,6 +598,25 @@ final class LibraryThumbnails: @unchecked Sendable {
         self.directory = directory
         memory.countLimit = 1500
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    /// Forgets thumbnails for images that left the index.
+    func remove(ids: [Int64]) {
+        for id in ids {
+            memory.removeObject(forKey: NSNumber(value: id))
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent("\(id).jpg"))
+        }
+    }
+
+    /// Deletes cached thumbnails for ids above `maxID`: left over from rows that were
+    /// deleted, and wrong for whatever image gets that id next.
+    func removeAll(above maxID: Int64) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
+        for name in names {
+            guard name.hasSuffix(".jpg"), let id = Int64(name.dropLast(4)), id > maxID else { continue }
+            memory.removeObject(forKey: NSNumber(value: id))
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
     }
 
     func cached(_ id: Int64) -> NSImage? { memory.object(forKey: NSNumber(value: id)) }

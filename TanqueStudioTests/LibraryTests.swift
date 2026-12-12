@@ -251,7 +251,7 @@ final class LibraryTests: XCTestCase {
         // Second scan: a.png changed, b.png is gone.
         try idx.beginScan(rootID: root)
         try idx.upsert(rootID: root, records: [rec("a.png", prompt: "an eagle", model: "m", taken: 1)])
-        XCTAssertEqual(try idx.pruneUnseen(rootID: root), 1)
+        XCTAssertEqual(try idx.pruneUnseen(rootID: root).count, 1)
         XCTAssertEqual(try idx.count(LibraryIndex.Query()), 1)
         XCTAssertEqual(try idx.count(LibraryIndex.Query(text: "owl")), 0, "FTS follows the update")
         XCTAssertEqual(try idx.count(LibraryIndex.Query(text: "eagle")), 1)
@@ -265,7 +265,7 @@ final class LibraryTests: XCTestCase {
         try idx.upsert(rootID: root, records: [rec("a.png", prompt: "x", model: nil, taken: 1)])
         try idx.beginScan(rootID: root)
         try idx.markSeen(rootID: root, paths: ["a.png"])
-        XCTAssertEqual(try idx.pruneUnseen(rootID: root), 0)
+        XCTAssertEqual(try idx.pruneUnseen(rootID: root).count, 0)
     }
 
     func testRemovingRootRemovesItsImages() throws {
@@ -427,5 +427,178 @@ final class LibraryTests: XCTestCase {
     func testFTSQueryQuotesEveryWord() {
         XCTAssertEqual(LibraryIndex.ftsQuery(#"ada "beach" NOT"#), #""ada"* "beach"* "NOT"*"#)
         XCTAssertNil(LibraryIndex.ftsQuery("  , "))
+    }
+
+    // MARK: — Cull
+
+    private func makeFolder(_ files: [String]) throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("library-cull-\(UUID().uuidString)", isDirectory: true)
+        for f in files {
+            let url = root.appendingPathComponent(f)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(f.utf8).write(to: url)
+        }
+        return root
+    }
+
+    private func exists(_ root: URL, _ path: String) -> Bool {
+        FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
+    }
+
+    func testCullMovesKeepingPathsAndRestorePutsThemBack() throws {
+        let root = try makeFolder(["a.png", "album/b.png", "album/keep.png", "album/b.json"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let r = try LibraryCull.move([.init(id: 1, relativePath: "a.png", size: 5),
+                                      .init(id: 2, relativePath: "album/b.png", size: 11)], rootURL: root, date: date)
+        XCTAssertEqual(r.movedIDs, [1, 2])
+        XCTAssertEqual(r.bytes, 16)
+        XCTAssertTrue(r.failures.isEmpty)
+        let batchPath = "Tanque Cull/" + LibraryCull.batchName(for: date)
+        XCTAssertEqual(r.batchURL.standardizedFileURL.path, root.appendingPathComponent(batchPath).standardizedFileURL.path)
+        XCTAssertFalse(exists(root, "a.png")); XCTAssertFalse(exists(root, "album/b.png"))
+        XCTAssertTrue(exists(root, batchPath + "/a.png")); XCTAssertTrue(exists(root, batchPath + "/album/b.png"))
+        XCTAssertTrue(exists(root, "album/keep.png")); XCTAssertTrue(exists(root, "album/b.json"), "sidecars stay put")
+
+        let batches = LibraryCull.batches(rootURL: root)
+        XCTAssertEqual(batches.count, 1)
+        XCTAssertEqual(batches.first?.present, 2)
+        XCTAssertEqual(batches.first?.presentBytes, 16)
+        XCTAssertEqual(batches.first?.entries.map(\.path), ["a.png", "album/b.png"])
+
+        let back = LibraryCull.restore(batchURL: r.batchURL, rootURL: root)
+        XCTAssertEqual(back.restored, ["a.png", "album/b.png"])
+        XCTAssertTrue(back.batchRemoved)
+        XCTAssertTrue(exists(root, "a.png")); XCTAssertTrue(exists(root, "album/b.png"))
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("album/b.png"), encoding: .utf8), "album/b.png")
+        XCTAssertFalse(exists(root, "Tanque Cull"), "an emptied Cull folder goes away")
+        XCTAssertTrue(LibraryCull.batches(rootURL: root).isEmpty)
+    }
+
+    func testRestoreNeverOverwritesAndKeepsWhatItCouldNotPutBack() throws {
+        let root = try makeFolder(["a.png", "b.png"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let r = try LibraryCull.move([.init(id: 1, relativePath: "a.png", size: 5),
+                                      .init(id: 2, relativePath: "b.png", size: 5)], rootURL: root)
+        try Data("new".utf8).write(to: root.appendingPathComponent("a.png"))   // something new took a.png's place
+
+        let back = LibraryCull.restore(batchURL: r.batchURL, rootURL: root)
+        XCTAssertEqual(back.restored, ["b.png"])
+        XCTAssertEqual(back.blocked, ["a.png"])
+        XCTAssertFalse(back.batchRemoved)
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("a.png"), encoding: .utf8), "new")
+        let left = LibraryCull.batches(rootURL: root)
+        XCTAssertEqual(left.first?.entries.map(\.path), ["a.png"], "the manifest now lists only what's still there")
+        XCTAssertEqual(left.first?.present, 1)
+    }
+
+    func testCullSkipsWhatItCannotMoveAndBatchNamesDoNotCollide() throws {
+        let root = try makeFolder(["a.png", "b.png"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = try LibraryCull.move([.init(id: 1, relativePath: "a.png", size: 1),
+                                          .init(id: 9, relativePath: "gone.png", size: 1),
+                                          .init(id: 8, relativePath: "../escape.png", size: 1)], rootURL: root, date: date)
+        XCTAssertEqual(first.movedIDs, [1])
+        XCTAssertEqual(first.failures.map(\.path), ["gone.png", "../escape.png"])
+        XCTAssertEqual(LibraryCull.readManifest(first.batchURL)?.entries.map(\.path), ["a.png"])
+
+        let second = try LibraryCull.move([.init(id: 2, relativePath: "b.png", size: 1)], rootURL: root, date: date)
+        XCTAssertNotEqual(first.batchURL, second.batchURL)
+        XCTAssertTrue(second.batchURL.lastPathComponent.hasSuffix("(2)"))
+        XCTAssertEqual(LibraryCull.batches(rootURL: root).count, 2)
+
+        // A batch where nothing moved leaves nothing behind.
+        let none = try LibraryCull.move([.init(id: 3, relativePath: "missing.png", size: 1)], rootURL: root,
+                                        date: date.addingTimeInterval(60))
+        XCTAssertTrue(none.movedIDs.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: none.batchURL.path))
+    }
+
+    func testInterruptedCullCanStillBeRestored() throws {
+        // A manifest written before the moves lists files that never moved: restore
+        // puts back what did move and counts the rest as missing.
+        let root = try makeFolder(["Tanque Cull/x/a.png", "b.png"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let batch = root.appendingPathComponent("Tanque Cull/x")
+        let m = LibraryCull.Manifest(created: Date(), rootPath: root.path,
+                                     entries: [.init(path: "a.png", size: 1), .init(path: "b.png", size: 1)])
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
+        try e.encode(m).write(to: batch.appendingPathComponent("manifest.json"))
+
+        let back = LibraryCull.restore(batchURL: batch, rootURL: root)
+        XCTAssertEqual(back.restored, ["a.png"])
+        XCTAssertEqual(back.missing, 1)
+        XCTAssertTrue(back.batchRemoved)
+        XCTAssertTrue(exists(root, "a.png")); XCTAssertTrue(exists(root, "b.png"))
+    }
+
+    func testIndexTalliesRejectsAndDropsCulledRows() throws {
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let r1 = try idx.addRoot(path: "/tmp/one", bookmark: nil)
+        let r2 = try idx.addRoot(path: "/tmp/two", bookmark: nil)
+        try idx.upsert(rootID: r1, records: [rec("a.png", prompt: "owl", model: "m", loras: ["l.safetensors"], taken: 1),
+                                             rec("x/b.png", prompt: "heron", model: "m", taken: 2),
+                                             rec("x/c.png", prompt: "crow", model: "m", taken: 3),
+                                             rec("y/d.png", prompt: "wren", model: "m", taken: 4)])
+        try idx.upsert(rootID: r2, records: [rec("e.png", prompt: "kite", model: "m", taken: 5)])
+        let ids = Dictionary(uniqueKeysWithValues: try idx.items(LibraryIndex.Query(), limit: 9, offset: 0).map { ($0.relativePath, $0.id) })
+        try idx.setFlag(.rejected, ids: [ids["a.png"]!, ids["x/b.png"]!, ids["x/c.png"]!, ids["e.png"]!])
+
+        let tally = try idx.rejectedTally().sorted { $0.rootID < $1.rootID }
+        XCTAssertEqual(tally, [.init(rootID: r1, count: 3, bytes: 30, folders: 2),   // the root itself and x/
+                               .init(rootID: r2, count: 1, bytes: 10, folders: 1)])
+        XCTAssertEqual(try idx.rejectedCandidates(rootID: r1).map(\.relativePath), ["a.png", "x/b.png", "x/c.png"])
+
+        try idx.deleteImages(ids: [ids["a.png"]!, ids["x/b.png"]!])
+        XCTAssertEqual(try idx.totalCount(rootID: r1), 2)
+        XCTAssertEqual(try idx.count(LibraryIndex.Query(text: "owl")), 0, "search text goes with the row")
+        XCTAssertTrue(try idx.loraFacets(rootID: nil).isEmpty, "LoRA rows go with the row")
+    }
+
+    func testScanSkipsTheCullFolder() async throws {
+        let root = try makeFolder(["a.png", "Tanque Cull/2026-12-11 10.00.00/b.png"])
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: url) }
+        _ = idx
+        let db = try LibraryDatabase(url: url)
+        let rootID = try await db.perform { try $0.addRoot(path: root.standardizedFileURL.path, bookmark: nil) }
+        _ = await LibraryScanner.run(rootID: rootID, rootURL: root, db: db) { _ in }
+        let paths = try await db.perform { try $0.items(LibraryIndex.Query(), limit: 9, offset: 0).map(\.relativePath) }
+        XCTAssertEqual(paths, ["a.png"])
+    }
+
+    /// `images.id` is a plain rowid: removing the newest folder frees its ids for the
+    /// next images added. Their cached thumbnails must go with the rows, or a new image
+    /// shows an old picture (seen in the app: a restored image showed another's thumbnail).
+    func testRemovedRowsTakeTheirThumbnailsWithThem() throws {
+        let (idx, url) = try makeIndex()
+        let thumbDir = FileManager.default.temporaryDirectory.appendingPathComponent("library-thumbs-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: url); try? FileManager.default.removeItem(at: thumbDir) }
+        let keep = try idx.addRoot(path: "/tmp/keep", bookmark: nil)
+        try idx.upsert(rootID: keep, records: [rec("k.png", prompt: "owl", model: "m", taken: 1)])
+        let temp = try idx.addRoot(path: "/tmp/temp", bookmark: nil)
+        try idx.upsert(rootID: temp, records: [rec("a.png", prompt: "heron", model: "m", taken: 2),
+                                               rec("b.png", prompt: "crow", model: "m", taken: 3)])
+        let tempIDs = Set(try idx.items(LibraryIndex.Query(rootID: temp), limit: 9, offset: 0).map(\.id))
+
+        let thumbs = LibraryThumbnails(directory: thumbDir)
+        for id in try idx.items(LibraryIndex.Query(), limit: 9, offset: 0).map(\.id) {
+            try Data([0xFF]).write(to: thumbDir.appendingPathComponent("\(id).jpg"))
+        }
+        XCTAssertEqual(Set(try idx.removeRoot(temp)), tempIDs)
+        let maxID = try idx.maxImageID()
+
+        // The freed ids really are handed out again.
+        let again = try idx.addRoot(path: "/tmp/again", bookmark: nil)
+        try idx.upsert(rootID: again, records: [rec("z.png", prompt: "wren", model: "m", taken: 4)])
+        XCTAssertTrue(tempIDs.contains(try idx.maxImageID()), "SQLite reused a freed id")
+
+        // Sweeping above the top id that remained clears exactly the stale ones.
+        thumbs.removeAll(above: maxID)
+        let left = Set(try FileManager.default.contentsOfDirectory(atPath: thumbDir.path))
+        XCTAssertEqual(left, ["\(maxID).jpg"])
+        XCTAssertEqual(try idx.pruneUnseen(rootID: again).count, 0)
     }
 }
