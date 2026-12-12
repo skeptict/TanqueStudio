@@ -108,6 +108,14 @@ struct PaletteBrowserView: View {
                     }
                 }
                 .help("Wada's colours are split into six swatch books. A palette shows under a book if any of its colours is from it.")
+                // The checkbox style draws only the box, so the label is its own button.
+                HStack(spacing: 6) {
+                    Toggle("", isOn: $controller.starredOnly).toggleStyle(.dashboardCheckbox).labelsHidden()
+                    Button("Starred only (\(controller.favorites.count))") { controller.starredOnly.toggle() }
+                        .buttonStyle(.dashboardPlain)
+                        .font(TanqueDS.Font.bodySmall)
+                        .foregroundStyle(DashboardDS.muted2)
+                }
                 if controller.hasFilters {
                     Button("Clear filters") { controller.clearFilters() }
                         .buttonStyle(.dashboardPlain)
@@ -155,6 +163,8 @@ struct PaletteBrowserView: View {
                     PaletteCard(palette: palette,
                                 selectedIndex: controller.selection?.paletteID == palette.id
                                     ? controller.selection?.colorIndex : nil,
+                                isStarred: controller.isStarred(palette),
+                                onToggleStar: { controller.toggleStar(palette) },
                                 onSelectColor: { controller.selection = .init(paletteID: palette.id, colorIndex: $0) })
                 }
             }
@@ -177,6 +187,8 @@ struct PaletteCard: View {
     let palette: Palette
     /// The selected colour's index, if it's in this palette.
     let selectedIndex: Int?
+    let isStarred: Bool
+    let onToggleStar: () -> Void
     let onSelectColor: (Int) -> Void
     @State private var hovering = false
 
@@ -216,6 +228,15 @@ struct PaletteCard: View {
                 Text("\(palette.colors.count) colours")
                     .font(TanqueDS.Font.mono(10))
                     .foregroundStyle(DashboardDS.muted)
+                Button(action: onToggleStar) {
+                    Image(systemName: isStarred ? "star.fill" : "star")
+                        .foregroundStyle(isStarred ? DashboardDS.brass : DashboardDS.muted)
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(isStarred ? "Unstar" : "Star: starred palettes come first")
+                .accessibilityLabel(isStarred ? "Unstar \(palette.name)" : "Star \(palette.name)")
             }
         }
         .padding(10)

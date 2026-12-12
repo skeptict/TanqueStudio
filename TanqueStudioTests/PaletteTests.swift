@@ -98,4 +98,27 @@ final class PaletteTests: XCTestCase {
         let top = tall.colorAt(x: 30, y: 1)!.usingColorSpace(.sRGB)!
         XCTAssertEqual(top.redComponent, 1, accuracy: 0.01)
     }
+
+    // MARK: — Favorites
+
+    @MainActor
+    func testStarredPalettesComeFirstAndPersist() throws {
+        let suite = "PaletteTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let all = WadaDictionary.shared.palettes
+        let c = PaletteBrowserController(wadaPalettes: all, defaults: defaults)
+        c.toggleStar(all[200]); c.toggleStar(all[9])
+        XCTAssertEqual(c.visiblePalettes.prefix(3).map(\.name), ["No. 10", "No. 201", "No. 1"])
+        c.starredOnly = true
+        XCTAssertEqual(c.visiblePalettes.map(\.name), ["No. 10", "No. 201"])
+        // A filter still applies to starred palettes.
+        c.colorCount = all[9].colors.count == 2 ? 3 : 2
+        XCTAssertFalse(c.visiblePalettes.contains { $0.name == "No. 10" })
+        // A fresh controller reads them back; unstarring removes one.
+        let again = PaletteBrowserController(wadaPalettes: all, defaults: defaults)
+        XCTAssertEqual(again.favorites, ["wada-10", "wada-201"])
+        again.toggleStar(all[9])
+        XCTAssertEqual(PaletteBrowserController(wadaPalettes: all, defaults: defaults).favorites, ["wada-201"])
+    }
 }

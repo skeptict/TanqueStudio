@@ -13,6 +13,13 @@ final class PaletteBrowserController {
     /// nil = any. A swatch book 0–5: palettes with at least one colour from it.
     var book: Int?
     var searchText = ""
+    var starredOnly = false
+
+    /// Starred palette ids ("wada-12", "mine-<uuid>"), kept in UserDefaults: a set
+    /// of strings needs no store of its own.
+    private(set) var favorites: Set<String>
+    private let defaults: UserDefaults
+    static let favoritesKey = "paletteFavorites"
 
     struct Selection: Equatable {
         var paletteID: String
@@ -20,15 +27,26 @@ final class PaletteBrowserController {
     }
     var selection: Selection?
 
-    init(wadaPalettes: [Palette] = WadaDictionary.shared.palettes) {
+    init(wadaPalettes: [Palette] = WadaDictionary.shared.palettes, defaults: UserDefaults = .standard) {
         self.wadaPalettes = wadaPalettes
+        self.defaults = defaults
+        self.favorites = Set(defaults.stringArray(forKey: Self.favoritesKey) ?? [])
+    }
+
+    func isStarred(_ palette: Palette) -> Bool { favorites.contains(palette.id) }
+
+    func toggleStar(_ palette: Palette) {
+        if favorites.remove(palette.id) == nil { favorites.insert(palette.id) }
+        defaults.set(favorites.sorted(), forKey: Self.favoritesKey)
     }
 
     var allPalettes: [Palette] { wadaPalettes }
 
-    /// The grid's contents, in order.
+    /// The grid's contents, in order: starred first, each group in its own order.
     var visiblePalettes: [Palette] {
-        Self.filter(allPalettes, count: colorCount, book: book, search: searchText)
+        let matching = Self.filter(allPalettes, count: colorCount, book: book, search: searchText)
+        let starred = matching.filter(isStarred)
+        return starredOnly ? starred : starred + matching.filter { !isStarred($0) }
     }
 
     static func filter(_ palettes: [Palette], count: Int?, book: Int?, search: String) -> [Palette] {
@@ -55,7 +73,7 @@ final class PaletteBrowserController {
         return p.colors[s.colorIndex]
     }
 
-    var hasFilters: Bool { colorCount != nil || book != nil || !searchText.isEmpty }
+    var hasFilters: Bool { colorCount != nil || book != nil || !searchText.isEmpty || starredOnly }
 
-    func clearFilters() { colorCount = nil; book = nil; searchText = "" }
+    func clearFilters() { colorCount = nil; book = nil; searchText = ""; starredOnly = false }
 }
