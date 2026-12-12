@@ -24,7 +24,7 @@ The app opens on a **Dashboard** home screen rather than dropping straight into 
 - **Recent Generations** strip and **Projects** / **Labs** mini-lists
 - A persistent top nav (**Generate** · **Project Browser** · **Style Browser** · **Palettes** · **Labs** · **Settings**) reachable from every screen, not just from the Dashboard. A small dot beside **Generate** or **Style Browser** means work is still running there — an Assist request, or a style batch
 
-Opening a session (or clicking any image) enters a **Focus Room**: a full-bleed canvas + filmstrip below it, with all generation controls tucked into a single collapsible drawer on the right (Prompt, Assist, Model, Parameters, LoRAs, img2img & Moodboard, Actions) instead of stacked side panels. The feature set is the same one detailed below — same `GenerateViewModel`, same gRPC transport — just delivered through the drawer instead of dedicated left/right panels.
+Opening a session (or clicking any image) enters a **Focus Room**: a full-bleed canvas + filmstrip below it, with all generation controls tucked into a single collapsible drawer on the right (Prompt, Assist, then Model, LoRAs, Canvas Size, Parameters, Hires Fix and Tiling in the order Draw Things' own settings sidebar uses, then img2img & Moodboard and Actions) instead of stacked side panels. The feature set is the same one detailed below — same `GenerateViewModel`, same gRPC transport — just delivered through the drawer instead of dedicated left/right panels.
 
 ---
 

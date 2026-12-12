@@ -42,13 +42,17 @@ struct FocusRoomDrawer: View {
                     section("Assist", isExpanded: $assistExpanded) {
                         AssistTabView(vm: vm, assist: assist, canvasScale: 1, canvasOffset: .zero, canvasSize: .zero)
                     }
+                    // Model onward follows Draw Things' settings sidebar (Settings → All):
+                    // Model, LoRAs, Image Size, the sampling parameters, then Hires Fix and
+                    // tiling. XL Magic (SDXL-only) has no DT sidebar row and sits after them.
+                    // The canvas itself stays TS's own: img2img source is a separate slot.
                     section("Model", isExpanded: $modelExpanded) { ModelSection(vm: vm) }
+                    section("LoRAs", isExpanded: $lorasExpanded) { LoRAsSection(vm: vm) }
                     section("Canvas Size", isExpanded: $canvasExpanded) { CanvasSizeSection(vm: vm) }
+                    section("Parameters", isExpanded: $paramsExpanded) { ParametersSection(vm: vm) }
                     section("Hires Fix", isExpanded: $hiresFixExpanded) { HiresFixSection(vm: vm) }
                     section("Tiling", isExpanded: $tilingExpanded) { TilingSection(vm: vm) }
                     section("XL Magic", isExpanded: $xlMagicExpanded) { XLMagicSection(vm: vm) }
-                    section("Parameters", isExpanded: $paramsExpanded) { ParametersSection(vm: vm) }
-                    section("LoRAs", isExpanded: $lorasExpanded) { LoRAsSection(vm: vm) }
                     section("img2img & Moodboard", isExpanded: $img2imgExpanded) { Img2ImgMoodboardSection(vm: vm) }
                     section("Actions", isExpanded: $actionsExpanded) { ActionsSection(vm: vm, modelContext: modelContext) }
                     section("Metadata (raw)", isExpanded: $metadataExpanded) { ImportedMetadataSection(vm: vm) }
@@ -754,21 +758,21 @@ struct TilingSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             group(
-                title: "Tiled Diffusion",
-                help: "Tile the sampling loop. Cuts peak memory on large canvases; slower.",
-                isOn: $vm.config.tiledDiffusion,
-                width: $vm.config.diffusionTileWidth,
-                height: $vm.config.diffusionTileHeight,
-                overlap: $vm.config.diffusionTileOverlap
-            )
-
-            group(
                 title: "Tiled Decoding",
                 help: "Tile the VAE decode. Usually the first thing to run out of memory on big renders.",
                 isOn: $vm.config.tiledDecoding,
                 width: $vm.config.decodingTileWidth,
                 height: $vm.config.decodingTileHeight,
                 overlap: $vm.config.decodingTileOverlap
+            )
+
+            group(
+                title: "Tiled Diffusion",
+                help: "Tile the sampling loop. Cuts peak memory on large canvases; slower.",
+                isOn: $vm.config.tiledDiffusion,
+                width: $vm.config.diffusionTileWidth,
+                height: $vm.config.diffusionTileHeight,
+                overlap: $vm.config.diffusionTileOverlap
             )
 
             if vm.config.tiledDecodingCrashesDrawThings {
@@ -873,47 +877,11 @@ struct ParametersSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            fieldRow("Steps", "\(vm.config.steps)")
-            Slider(value: Binding(get: { Double(vm.config.steps) }, set: { vm.config.steps = Int($0) }), in: 1...150, step: 1)
-                .tint(DashboardDS.brass)
-            fieldRow("CFG", String(format: "%.1f", vm.config.guidanceScale))
-            Slider(value: $vm.config.guidanceScale, in: 0.5...20, step: 0.5)
-                .tint(DashboardDS.brass)
-
-            HStack {
-                Text("Sampler").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
-                Spacer()
-                Picker("", selection: $vm.config.sampler) {
-                    ForEach(DrawThingsSampler.builtIn) { s in
-                        Text(s.displayName).tag(s.name)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                // Was .fixedSize(). See the note on drawerPickerWidth below —
-                // an unbounded width demand inside the drawer's fixed 320pt
-                // frame is what hung 0.9.28 on Intel/macOS 15.
-                .frame(maxWidth: Self.drawerPickerWidth, alignment: .trailing)
-            }
-            .padding(.top, 6)
-            .help("Denoising sampler algorithm.")
-
-            // cfgZeroStar is Bool? — nil means "TS decides by model heuristic"
-            // (turbo-name detection in convertConfig). Same optional-toggle
-            // bridge precedent as Res. Shift: touching the toggle makes the
-            // choice explicit.
-            HStack {
-                Text("CFG-Zero*").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
-                Spacer()
-                Toggle("", isOn: Binding(
-                    get: { vm.config.cfgZeroStar ?? false },
-                    set: { vm.config.cfgZeroStar = $0 }
-                ))
-                .labelsHidden()
-                .toggleStyle(.dashboardCheckbox)
-            }
-            .padding(.top, 6)
-            .help("CFG-Zero* guidance. Off by default; TS auto-enables for turbo models until set explicitly.")
+            // Order follows Draw Things' own settings sidebar (Settings → All, DT 26.1123):
+            // Seed, Seed Mode, [Image Size is the Canvas Size section above], Steps, Text
+            // Guidance + CFG Zero*, Sampler, Resolution Dpt. Shift, Shift, Batch Size; labels match
+            // DT's too (CFG was "Text Guidance" there, Res. Shift "Resolution Dpt. Shift"). Renders is
+            // DT's Generate-button stepper; Frames/SVD FPS are TS rows DT shows per model.
             // CONFIRMED FIX for the Intel/macOS 15 hang, plus a real
             // reproducibility fix for everyone. Two reasons this is no longer a
             // Slider:
@@ -978,47 +946,69 @@ struct ParametersSection: View {
                 .help("Roll a fresh seed automatically before every generation.")
                 .padding(.top, 6)
 
-            // Renders — sequential batch count. Mirrors the since-deleted GenerateLeftPanel's
-            // "Renders" Stepper (ported from the classic shell); this fork's
-            // rewritten Parameters accordion had dropped it entirely, leaving
-            // no way to request more than one render per Generate tap.
             HStack {
-                Text("Renders").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
+                Text("Seed Mode").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
                 Spacer()
-                Stepper(value: $vm.config.batchCount, in: 1...10) {
-                    Text("\(vm.config.batchCount)")
-                        .font(TanqueDS.Font.mono(11.5))
-                        .foregroundStyle(DashboardDS.brass)
-                        .frame(width: 20, alignment: .trailing)
+                Picker("", selection: $vm.config.seedMode) {
+                    ForEach(DrawThingsSeedMode.all, id: \.self) { Text($0) }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(maxWidth: Self.drawerPickerWidth, alignment: .trailing)
             }
             .padding(.top, 6)
-            .help("Number of sequential renders to run per Generate tap.")
 
-            // Sibling of Renders: batchCount = sequential runs, batchSize =
-            // images per denoising pass. Bound to the real config property but
-            // shipped disabled per the enabled-means-functional policy — the
-            // encoding path hasn't been verified end-to-end. Enabling later is
-            // deleting the .disabled(true) line.
+            fieldRow("Steps", "\(vm.config.steps)")
+            Slider(value: Binding(get: { Double(vm.config.steps) }, set: { vm.config.steps = Int($0) }), in: 1...150, step: 1)
+                .tint(DashboardDS.brass)
+            fieldRow("Text Guidance", String(format: "%.1f", vm.config.guidanceScale))
+            Slider(value: $vm.config.guidanceScale, in: 0.5...20, step: 0.5)
+                .tint(DashboardDS.brass)
+
+            // cfgZeroStar is Bool? — nil means "TS decides by model heuristic"
+            // (turbo-name detection in convertConfig). Same optional-toggle
+            // bridge precedent as Resolution Dpt. Shift: touching the toggle makes the
+            // choice explicit.
             HStack {
-                Text("Batch Size").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
+                Text("CFG Zero*").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
                 Spacer()
-                Stepper(value: $vm.config.batchSize, in: 1...8) {
-                    Text("\(vm.config.batchSize)")
-                        .font(TanqueDS.Font.mono(11.5))
-                        .foregroundStyle(DashboardDS.muted)
-                        .frame(width: 20, alignment: .trailing)
-                }
+                Toggle("", isOn: Binding(
+                    get: { vm.config.cfgZeroStar ?? false },
+                    set: { vm.config.cfgZeroStar = $0 }
+                ))
+                .labelsHidden()
+                .toggleStyle(.dashboardCheckbox)
             }
             .padding(.top, 6)
-            .disabled(true)
-            .help("Images per batch — not yet verified end-to-end; coming in a later release.")
+            .help("CFG Zero* guidance. Off by default; TS auto-enables for turbo models until set explicitly.")
+
+            HStack {
+                Text("Sampler").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
+                Spacer()
+                Picker("", selection: $vm.config.sampler) {
+                    ForEach(DrawThingsSampler.builtIn) { s in
+                        Text(s.displayName).tag(s.name)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                // Was .fixedSize(). See the note on drawerPickerWidth below —
+                // an unbounded width demand inside the drawer's fixed 320pt
+                // frame is what hung 0.9.28 on Intel/macOS 15.
+                .frame(maxWidth: Self.drawerPickerWidth, alignment: .trailing)
+            }
+            .padding(.top, 6)
+            .help("Denoising sampler algorithm.")
+
+            fieldRow("SSS", String(format: "%.2f", vm.config.stochasticSamplingGamma))
+            Slider(value: $vm.config.stochasticSamplingGamma, in: 0...1, step: 0.01)
+                .tint(DashboardDS.brass)
 
             // Advanced params, flattened — the since-deleted GenerateLeftPanel kept these behind a
             // collapsed "Advanced" section; the Dashboard drawer surfaces them as
             // plain rows instead (Ned's direction: no revived collapse pattern).
             HStack {
-                Text("Res. Shift").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
+                Text("Resolution Dpt. Shift").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
                 Spacer()
                 Toggle("", isOn: Binding(
                     get: { vm.config.resolutionDependentShift ?? false },
@@ -1042,23 +1032,43 @@ struct ParametersSection: View {
             Slider(value: $vm.config.shift, in: 0...10, step: 0.1)
                 .tint(DashboardDS.brass)
                 .disabled(rdsOn)
-                .help(rdsOn ? "Disabled — Res. Shift is computing this value." : "Timestep shift.")
+                .help(rdsOn ? "Disabled — Resolution Dpt. Shift is computing this value." : "Timestep shift.")
 
+            // Sibling of Renders: batchCount = sequential runs, batchSize =
+            // images per denoising pass. Bound to the real config property but
+            // shipped disabled per the enabled-means-functional policy — the
+            // encoding path hasn't been verified end-to-end. Enabling later is
+            // deleting the .disabled(true) line.
             HStack {
-                Text("Seed Mode").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
+                Text("Batch Size").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
                 Spacer()
-                Picker("", selection: $vm.config.seedMode) {
-                    ForEach(DrawThingsSeedMode.all, id: \.self) { Text($0) }
+                Stepper(value: $vm.config.batchSize, in: 1...8) {
+                    Text("\(vm.config.batchSize)")
+                        .font(TanqueDS.Font.mono(11.5))
+                        .foregroundStyle(DashboardDS.muted)
+                        .frame(width: 20, alignment: .trailing)
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .frame(maxWidth: Self.drawerPickerWidth, alignment: .trailing)
             }
             .padding(.top, 6)
+            .disabled(true)
+            .help("Images per batch — not yet verified end-to-end; coming in a later release.")
 
-            fieldRow("SSS", String(format: "%.2f", vm.config.stochasticSamplingGamma))
-            Slider(value: $vm.config.stochasticSamplingGamma, in: 0...1, step: 0.01)
-                .tint(DashboardDS.brass)
+            // Renders — sequential batch count. Mirrors the since-deleted GenerateLeftPanel's
+            // "Renders" Stepper (ported from the classic shell); this fork's
+            // rewritten Parameters accordion had dropped it entirely, leaving
+            // no way to request more than one render per Generate tap.
+            HStack {
+                Text("Renders").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
+                Spacer()
+                Stepper(value: $vm.config.batchCount, in: 1...10) {
+                    Text("\(vm.config.batchCount)")
+                        .font(TanqueDS.Font.mono(11.5))
+                        .foregroundStyle(DashboardDS.brass)
+                        .frame(width: 20, alignment: .trailing)
+                }
+            }
+            .padding(.top, 6)
+            .help("Number of sequential renders to run per Generate tap.")
 
             // Frames stays free-form, not a capped slider: DT's own client UI
             // stops at 121 but the gRPC server accepts more (e.g. 450).

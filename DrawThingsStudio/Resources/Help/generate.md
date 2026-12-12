@@ -7,15 +7,15 @@ order: 2
 
 The Generate pane is a four-column workspace: **config panel** (left), **canvas** (center), **gallery strip**, and **inspector** (right). The gallery and inspector columns are resizable by dragging their edges; the left panel collapses with the chevron button at its top-right edge.
 
-## Left panel — config
+## Settings drawer
 
 - **Prompt / Negative prompt** — the sparkles button in the prompt's corner runs an LLM Assist operation on it (requires an LLM provider in Settings).
 - **Compose** — builds the prompt from sections (subject, lighting, style, what to avoid…), each with a **Library** menu of stock options. **Tags** joins them with commas, for SD 1.5 and SDXL; **Prose** has your LLM write them as sentences, for FLUX, Z Image, Qwen, Krea and video models. **Auto** picks one from the selected model. Sections marked negative build the negative prompt. **Apply** replaces the prompt rather than adding to it, and asks first if you've edited it since. The option lists are Markdown files you can edit — **Library → Open Library Folder**.
 - **Model** — type a filename or use the chevron to open the search-first picker. The refresh arrow appears when the list is empty (see *Connecting to Draw Things*).
-- **Sampler, Steps, CFG, Size, Seed** — the core parameters. The dice button rolls a new seed; **Randomize each run** rolls one automatically before every generation.
-- **Renders** — number of images per run (a batch). Each image gets its own derived seed, matching Draw Things' per-image seed derivation exactly.
-- **Advanced** (collapsed by default) — Resolution Dependent Shift (auto-computes Shift for rectified-flow models), Shift, Seed mode, stochastic sampling gamma (SSS), and the video fields **Frames** and **FPS** (see *Video generations*).
-- **Saved Configs, Canvas Size, Aspect Ratio, LoRAs, img2img, Moodboard** — collapsible sections; their open/closed state persists.
+- From **Model** down, the drawer follows the order of Draw Things' own settings sidebar, with the same names: **Model**, **LoRAs**, **Canvas Size**, **Parameters**, **Hires Fix**, **Tiling**, then **XL Magic** (SDXL only).
+- **Parameters**, in Draw Things' order — **Seed** (the dice button rolls a new one; **Randomize each run** rolls one before every generation), **Seed Mode**, **Steps**, **Text Guidance** (CFG), **CFG Zero\***, **Sampler**, **SSS** (stochastic sampling gamma), **Resolution Dpt. Shift** (computes Shift from the render size, for rectified-flow models), **Shift**, **Batch Size**. Then **Renders** — images per run, each with its own derived seed, matching Draw Things exactly (Draw Things puts this on its Generate button) — and the video fields **Frames** and **SVD FPS** (see *Video generations*).
+- **Canvas Size** comes before Parameters here; Draw Things lists Seed and Seed Mode just above its Image Size.
+- **img2img & Moodboard**, **Actions** and **Metadata (raw)** follow. The canvas itself works the Tanque Studio way: the main canvas shows the current image, and the img2img source is its own slot in *img2img & Moodboard*.
 
 Click **Generate** to render; the same button cancels a run in progress.
 
