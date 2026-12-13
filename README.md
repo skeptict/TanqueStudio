@@ -126,7 +126,7 @@ Sanzo Wada's *A Dictionary of Color Combinations* — 159 colours in 348 palette
 
 - Filter by colour count, swatch book (Wada's six) and colour name; hover a card for its colour names
 - Click a colour for its name, book and **HEX / RGB / CMYK / LAB**, each with Copy. CMYK is the book's own print value; LAB is CIE L\*a\*b\* (D50)
-- **Send to…** draws the palette as colour blocks and puts it on Generate's **moodboard** (a square reference image) or **img2img source** (Generate's own size; it appears in the img2img & Moodboard section, not on the main canvas)
+- **Send to…** draws the palette as colour blocks and puts it on Generate's **moodboard** (a square reference image) or **img2img source** (Generate's own size; it appears in the img2img & Moodboard section, not on the main canvas). Pick **Bands Across** (side by side, as the palette page shows them) or **Bands Stacked** (one above the other); the layout steers an img2img render
 - **Star** palettes: starred ones come first, and **Starred only** shows just them
 - **Your own palettes**: 2–6 colours, each set with RGB, HSB or LAB sliders or a hex code; or **Copy to edit** any Wada palette. Saved in `palettes.json` in Application Support; filter to **Mine**
 - **Extract Palette** from an image — in Generate's Actions, the filmstrip's right-click menu, the Project Browser's detail panel and the Library's detail panel. Finds the image's 2–6 main colours (k-means in LAB) and the closest Wada palette, then opens the colours in the editor or jumps to that palette
