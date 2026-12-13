@@ -629,8 +629,16 @@ final class DenScene {
 
     /// Close on the glass screen, for writing.
     var screenViewpoint: Viewpoint {
-        // Loose enough that the breakers and the maker's plate stay in view.
-        viewpoint(facing: computer.root.position + computer.screenCentre, size: computer.screenSize, fill: 0.76)
+        // The screen and the Assist console together, so the lever, dial and
+        // breakers can be reached while writing. The console sits low to the
+        // right; its plinth is left out to keep the shot as close as it can be.
+        let screen = computer.root.position + computer.screenCentre
+        let half = computer.screenSize / 2
+        let console = computer.console.root.visualBounds(recursive: true, relativeTo: nil)
+        let low = SIMD2<Float>(min(screen.x - half.x, console.min.x), min(screen.y - half.y, console.min.y + 0.035))
+        let high = SIMD2<Float>(max(screen.x + half.x, console.max.x), max(screen.y + half.y, console.max.y))
+        let centre = SIMD3<Float>((low.x + high.x) / 2, (low.y + high.y) / 2, screen.z)
+        return viewpoint(facing: centre, size: high - low, fill: 0.92)
     }
 
     private var screenCorners: [SIMD3<Float>] {
