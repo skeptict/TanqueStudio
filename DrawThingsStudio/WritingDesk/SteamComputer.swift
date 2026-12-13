@@ -67,6 +67,8 @@ enum DeskMaterials {
 @MainActor
 final class SteamComputer {
     let root = Entity()
+    /// Lever, dial and breakers for Assist, on the desk beside the machine.
+    let console = AssistConsole()
     /// Called once per tooth of the main gear, for the ticking sound.
     var onGearTick: (() -> Void)?
     private(set) var screenFailed = false
@@ -161,6 +163,7 @@ final class SteamComputer {
             bulbParent: crt, bulbSockets: (0..<5).map(bulbSocket),
             bulbFeed: [0, crtSize.y * 0.39, -0.135]))
         buildKeyboard()
+        root.addChild(console.root)
         setText("")
     }
 
@@ -321,14 +324,16 @@ final class SteamComputer {
             let cut = add(slot, rubber, at: [at.x, at.y, 0.0250], to: crt)
             cut.orientation = simd_quatf(angle: rng.range(0, .pi), axis: [0, 0, 1])
         }
-        if let plate = engravedPlate("TANQUE & CO.  ·  WRITING ENGINE No. 7", size: [0.105, 0.009]) {
+        if let plate = Self.engravedPlate("TANQUE & CO.  ·  WRITING ENGINE No. 7", size: [0.105, 0.009]) {
             plate.position = [0, -height / 2 - t / 2, 0.0236]
             crt.addChild(plate)
         }
     }
 
     /// A small brass plate with words cut into it, facing the writer.
-    private func engravedPlate(_ words: String, size: SIMD2<Float>) -> ModelEntity? {
+    /// A brass plate with engraved words. `metallic` below 1 keeps a plate
+    /// readable where a mirror-like one would only reflect the dark room.
+    static func engravedPlate(_ words: String, size: SIMD2<Float>, metallic: Float = 1) -> ModelEntity? {
         let pixelsWide = 768
         let pixelsHigh = max(16, Int((Float(pixelsWide) * size.y / size.x).rounded()))
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -359,7 +364,7 @@ final class SteamComputer {
         guard let image = ctx.makeImage(),
               let texture = try? TextureResource(image: image, withName: "plate-\(words)", options: .init(semantic: .color))
         else { return nil }
-        var material = DeskMaterials.pbr(1, 1, 1, metallic: 1, roughness: 0.38)
+        var material = DeskMaterials.pbr(1, 1, 1, metallic: metallic, roughness: 0.38)
         material.baseColor = .init(tint: .white, texture: .init(texture))
         let plate = ModelEntity(mesh: .generatePlane(width: size.x, height: size.y, cornerRadius: size.y * 0.15),
                                 materials: [material])
@@ -521,7 +526,7 @@ final class SteamComputer {
         let tags = ["LINE", "FEED", "SHEET"]
         for i in 0..<3 {
             let y = breakerY(i)
-            if let tag = engravedPlate(tags[i], size: [0.024, 0.007]) {
+            if let tag = Self.engravedPlate(tags[i], size: [0.024, 0.007]) {
                 tag.position = [breakerX - 0.018, y + 0.019, frontZ + 0.0065]
                 root.addChild(tag)
             }
@@ -687,6 +692,7 @@ final class SteamComputer {
         }
 
         fittings?.update(dt: dt, time: time, activity: boost)
+        console.update(dt: dt)
 
         // The screen rides up on its pistons while the machine is worked, and
         // breathes a little at rest. The pinion turns with the rack.

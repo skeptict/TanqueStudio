@@ -13,6 +13,8 @@ struct DashboardLabsPage: View {
     /// Switch the app to the Focus Room. Story Studio calls this immediately
     /// after populating `generateVM`.
     let onNavigateToGenerate: () -> Void
+    /// Opens the Style Browser on a new set with this subject (Writing Desk).
+    var onSendToStyleBrowser: (String) -> Void = { _ in }
     /// Owned by DashboardRootView: this page is rebuilt every time Labs is
     /// entered, and a running queue has to outlive that.
     let renderQueue: RenderQueueController
@@ -83,7 +85,12 @@ struct DashboardLabsPage: View {
                     LibraryView(generateVM: generateVM, onNavigateToGenerate: onNavigateToGenerate)
                 case .writingDesk:
                     if #available(macOS 15, *) {
-                        WritingDeskView()
+                        WritingDeskView(
+                            onSendToGenerate: { prompt in
+                                generateVM.prompt = prompt
+                                onNavigateToGenerate()
+                            },
+                            onSendToStyleBrowser: onSendToStyleBrowser)
                     }
                 }
             }

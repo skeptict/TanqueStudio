@@ -106,7 +106,10 @@ struct StyleBrowserView: View {
         // Focus the grid once, on arriving here — not whenever the grid reappears,
         // or a search that empties it and fills it again would pull focus out of
         // the search field mid-word.
-        .onAppear { gridFocused = true }
+        .onAppear {
+            gridFocused = true
+            takePendingSubject()
+        }
         // Keep the highlight in view as the arrow keys (or the large view) move it.
         .onChange(of: selectedKey) { _, key in
             guard let key else { return }
@@ -391,6 +394,17 @@ struct StyleBrowserView: View {
         } catch {
             deleteError = "Couldn't delete the set: \(error.localizedDescription)"
         }
+    }
+
+    /// A subject sent from the Writing Desk opens the New set panel with it filled in.
+    private func takePendingSubject() {
+        guard let subject = controller.pendingSubject else { return }
+        controller.pendingSubject = nil
+        newSubject = subject
+        basedOn = nil
+        keepSeed = true
+        createError = nil
+        isCreatingSet = true
     }
 
     private func beginNewSet(from set: StyleBrowserSet?) {

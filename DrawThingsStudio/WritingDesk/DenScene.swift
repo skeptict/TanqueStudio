@@ -639,6 +639,17 @@ final class DenScene {
         return [c + [-w, h, 0], c + [w, h, 0], c + [w, -h, 0], c + [-w, -h, 0]]
     }
 
+    // MARK: - Picking
+
+    /// The Assist control under a point of the view, if any. The point is in
+    /// the same terms as `pointer`: -1...1 across, y up.
+    func assistControl(at point: SIMD2<Float>) -> AssistConsole.Control? {
+        let half = tan(fieldOfView * .pi / 360)
+        let local = simd_normalize(SIMD3<Float>(point.x * half * max(viewAspect, 0.1), point.y * half, -1))
+        let direction = camera.orientation(relativeTo: nil).act(local)
+        return computer.console.control(along: camera.position(relativeTo: nil), direction: direction)
+    }
+
     // MARK: - Per frame
 
     func update(dt: Float) {

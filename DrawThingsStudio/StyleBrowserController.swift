@@ -54,6 +54,9 @@ final class StyleBrowserController {
     @ObservationIgnored private var overlayUnreadable = false
     private(set) var sets: [StyleBrowserSet] = []
     var selectedSetID: UUID?
+    /// A subject sent from elsewhere (the Writing Desk). The view opens a new
+    /// set with it the next time it appears, then clears it.
+    var pendingSubject: String?
     /// The grid's filters. Kept here rather than in the view so they survive leaving
     /// the Style Browser, like the selected set and the batch itself.
     var searchText = ""

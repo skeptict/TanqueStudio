@@ -1,0 +1,110 @@
+import XCTest
+@testable import Tanque_Studio
+
+/// The parts of Writing Desk Assist that decide what is read, printed and saved.
+@MainActor
+final class WritingDeskAssistTests: XCTestCase {
+
+    // MARK: - What a run reads
+
+    func testLastParagraphIsTextAfterLastBlankLine() {
+        let sheet = "notes up here\nmore notes\n\na red fox\nin snow"
+        XCTAssertEqual(WritingDeskAssist.lastParagraph(of: sheet), "a red fox\nin snow")
+    }
+
+    func testLastParagraphIgnoresTrailingBlankLines() {
+        XCTAssertEqual(WritingDeskAssist.lastParagraph(of: "first\n\nsecond\n\n\n"), "second")
+    }
+
+    func testLastParagraphTreatsWhitespaceOnlyLinesAsBlank() {
+        XCTAssertEqual(WritingDeskAssist.lastParagraph(of: "first\n   \nsecond"), "second")
+    }
+
+    func testLastParagraphOfOneParagraphIsAllOfIt() {
+        XCTAssertEqual(WritingDeskAssist.lastParagraph(of: "just one line"), "just one line")
+        XCTAssertEqual(WritingDeskAssist.lastParagraph(of: ""), "")
+    }
+
+    func testWholeSheetScopeReadsEverything() {
+        let sheet = "\none\n\ntwo\n"
+        XCTAssertEqual(WritingDeskAssist.input(from: sheet, scope: .wholeSheet), "one\n\ntwo")
+        XCTAssertEqual(WritingDeskAssist.input(from: sheet, scope: .lastParagraph), "two")
+    }
+
+    // MARK: - Printing an answer
+
+    func testAnswerStartsANewParagraph() {
+        XCTAssertEqual(WritingDeskAssist.separator(before: ""), "")
+        XCTAssertEqual(WritingDeskAssist.separator(before: "text"), "\n\n")
+        XCTAssertEqual(WritingDeskAssist.separator(before: "text\n"), "\n")
+        XCTAssertEqual(WritingDeskAssist.separator(before: "text\n\n"), "")
+    }
+
+    func testCurrentPromptIsTheWholePrintedAnswerEvenAcrossParagraphs() {
+        let assist = WritingDeskAssist(defaults: Self.scratchDefaults())
+        let answer = "a fox, first paragraph\n\nand a second paragraph"
+        assist.lastPrinted = answer
+        XCTAssertEqual(assist.currentPrompt(in: "my idea\n\n" + answer + "\n"), answer)
+    }
+
+    func testCurrentPromptFallsBackOnceTheSheetMovesOn() {
+        let assist = WritingDeskAssist(defaults: Self.scratchDefaults())
+        assist.lastPrinted = "the answer"
+        XCTAssertEqual(assist.currentPrompt(in: "the answer\n\nsomething new"), "something new")
+    }
+
+    // MARK: - Saving
+
+    func testFileNameUsesFirstWordsAndTime() {
+        let date = Date(timeIntervalSince1970: 0)
+        let name = WritingDeskAssist.fileName(for: "A Red Fox, in the snow at dusk — cinematic", date: date)
+        XCTAssertTrue(name.hasPrefix("a-red-fox-in-the-snow-"), name)
+        XCTAssertTrue(name.hasSuffix(".txt"), name)
+        XCTAssertFalse(name.contains("dusk"), "only the first six words: \(name)")
+    }
+
+    func testFileNameFallsBackWhenNoWords() {
+        let name = WritingDeskAssist.fileName(for: "— … !!", date: Date(timeIntervalSince1970: 0))
+        XCTAssertTrue(name.hasPrefix("prompt-"), name)
+    }
+
+    func testFileNameIsCappedAndHasNoTrailingDash() {
+        let long = String(repeating: "abcdefghij", count: 10)
+        let name = WritingDeskAssist.fileName(for: long, date: Date(timeIntervalSince1970: 0))
+        let stem = name.components(separatedBy: "-").first ?? ""
+        XCTAssertLessThanOrEqual(stem.count, 48)
+    }
+
+    // MARK: - Settings
+
+    func testModeAndScopePersist() {
+        let defaults = Self.scratchDefaults()
+        let assist = WritingDeskAssist(defaults: defaults)
+        XCTAssertEqual(assist.mode, .machine)
+        XCTAssertEqual(assist.inputScope, .lastParagraph)
+        assist.mode = .panel
+        assist.inputScope = .wholeSheet
+        let again = WritingDeskAssist(defaults: defaults)
+        XCTAssertEqual(again.mode, .panel)
+        XCTAssertEqual(again.inputScope, .wholeSheet)
+    }
+
+    // MARK: - Clicking the console
+
+    @available(macOS 15, *)
+    func testRayHitsBoxInFrontAndMissesBesideOrBehind() {
+        let lo = SIMD3<Float>(-0.1, -0.1, -1.1), hi = SIMD3<Float>(0.1, 0.1, -0.9)
+        let t = AssistConsole.hit(origin: .zero, direction: [0, 0, -1], min: lo, max: hi)
+        XCTAssertEqual(t ?? -1, 0.9, accuracy: 0.0001)
+        XCTAssertNil(AssistConsole.hit(origin: .zero, direction: simd_normalize([1, 0, -1]), min: lo, max: hi))
+        XCTAssertNil(AssistConsole.hit(origin: .zero, direction: [0, 0, 1], min: lo, max: hi), "box is behind")
+    }
+
+    /// A throwaway defaults suite, so no test touches the real app's settings.
+    private static func scratchDefaults() -> UserDefaults {
+        let name = "WritingDeskAssistTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+}
