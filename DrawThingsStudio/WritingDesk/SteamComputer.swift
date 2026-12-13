@@ -333,7 +333,10 @@ final class SteamComputer {
     /// A small brass plate with words cut into it, facing the writer.
     /// A brass plate with engraved words. `metallic` below 1 keeps a plate
     /// readable where a mirror-like one would only reflect the dark room.
-    static func engravedPlate(_ words: String, size: SIMD2<Float>, metallic: Float = 1) -> ModelEntity? {
+    /// `symbol`, an SF Symbol name, is engraved in the same ink before the
+    /// words, as a clue to what the part beside the plate does.
+    static func engravedPlate(_ words: String, size: SIMD2<Float>, metallic: Float = 1,
+                              symbol: String? = nil) -> ModelEntity? {
         let pixelsWide = 768
         let pixelsHigh = max(16, Int((Float(pixelsWide) * size.y / size.x).rounded()))
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -355,14 +358,39 @@ final class SteamComputer {
             NSAttributedString.Key(kCTKernAttributeName as String): CGFloat(pixelsHigh) * 0.04,
         ]))
         let bounds = CTLineGetBoundsWithOptions(line, .useOpticalBounds)
-        // Shrink to fit a long line.
-        let fit = min(1, (CGFloat(pixelsWide) * 0.88) / max(bounds.width, 1))
-        ctx.translateBy(x: CGFloat(pixelsWide) / 2, y: CGFloat(pixelsHigh) / 2)
+
+        // The symbol, if any, sized to the lettering and drawn in the ink.
+        var glyph: NSImage?
+        if let symbol, let base = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+            let config = NSImage.SymbolConfiguration(pointSize: CGFloat(pixelsHigh) * 0.5, weight: .bold)
+                .applying(.init(paletteColors: [NSColor(cgColor: ink) ?? .black]))
+            glyph = base.withSymbolConfiguration(config)
+        }
+        let glyphSize = glyph.map { image -> CGSize in
+            let high = CGFloat(pixelsHigh) * 0.56
+            return CGSize(width: high * image.size.width / max(image.size.height, 1), height: high)
+        } ?? .zero
+        let gap = glyph == nil ? 0 : CGFloat(pixelsHigh) * 0.28
+
+        // Shrink the words to fit a long line, beside the symbol.
+        let room = CGFloat(pixelsWide) * 0.88 - glyphSize.width - gap
+        let fit = min(1, room / max(bounds.width, 1))
+        let groupWidth = glyphSize.width + gap + bounds.width * fit
+        let left = (CGFloat(pixelsWide) - groupWidth) / 2
+        if let glyph {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+            glyph.draw(in: CGRect(x: left, y: (CGFloat(pixelsHigh) - glyphSize.height) / 2,
+                                  width: glyphSize.width, height: glyphSize.height))
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        ctx.translateBy(x: left + glyphSize.width + gap + bounds.width * fit / 2, y: CGFloat(pixelsHigh) / 2)
         ctx.scaleBy(x: fit, y: fit)
         ctx.textPosition = CGPoint(x: -bounds.midX, y: -bounds.midY)
         CTLineDraw(line, ctx)
         guard let image = ctx.makeImage(),
-              let texture = try? TextureResource(image: image, withName: "plate-\(words)", options: .init(semantic: .color))
+              let texture = try? TextureResource(image: image, withName: "plate-\(symbol ?? "")-\(words)",
+                                                 options: .init(semantic: .color))
         else { return nil }
         var material = DeskMaterials.pbr(1, 1, 1, metallic: metallic, roughness: 0.38)
         material.baseColor = .init(tint: .white, texture: .init(texture))

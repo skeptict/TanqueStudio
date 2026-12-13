@@ -156,6 +156,13 @@ final class AssistConsole {
         let axle = add(.deskCylinder(height: 0.036, radius: 0.004), DeskMaterials.brass, at: mount + [0, 0.012, 0], to: panel)
         axle.orientation = simd_quatf(angle: .pi / 2, axis: [0, 0, 1])
         lever.orientation = simd_quatf(angle: leverAngle, axis: [1, 0, 0])
+
+        // RUN, on the panel in front of the quadrant.
+        if let plate = SteamComputer.engravedPlate("RUN", size: [0.03, 0.012], metallic: 0.25, symbol: "play.fill") {
+            plate.orientation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
+            plate.position = [0.062, 0.0015, 0.028]
+            panel.addChild(plate)
+        }
     }
 
     /// A knurled brass dial with a white pointer, at the left, and the
@@ -178,8 +185,12 @@ final class AssistConsole {
     }
 
     private func buildSwitches() {
-        let row: [(Control, String, Float)] = [(.save, "SAVE", -0.055), (.generate, "GEN", -0.012), (.styleBrowser, "STYLE", 0.031)]
-        for (control, label, x) in row {
+        let row: [(Control, String, String, Float)] = [
+            (.save, "SAVE", "square.and.arrow.down", -0.055),
+            (.generate, "GEN", "photo", -0.012),
+            (.styleBrowser, "STYLE", "paintpalette", 0.031),
+        ]
+        for (control, label, symbol, x) in row {
             let holder = Entity()
             holder.position = [x, 0, 0.045]
             panel.addChild(holder)
@@ -193,7 +204,7 @@ final class AssistConsole {
             pivot.orientation = simd_quatf(angle: angle, axis: [1, 0, 0])
             switches.append(Switch(control: control, holder: holder, pivot: pivot, isUp: true, angle: angle))
 
-            if let tag = SteamComputer.engravedPlate(label, size: [0.038, 0.012], metallic: 0.25) {
+            if let tag = SteamComputer.engravedPlate(label, size: [0.04, 0.012], metallic: 0.25, symbol: symbol) {
                 // Lies on the panel, in front of its switch.
                 tag.orientation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
                 tag.position = [x, 0.0015, 0.066]
@@ -211,7 +222,9 @@ final class AssistConsole {
         guard name != nameplateText else { return }
         nameplateText = name
         nameplate?.removeFromParent()
-        if let plate = SteamComputer.engravedPlate(name.uppercased(), size: [0.10, 0.013], metallic: 0.25) {
+        // The turning arrow says the dial picks the operation named.
+        if let plate = SteamComputer.engravedPlate(name.uppercased(), size: [0.10, 0.013], metallic: 0.25,
+                                                   symbol: "arrow.clockwise") {
             plate.orientation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
             plate.position = [-0.035, 0.0012, 0.02]
             panel.addChild(plate)
