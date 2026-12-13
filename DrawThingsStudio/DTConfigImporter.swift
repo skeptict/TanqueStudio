@@ -278,3 +278,75 @@ enum DTConfigExporter {
         return true
     }
 }
+
+// MARK: - Whole configs, as Draw Things wrote them
+
+/// One Draw Things config with its `configuration` object kept whole, as JSON.
+///
+/// For the "Use a saved config…" menu (Render Queue, Story Studio), whose
+/// consumers read Draw Things' own JSON. `DTCustomConfig` is the parsed subset
+/// Generate applies, and leaves out width, height and every field it doesn't
+/// model, so it can't stand in here.
+struct DTRawConfig: Identifiable {
+    let id = UUID()
+    let name: String
+    let json: String
+}
+
+extension DTConfigImporter {
+
+    /// Draw Things' bundled community presets, whole. Read once per launch.
+    static let builtInRaw: [DTRawConfig] = {
+        guard let url = Bundle.main.url(forResource: "community_models_configs", withExtension: "json"),
+              let data = try? Data(contentsOf: url)
+        else { return [] }
+        return rawConfigs(fromJSONData: data)
+    }()
+
+    /// The user's own `custom_configs.json`, from the file picked in Generate's
+    /// Saved Configs sheet. Empty when none has been picked or it can't be read.
+    static func customRawFromBookmark() -> [DTRawConfig] {
+        guard let bookmark = AppSettings.shared.dtConfigsBookmark else { return [] }
+        var isStale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: .withSecurityScope,
+                                 relativeTo: nil, bookmarkDataIsStale: &isStale)
+        else { return [] }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        return rawConfigs(fromJSONData: data)
+    }
+
+    /// Parses a `custom_configs.json`-shaped array of `{name, configuration}`.
+    /// Entries without a name or a configuration object are skipped.
+    static func rawConfigs(fromJSONData data: Data) -> [DTRawConfig] {
+        guard let entries = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return entries.compactMap { entry in
+            guard let name = entry["name"] as? String, !name.isEmpty,
+                  let configuration = entry["configuration"] as? [String: Any],
+                  let json = prettyJSON(configuration)
+            else { return nil }
+            return DTRawConfig(name: name, json: json)
+        }
+    }
+
+    /// Generate's current settings, in Draw Things' JSON. Nil if Generate has
+    /// never saved any. Read from where Generate stores them on every change, so
+    /// it is current without Generate being open.
+    static func currentGenerateJSON(store: GenerateConfigStore = .standard) -> String? {
+        guard let config = store.load(),
+              let compact = DTConfigExporter.encodeDTClipboard(config: config),
+              let data = compact.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data)
+        else { return nil }
+        return prettyJSON(object)
+    }
+
+    /// Indented, keys sorted, so it reads well in a Base Config editor.
+    static func prettyJSON(_ object: Any) -> String? {
+        guard JSONSerialization.isValidJSONObject(object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
