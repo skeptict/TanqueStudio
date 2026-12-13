@@ -836,8 +836,10 @@ private struct JobRow: View {
                     .font(TanqueDS.Font.mono(10))
                     .foregroundStyle(modelIsConfirmed ? DashboardDS.muted : DashboardDS.red)
                     .lineLimit(1)
-                    .help(modelIsConfirmed ? "" :
-                          "This model isn't on the Draw Things server. Bridge Mode may "
+                    // The line is cut when long; hovering shows it whole (and the warning
+                    // when the model isn't listed).
+                    .help(modelIsConfirmed ? summaryLine : summaryLine + "\n\n"
+                          + "This model isn't on the Draw Things server. Bridge Mode may "
                           + "fetch it — but if it can't, Draw Things renders with a "
                           + "different model without saying so.")
                 if let error = job.errorMessage, job.status == .failed {

@@ -1174,6 +1174,8 @@ struct LoRAsSection: View {
                     Text(displayName(for: file))
                         .font(TanqueDS.Font.mono(11)).foregroundStyle(DashboardDS.muted2)
                         .lineLimit(1).truncationMode(.middle)
+                        // Long names are cut in the middle; hovering shows the whole one.
+                        .help(displayName(for: file))
                     Slider(value: Binding(
                         get: { vm.config.loras.first(where: { $0.file == file })?.weight ?? lora.weight },
                         set: { newValue in
