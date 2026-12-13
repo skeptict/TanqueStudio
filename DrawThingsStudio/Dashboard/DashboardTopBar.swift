@@ -58,7 +58,17 @@ struct DashboardTopBar: View {
         .padding(.trailing, 22)
         .padding(.top, 28) // clear the traffic-light zone, same convention as AppTopBar
         .frame(height: 56 + 28)
-        .background(DashboardDS.surf1)
+        .background {
+            // The window hides its real title bar, so this bar stands in for it:
+            // empty space here drags the window and double-clicks it the way the
+            // user's "Double-click a window's title bar" setting says. The
+            // catcher sits above the colour so the colour can't swallow clicks,
+            // and below the buttons so they still get theirs.
+            ZStack {
+                DashboardDS.surf1
+                TitleBarClickCatcher()
+            }
+        }
         .overlay(alignment: .bottom) {
             Rectangle().fill(DashboardDS.border).frame(height: 1)
         }
@@ -184,4 +194,37 @@ struct DashboardTopBar: View {
         .foregroundStyle(mode == target ? DashboardDS.brass : DashboardDS.muted2)
     }
 
+}
+
+// MARK: - Title-bar behaviour for the hidden title bar
+
+/// Empty space in the top bar behaves like a standard title bar: drag to move
+/// the window, double-click to do whatever System Settings → Desktop & Dock →
+/// "Double-click a window's title bar to" says (Zoom by default).
+struct TitleBarClickCatcher: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { CatcherView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class CatcherView: NSView {
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            if event.clickCount == 2 {
+                TitleBarClickCatcher.performDoubleClickAction(on: window)
+            } else {
+                window.performDrag(with: event)
+            }
+        }
+    }
+
+    static func performDoubleClickAction(on window: NSWindow) {
+        let defaults = UserDefaults.standard
+        let action = defaults.string(forKey: "AppleActionOnDoubleClick")
+            // Older macOS stored only a minimise switch.
+            ?? (defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick") ? "Minimize" : "Maximize")
+        switch action {
+        case "Minimize": window.performMiniaturize(nil)
+        case "None":     break
+        default:         window.performZoom(nil)   // "Maximize" (Zoom) or "Fill"
+        }
+    }
 }
