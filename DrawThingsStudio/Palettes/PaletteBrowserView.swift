@@ -42,7 +42,7 @@ struct PaletteBrowserView: View {
                 PaletteColorDetail(palette: palette, colorIndex: selection.colorIndex,
                                    sentNote: sentNote,
                                    onSelect: { controller.selection?.colorIndex = $0 },
-                                   onSend: { send(palette, to: $0) },
+                                   onSend: { send(palette, to: $0, bands: $1) },
                                    onOpenGenerate: onNavigateToGenerate,
                                    onEdit: { editorTarget = editTarget(for: palette) },
                                    onDelete: myPalette(palette).map { mine in { pendingDelete = mine } },
@@ -98,18 +98,18 @@ struct PaletteBrowserView: View {
 
     /// The palette as colour blocks: square on the moodboard (a reference, so its
     /// shape doesn't matter), and at Generate's own size as the img2img source so img2img
-    /// starts from the frame it will render.
-    private func send(_ palette: Palette, to target: SendTarget) {
+    /// starts from the frame it will render. The bands run across or stacked, as picked.
+    private func send(_ palette: Palette, to target: SendTarget, bands: PaletteImage.Bands) {
         switch target {
         case .moodboard:
-            guard let image = PaletteImage.render(palette, width: 1024, height: 1024) else { return }
+            guard let image = PaletteImage.render(palette, width: 1024, height: 1024, bands: bands) else { return }
             generateVM.addToMoodboard(image)
-            sentNote = "Added to the moodboard (\(generateVM.moodboardEntries.count) image\(generateVM.moodboardEntries.count == 1 ? "" : "s") there now)."
+            sentNote = "Added to the moodboard, \(bands == .across ? "bands across" : "bands stacked") (\(generateVM.moodboardEntries.count) image\(generateVM.moodboardEntries.count == 1 ? "" : "s") there now)."
         case .img2imgSource:
             let w = max(64, generateVM.config.width), h = max(64, generateVM.config.height)
-            guard let image = PaletteImage.render(palette, width: w, height: h) else { return }
+            guard let image = PaletteImage.render(palette, width: w, height: h, bands: bands) else { return }
             generateVM.sourceImage = image
-            sentNote = "Set as Generate's img2img source at \(w)×\(h) (in the img2img & Moodboard section, not the main canvas). Lower the strength to keep more of the colours."
+            sentNote = "Set as Generate's img2img source at \(w)×\(h), \(bands == .across ? "bands across" : "bands stacked") (in the img2img & Moodboard section, not the main canvas). Lower the strength to keep more of the colours."
         }
     }
 
@@ -337,7 +337,7 @@ struct PaletteColorDetail: View {
     let colorIndex: Int
     let sentNote: String?
     let onSelect: (Int) -> Void
-    let onSend: (PaletteBrowserView.SendTarget) -> Void
+    let onSend: (PaletteBrowserView.SendTarget, PaletteImage.Bands) -> Void
     let onOpenGenerate: () -> Void
     let onEdit: () -> Void
     /// nil for Wada palettes, which can't be deleted.
@@ -394,8 +394,16 @@ struct PaletteColorDetail: View {
                     }
                 }
                 Menu {
-                    Button("Generate Moodboard") { onSend(.moodboard) }
-                    Button("Generate img2img Source") { onSend(.img2imgSource) }
+                    Menu("Generate Moodboard") {
+                        ForEach(PaletteImage.Bands.allCases, id: \.self) { bands in
+                            Button(bands.label) { onSend(.moodboard, bands) }
+                        }
+                    }
+                    Menu("Generate img2img Source") {
+                        ForEach(PaletteImage.Bands.allCases, id: \.self) { bands in
+                            Button(bands.label) { onSend(.img2imgSource, bands) }
+                        }
+                    }
                 } label: {
                     Label("Send to…", systemImage: "paperplane")
                         .font(TanqueDS.Font.body)
@@ -406,7 +414,7 @@ struct PaletteColorDetail: View {
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DashboardDS.border, lineWidth: 1))
-                .help("Send the whole palette to Generate as an image of colour blocks.")
+                .help("Send the whole palette to Generate as an image of colour blocks, side by side (Across) or one above the other (Stacked).")
                 HStack(spacing: 8) {
                     Button(palette.isWada ? "Copy to edit" : "Edit…", action: onEdit)
                         .buttonStyle(DashboardGhostButtonStyle())
