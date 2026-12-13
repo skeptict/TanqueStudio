@@ -342,6 +342,8 @@ private struct LibrarySidebar: View {
             .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border2, lineWidth: 1))
             .disabled(facets.isEmpty)
+            // The picked name is cut in the middle when long; hovering shows it whole.
+            .help(selection.wrappedValue ?? "")
         }
     }
 
