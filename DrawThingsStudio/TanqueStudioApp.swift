@@ -153,6 +153,12 @@ struct TanqueStudioApp: App {
     init() {
         try? Tips.configure()
 
+        // Tooltips appear after half a second instead of macOS's default of
+        // about a second, so a cut-off model or LoRA name shows quickly. This
+        // is a registered default, not a stored setting: nothing is written to
+        // the user's preferences, and their own `NSInitialToolTipDelay` wins.
+        UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 500])
+
         // Built-in `#config` presets, at launch rather than when the StoryFlow
         // pane first loads. They are read by every Labs surface with a "Use a
         // saved config…" menu — Story Studio, Cast & Staging, Render Queue —
