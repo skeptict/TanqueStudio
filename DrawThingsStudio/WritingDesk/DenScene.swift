@@ -707,7 +707,8 @@ final class DenScene {
         let position = current.eye + lean
         let reach = simd_length(current.target - current.eye)
         camera.look(at: lookBlend > 0.001 ? position + gaze * reach : current.target, from: position, relativeTo: nil)
-        paint.set(view: camera.transformMatrix(relativeTo: nil).inverse, keepSharp: screenCorners)
+        paint.set(view: camera.transformMatrix(relativeTo: nil).inverse,
+                  keepSharp: [screenCorners] + computer.console.plateCorners)
 
         let underPointer = pointerInside ? assistControl(at: pointer) : nil
         if underPointer != hovered {

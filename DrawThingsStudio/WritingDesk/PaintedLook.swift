@@ -8,7 +8,7 @@ import simd
 final class PaintedLookState: @unchecked Sendable {
     private let lock = NSLock()
     private var view = matrix_identity_float4x4
-    private var corners: [SIMD3<Float>] = []
+    private var areas: [[SIMD3<Float>]] = []
     private var style = Style.fine
     private var broken = false
     private var edgeDarkening: Float = 0
@@ -49,18 +49,22 @@ final class PaintedLookState: @unchecked Sendable {
         set { lock.withLock { style = newValue } }
     }
 
-    /// `view` is world-to-camera. `keepSharp` is the four world-space corners
-    /// (top left, top right, bottom right, bottom left) of the area that must
-    /// stay unpainted: the glass screen, so the type stays readable.
-    func set(view: simd_float4x4, keepSharp: [SIMD3<Float>]) {
+    /// At most this many areas are kept sharp; any more are painted over.
+    static let maxSharpAreas = 12
+
+    /// `view` is world-to-camera. `keepSharp` lists areas that must stay
+    /// unpainted, each as four world-space corners in order round the edge:
+    /// the glass screen, so the type stays readable, and the engraved plates
+    /// on the Assist console.
+    func set(view: simd_float4x4, keepSharp: [[SIMD3<Float>]]) {
         lock.withLock {
             self.view = view
-            corners = keepSharp
+            areas = keepSharp
         }
     }
 
-    fileprivate func snapshot() -> (view: simd_float4x4, corners: [SIMD3<Float>], style: Style, vignette: Float) {
-        lock.withLock { (view, corners, style, edgeDarkening) }
+    fileprivate func snapshot() -> (view: simd_float4x4, areas: [[SIMD3<Float>]], style: Style, vignette: Float) {
+        lock.withLock { (view, areas, style, edgeDarkening) }
     }
 }
 
@@ -76,11 +80,10 @@ struct PaintedLook: PostProcessEffect, @unchecked Sendable {
     init(state: PaintedLookState) { self.state = state }
 
     private struct Uniforms {
-        var corners01: SIMD4<Float> = .zero
-        var corners23: SIMD4<Float> = .zero
         var texel: SIMD2<Float> = .zero
         var amount: Float = 0
-        var hasSharpArea: Float = 0
+        /// How many quads the second buffer holds.
+        var sharpAreas: Float = 0
         /// Dab reach in pixels, stretch along edges, mottle, canvas weave.
         var brush: SIMD4<Float> = .zero
         var saturation: Float = 1
@@ -124,16 +127,19 @@ struct PaintedLook: PostProcessEffect, @unchecked Sendable {
         uniforms.brush = [now.style.brush.x, now.style.brush.y, 0.12, 0.03]
         uniforms.saturation = 1.2
         uniforms.vignette = now.vignette
-        if now.corners.count == 4 {
-            let projected = now.corners.map { context.projection * now.view * SIMD4<Float>($0, 1) }
+        // Each area as two float4s of screen corners: (0, 1) then (2, 3).
+        var quads: [SIMD4<Float>] = []
+        for corners in now.areas where corners.count == 4 {
+            guard quads.count / 2 < PaintedLookState.maxSharpAreas else { break }
+            let projected = corners.map { context.projection * now.view * SIMD4<Float>($0, 1) }
             // Behind the camera there is nothing to keep sharp.
-            if projected.allSatisfy({ $0.w > 0.01 }) {
-                let uv = projected.map { SIMD2<Float>($0.x / $0.w * 0.5 + 0.5, 0.5 - $0.y / $0.w * 0.5) }
-                uniforms.corners01 = [uv[0].x, uv[0].y, uv[1].x, uv[1].y]
-                uniforms.corners23 = [uv[2].x, uv[2].y, uv[3].x, uv[3].y]
-                uniforms.hasSharpArea = 1
-            }
+            guard projected.allSatisfy({ $0.w > 0.01 }) else { continue }
+            let uv = projected.map { SIMD2<Float>($0.x / $0.w * 0.5 + 0.5, 0.5 - $0.y / $0.w * 0.5) }
+            quads.append([uv[0].x, uv[0].y, uv[1].x, uv[1].y])
+            quads.append([uv[2].x, uv[2].y, uv[3].x, uv[3].y])
         }
+        uniforms.sharpAreas = Float(quads.count / 2)
+        if quads.isEmpty { quads.append(.zero) }   // the buffer must exist
 
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -143,6 +149,7 @@ struct PaintedLook: PostProcessEffect, @unchecked Sendable {
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(source, index: 0)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+        encoder.setFragmentBytes(quads, length: MemoryLayout<SIMD4<Float>>.stride * quads.count, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
     }
@@ -157,11 +164,9 @@ struct PaintedLook: PostProcessEffect, @unchecked Sendable {
     };
 
     struct Uniforms {
-        float4 corners01;
-        float4 corners23;
         float2 texel;
         float amount;
-        float hasSharpArea;
+        float sharpAreas;
         float4 brush;
         float saturation;
         float vignette;
@@ -201,7 +206,8 @@ struct PaintedLook: PostProcessEffect, @unchecked Sendable {
 
     fragment float4 paintedFragment(Varying in [[stage_in]],
                                     texture2d<float> frame [[texture(0)]],
-                                    constant Uniforms &u [[buffer(0)]]) {
+                                    constant Uniforms &u [[buffer(0)]],
+                                    constant float4 *quads [[buffer(1)]]) {
         constexpr sampler smooth(filter::linear, address::clamp_to_edge);
         float4 original = frame.sample(smooth, in.uv);
         const float3 luma = float3(0.299, 0.587, 0.114);
@@ -209,12 +215,13 @@ struct PaintedLook: PostProcessEffect, @unchecked Sendable {
         float2 size = 1 / u.texel;
         float2 pixel = in.uv * size;
         float sharp = 0;
-        if (u.hasSharpArea > 0) {
-            float inside = insideQuad(pixel, u.corners01.xy * size, u.corners01.zw * size,
-                                      u.corners23.xy * size, u.corners23.zw * size);
-            sharp = smoothstep(-2.0, 4.0, inside);
-            if (sharp >= 1) { return original; }
+        int areas = int(u.sharpAreas);
+        for (int i = 0; i < areas; i++) {
+            float4 ab = quads[2 * i], cd = quads[2 * i + 1];
+            float inside = insideQuad(pixel, ab.xy * size, ab.zw * size, cd.xy * size, cd.zw * size);
+            sharp = max(sharp, smoothstep(-2.0, 4.0, inside));
         }
+        if (sharp >= 1) { return original; }
 
         float3 best = original.rgb;
         if (u.amount > 0) {

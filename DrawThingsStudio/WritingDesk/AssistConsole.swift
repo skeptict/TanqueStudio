@@ -37,6 +37,8 @@ final class AssistConsole {
     private let lever = Entity()
     private let dial = Entity()
     private var nameplate: ModelEntity?
+    /// The engraved plates and their sizes, kept sharp under the painted look.
+    private var plates: [(entity: ModelEntity, size: SIMD2<Float>)] = []
     private var nameplateText = ""
     private var dialAngle: Float = 0
     private var dialTarget: Float = 0
@@ -162,6 +164,7 @@ final class AssistConsole {
             plate.orientation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
             plate.position = [0.062, 0.0015, 0.028]
             panel.addChild(plate)
+            plates.append((plate, [0.03, 0.012]))
         }
     }
 
@@ -209,6 +212,7 @@ final class AssistConsole {
                 tag.orientation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
                 tag.position = [x, 0.0015, 0.066]
                 panel.addChild(tag)
+                plates.append((tag, [0.04, 0.012]))
             }
         }
     }
@@ -221,7 +225,10 @@ final class AssistConsole {
         dialTarget = -Float(index) * step
         guard name != nameplateText else { return }
         nameplateText = name
-        nameplate?.removeFromParent()
+        if let old = nameplate {
+            old.removeFromParent()
+            plates.removeAll { $0.entity === old }
+        }
         // The turning arrow says the dial picks the operation named.
         if let plate = SteamComputer.engravedPlate(name.uppercased(), size: [0.10, 0.013], metallic: 0.25,
                                                    symbol: "arrow.clockwise") {
@@ -229,6 +236,7 @@ final class AssistConsole {
             plate.position = [-0.035, 0.0012, 0.02]
             panel.addChild(plate)
             nameplate = plate
+            plates.append((plate, [0.10, 0.013]))
         }
     }
 
@@ -269,6 +277,18 @@ final class AssistConsole {
     }
 
     // MARK: - Picking
+
+    /// Each plate's four corners in world space, in order round its edge.
+    var plateCorners: [[SIMD3<Float>]] {
+        plates.map { plate in
+            let m = plate.entity.transformMatrix(relativeTo: nil)
+            let w = plate.size.x / 2, h = plate.size.y / 2
+            return [[-w, h], [w, h], [w, -h], [-w, -h]].map { (c: SIMD2<Float>) in
+                let p = m * SIMD4<Float>(c.x, c.y, 0, 1)
+                return [p.x, p.y, p.z]
+            }
+        }
+    }
 
     /// The middle of a control, in world space.
     func centre(of control: Control) -> SIMD3<Float>? {
