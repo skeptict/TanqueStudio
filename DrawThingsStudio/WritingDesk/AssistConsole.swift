@@ -257,6 +257,13 @@ final class AssistConsole {
 
     // MARK: - Picking
 
+    /// The middle of a control, in world space.
+    func centre(of control: Control) -> SIMD3<Float>? {
+        guard let entity = targets.first(where: { $0.0 == control })?.1 else { return nil }
+        let bounds = entity.visualBounds(recursive: true, relativeTo: nil)
+        return (bounds.min + bounds.max) / 2
+    }
+
     /// The control a ray (in world space) meets first, if any.
     func control(along origin: SIMD3<Float>, direction: SIMD3<Float>) -> Control? {
         var best: (Control, Float)?

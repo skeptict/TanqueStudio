@@ -277,6 +277,7 @@ struct WritingDeskView: View {
                     content.renderingEffects.customPostProcessing = .effect(PaintedLook(state: scene.paint))
                 }
                 scene.computer.onGearTick = { [sounds] in sounds.gearTick() }
+                scene.onHover = { control in updateHover(control) }
                 content.add(scene.root)
                 updates = content.subscribe(to: SceneEvents.Update.self) { [readout] event in
                     MainActor.assumeIsolated {
@@ -302,10 +303,10 @@ struct WritingDeskView: View {
                     guard geo.size.width > 0, geo.size.height > 0 else { return }
                     let point = Self.viewPoint(p, in: geo.size)
                     den?.pointer = point
-                    updateHover(den?.assistControl(at: point))
+                    den?.pointerInside = true
                 case .ended:
                     den?.pointer = .zero
-                    updateHover(nil)
+                    den?.pointerInside = false
                 }
             }
         }

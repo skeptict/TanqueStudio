@@ -15,6 +15,12 @@ final class DenScene {
 
     /// Pointer position over the view, -1...1 on each axis, +y up.
     var pointer: SIMD2<Float> = .zero
+    /// Whether the pointer is over the view. While it is, the Assist control
+    /// under it is picked again every frame, since the camera keeps easing
+    /// after the pointer stops; `onHover` hears when that control changes.
+    var pointerInside = false
+    var onHover: ((AssistConsole.Control?) -> Void)?
+    private var hovered: AssistConsole.Control?
     var lookAround = false
     /// Width over height of the view, so a focused item can be fitted to it.
     var viewAspect: Float = 2.5 { didSet { fitPlate() } }
@@ -649,6 +655,15 @@ final class DenScene {
 
     // MARK: - Picking
 
+    /// Where a world point shows in the view, in `pointer`'s terms: the
+    /// inverse of the ray `assistControl(at:)` casts. Nil behind the camera.
+    func viewPoint(of world: SIMD3<Float>) -> SIMD2<Float>? {
+        let half = tan(fieldOfView * .pi / 360)
+        let local = camera.orientation(relativeTo: nil).inverse.act(world - camera.position(relativeTo: nil))
+        guard local.z < 0 else { return nil }
+        return [local.x / -local.z / (half * max(viewAspect, 0.1)), local.y / -local.z / half]
+    }
+
     /// The Assist control under a point of the view, if any. The point is in
     /// the same terms as `pointer`: -1...1 across, y up.
     func assistControl(at point: SIMD2<Float>) -> AssistConsole.Control? {
@@ -693,6 +708,12 @@ final class DenScene {
         let reach = simd_length(current.target - current.eye)
         camera.look(at: lookBlend > 0.001 ? position + gaze * reach : current.target, from: position, relativeTo: nil)
         paint.set(view: camera.transformMatrix(relativeTo: nil).inverse, keepSharp: screenCorners)
+
+        let underPointer = pointerInside ? assistControl(at: pointer) : nil
+        if underPointer != hovered {
+            hovered = underPointer
+            onHover?(underPointer)
+        }
 
         // The valley drifts very slightly, and leans against the pointer.
         let drift = sin(time * 0.07) * 0.004 - smoothedPointer.x * 0.003

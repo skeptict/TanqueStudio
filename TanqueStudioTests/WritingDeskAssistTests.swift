@@ -100,6 +100,24 @@ final class WritingDeskAssistTests: XCTestCase {
         XCTAssertNil(AssistConsole.hit(origin: .zero, direction: [0, 0, 1], min: lo, max: hi), "box is behind")
     }
 
+    /// Aim at the middle of each control from the seat and from the close-up;
+    /// the pick must name that control.
+    @available(macOS 15, *)
+    func testPickingFindsEachControlFromTheSeatAndTheCloseUp() throws {
+        let scene = DenScene()
+        scene.viewAspect = 2.4
+        for focused in [false, true] {
+            scene.focus(on: focused ? scene.screenViewpoint : nil)
+            for _ in 0..<120 { scene.update(dt: 1.0 / 60) }   // let the camera arrive
+            for control in AssistConsole.Control.allCases {
+                let centre = try XCTUnwrap(scene.computer.console.centre(of: control))
+                let point = try XCTUnwrap(scene.viewPoint(of: centre), "\(control) behind the camera")
+                XCTAssertTrue(abs(point.x) <= 1 && abs(point.y) <= 1, "\(control) out of view (focused \(focused)): \(point)")
+                XCTAssertEqual(scene.assistControl(at: point), control, "focused \(focused)")
+            }
+        }
+    }
+
     /// A throwaway defaults suite, so no test touches the real app's settings.
     private static func scratchDefaults() -> UserDefaults {
         let name = "WritingDeskAssistTests.\(UUID().uuidString)"
