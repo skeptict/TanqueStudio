@@ -160,7 +160,8 @@ final class MachineFittings {
             Spec(z: 0.19, height: 0.135, colour: NSColor(srgbRed: 0.45, green: 0.95, blue: 0.85, alpha: 1), period: 9.5, phase: 2.1),
             Spec(z: 0.25, height: 0.10, colour: NSColor(srgbRed: 1.0, green: 0.30, blue: 0.10, alpha: 1), period: 5.5, phase: 4.0),
         ]
-        let x: Float = 0.275
+        // To the right of the Assist console, which sits beside the body.
+        let x: Float = 0.45
         let radius: Float = 0.017
         let base = layout.plinthHeight
         let dark = DeskMaterials.pbr(0.03, 0.02, 0.015, metallic: 0, roughness: 0.6)
@@ -192,7 +193,8 @@ final class MachineFittings {
             var feed = MeshBuilder()
             let from = SIMD3<Float>(layout.bodyHalfWidth, 0.055 + Float(i) * 0.014, 0.02)
             let to = SIMD3<Float>(x - radius * 1.35, base + 0.011, spec.z)
-            TubeMesh.add(to: &feed, from, from + [0.04, 0, 0.01], to + [-0.035, 0.012, -0.02], to, radius: 0.003)
+            // Behind the console's back wall, then forward to the tube's socket.
+            TubeMesh.add(to: &feed, from, from + [0.05, 0, -0.07], [to.x + 0.005, base + 0.02, -0.05], to, radius: 0.003)
             guard let feedWire = wire(feed, name: "tube-feed") else { continue }
 
             let c = spec.colour

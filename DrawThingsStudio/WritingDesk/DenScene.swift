@@ -656,20 +656,32 @@ final class DenScene {
     }
 
     /// Straight on, as close as keeps every point in view. Points nearer the
-    /// camera than `facingDepth` show larger, so each is fitted at its own depth.
+    /// camera than `facingDepth` show larger, so each is fitted at its own
+    /// depth, and the aim shifts toward them rather than splitting the box.
     func viewpoint(fitting points: [SIMD3<Float>], facingDepth z: Float, fill: Float) -> Viewpoint {
-        let lo = points.reduce(SIMD3<Float>(repeating: .infinity)) { simd_min($0, $1) }
-        let hi = points.reduce(SIMD3<Float>(repeating: -.infinity)) { simd_max($0, $1) }
-        let centre = SIMD3<Float>((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, z)
-        let half = tan(fieldOfView * .pi / 360) * fill
-        var distance: Float = 0
-        for p in points {
-            let nearer = p.z - z
-            let forWidth = abs(p.x - centre.x) / (half * max(viewAspect, 0.1))
-            let forHeight = abs(p.y - centre.y) / half
-            distance = max(distance, max(forWidth, forHeight) + nearer)
+        let halfY = tan(fieldOfView * .pi / 360) * fill
+        let halfX = halfY * max(viewAspect, 0.1)
+        // From `distance`, each point allows the aim anywhere within its reach
+        // on each axis; the camera fits once those ranges still overlap.
+        func aim(at distance: Float) -> SIMD2<Float>? {
+            var lo = SIMD2<Float>(repeating: -.infinity), hi = SIMD2<Float>(repeating: .infinity)
+            for p in points {
+                let depth = distance - (p.z - z)
+                guard depth > 0 else { return nil }
+                let reach = SIMD2<Float>(halfX, halfY) * depth
+                lo = simd_max(lo, SIMD2(p.x, p.y) - reach)
+                hi = simd_min(hi, SIMD2(p.x, p.y) + reach)
+            }
+            return lo.x <= hi.x && lo.y <= hi.y ? (lo + hi) / 2 : nil
         }
-        return Viewpoint(eye: centre + [0, 0, distance], target: centre)
+        var near: Float = 0, far: Float = 20
+        for _ in 0..<40 {
+            let mid = (near + far) / 2
+            if aim(at: mid) == nil { near = mid } else { far = mid }
+        }
+        let centre2 = aim(at: far) ?? .zero
+        let centre = SIMD3<Float>(centre2.x, centre2.y, z)
+        return Viewpoint(eye: centre + [0, 0, far], target: centre)
     }
 
     private var screenCorners: [SIMD3<Float>] {

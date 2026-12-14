@@ -5,7 +5,8 @@ import simd
 /// operation, a dial that picks it (its name on a plate below), and three
 /// breakers that save the prompt or send it on.
 ///
-/// A sloped brass-edged panel on a bronze base, to the right of the tubes. It
+/// A sloped brass-edged panel on a bronze base, between the machine and the
+/// tubes, close to the screen so the close-up can frame both tightly. It
 /// knows nothing about Assist itself: the view asks which control is under the
 /// pointer and does the work. Local space is the machine's.
 @available(macOS 15, *)
@@ -31,9 +32,13 @@ final class AssistConsole {
     /// Held down while Assist runs and while it prints.
     var leverHeld = false
 
-    private let centre = SIMD3<Float>(0.43, 0, 0.08)
+    private let centre = SIMD3<Float>(0.31, AssistConsole.riserHeight, 0.08)
+    /// The console stands on a pedestal this tall, nearer the screen's height,
+    /// so the close-up can frame both without reaching down to the desk.
+    private static let riserHeight: Float = 0.07
+    private var riser: Float { Self.riserHeight }
     private let panel = Entity()
-    private let panelTilt: Float = 0.5
+    private let panelTilt: Float = 0.8
     private let lever = Entity()
     private let dial = Entity()
     private var nameplate: ModelEntity?
@@ -110,14 +115,17 @@ final class AssistConsole {
 
     private func buildBase() {
         if let pool = SurfaceTextures.contactShadow("shade-console", size: [0.18, 0.15], corner: 0.008, spread: 0.03) {
-            pool.position = [0, 0.0008, 0]
+            pool.position = [0, 0.0008 - riser, 0]
             root.addChild(pool)
         }
+        // The pedestal: a bronze column on a brass foot, down to the desk.
+        add(.deskBox(size: [0.15, riser, 0.12], bevel: 0.004), DeskMaterials.darkBronze, at: [0, -riser / 2, 0], to: root)
+        add(.deskBox(size: [0.17, 0.008, 0.14], bevel: 0.002), DeskMaterials.brass, at: [0, 0.004 - riser, 0], to: root)
         // A low plinth, and a back wall that holds the panel up toward the
         // writer. The panel's front edge must stay above the plinth, or the
         // plinth swallows the front of the panel (it hid the breaker tags).
         add(.deskBox(size: [0.18, 0.026, 0.15], bevel: 0.004), DeskMaterials.darkBronze, at: [0, 0.013, 0], to: root)
-        add(.deskBox(size: [0.18, 0.09, 0.02], bevel: 0.003), DeskMaterials.darkBronze, at: [0, 0.06, -0.066], to: root)
+        add(.deskBox(size: [0.18, 0.13, 0.02], bevel: 0.003), DeskMaterials.darkBronze, at: [0, 0.065, -0.066], to: root)
         add(.deskBox(size: [0.186, 0.008, 0.156], bevel: 0.002), DeskMaterials.brass, at: [0, 0.004, 0], to: root)
 
         // Pilot lamp in a brass bezel, at the back of the panel between the
@@ -138,7 +146,7 @@ final class AssistConsole {
                                                 intensity: 900, attenuationRadius: 0.45))
         root.addChild(lamp)
 
-        panel.position = [0, 0.072, 0.002]
+        panel.position = [0, 0.09, 0.002]
         panel.orientation = simd_quatf(angle: panelTilt, axis: [1, 0, 0])
         root.addChild(panel)
         // Side cheeks fill the wedge under the sloped panel. Their lower ends
