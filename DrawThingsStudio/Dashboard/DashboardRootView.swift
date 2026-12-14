@@ -205,6 +205,10 @@ struct DashboardRootView: View {
             DashboardLabsPage(storyFlowVM: storyFlowVM,
                               generateVM: generateVM,
                               onNavigateToGenerate: { navigate(to: .focus) },
+                              onSendToStyleBrowser: { subject in
+                                  styleBrowser.pendingSubject = subject
+                                  navigate(to: .styleBrowser)
+                              },
                               renderQueue: renderQueue,
                               selectedTab: $labsTab)
         case .settings:

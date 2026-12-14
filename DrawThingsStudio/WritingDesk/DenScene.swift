@@ -15,6 +15,12 @@ final class DenScene {
 
     /// Pointer position over the view, -1...1 on each axis, +y up.
     var pointer: SIMD2<Float> = .zero
+    /// Whether the pointer is over the view. While it is, the Assist control
+    /// under it is picked again every frame, since the camera keeps easing
+    /// after the pointer stops; `onHover` hears when that control changes.
+    var pointerInside = false
+    var onHover: ((AssistConsole.Control?) -> Void)?
+    private var hovered: AssistConsole.Control?
     var lookAround = false
     /// Width over height of the view, so a focused item can be fitted to it.
     var viewAspect: Float = 2.5 { didSet { fitPlate() } }
@@ -629,14 +635,82 @@ final class DenScene {
 
     /// Close on the glass screen, for writing.
     var screenViewpoint: Viewpoint {
-        // Loose enough that the breakers and the maker's plate stay in view.
-        viewpoint(facing: computer.root.position + computer.screenCentre, size: computer.screenSize, fill: 0.76)
+        // The screen and the Assist console's controls together, so the lever,
+        // dial and breakers can be reached while writing. Only the controls and
+        // their plates are framed, not the console's base, to keep the screen
+        // as large as it can be.
+        let screen = computer.root.position + computer.screenCentre
+        let half = computer.screenSize / 2
+        let controls = computer.console.framingBounds
+        var points: [SIMD3<Float>] = [
+            screen + [-half.x, half.y, 0], screen + [half.x, half.y, 0],
+            screen + [half.x, -half.y, 0], screen + [-half.x, -half.y, 0],
+        ]
+        let margin: Float = 0.008
+        for x in [controls.min.x - margin, controls.max.x + margin] {
+            for y in [controls.min.y - margin, controls.max.y + margin] {
+                for z in [controls.min.z, controls.max.z] { points.append([x, y, z]) }
+            }
+        }
+        return viewpoint(fitting: points, facingDepth: screen.z, fill: 0.97)
+    }
+
+    /// Straight on, as close as keeps every point in view. Points nearer the
+    /// camera than `facingDepth` show larger, so each is fitted at its own
+    /// depth, and the aim shifts toward them rather than splitting the box.
+    func viewpoint(fitting points: [SIMD3<Float>], facingDepth z: Float, fill: Float) -> Viewpoint {
+        let halfY = tan(fieldOfView * .pi / 360) * fill
+        let halfX = halfY * max(viewAspect, 0.1)
+        // From `distance`, each point allows the aim anywhere within its reach
+        // on each axis; the camera fits once those ranges still overlap.
+        func aim(at distance: Float) -> SIMD2<Float>? {
+            var lo = SIMD2<Float>(repeating: -.infinity), hi = SIMD2<Float>(repeating: .infinity)
+            for p in points {
+                let depth = distance - (p.z - z)
+                guard depth > 0 else { return nil }
+                let reach = SIMD2<Float>(halfX, halfY) * depth
+                lo = simd_max(lo, SIMD2(p.x, p.y) - reach)
+                hi = simd_min(hi, SIMD2(p.x, p.y) + reach)
+            }
+            return lo.x <= hi.x && lo.y <= hi.y ? (lo + hi) / 2 : nil
+        }
+        var near: Float = 0, far: Float = 20
+        for _ in 0..<40 {
+            let mid = (near + far) / 2
+            if aim(at: mid) == nil { near = mid } else { far = mid }
+        }
+        let centre2 = aim(at: far) ?? .zero
+        let centre = SIMD3<Float>(centre2.x, centre2.y, z)
+        return Viewpoint(eye: centre + [0, 0, far], target: centre)
     }
 
     private var screenCorners: [SIMD3<Float>] {
         let c = computer.root.position + computer.liveScreenCentre
         let w = computer.screenSize.x / 2, h = computer.screenSize.y / 2
         return [c + [-w, h, 0], c + [w, h, 0], c + [w, -h, 0], c + [-w, -h, 0]]
+    }
+
+    // MARK: - Picking
+
+    /// Where the camera is now, in world space.
+    var eyePosition: SIMD3<Float> { camera.position(relativeTo: nil) }
+
+    /// Where a world point shows in the view, in `pointer`'s terms: the
+    /// inverse of the ray `assistControl(at:)` casts. Nil behind the camera.
+    func viewPoint(of world: SIMD3<Float>) -> SIMD2<Float>? {
+        let half = tan(fieldOfView * .pi / 360)
+        let local = camera.orientation(relativeTo: nil).inverse.act(world - camera.position(relativeTo: nil))
+        guard local.z < 0 else { return nil }
+        return [local.x / -local.z / (half * max(viewAspect, 0.1)), local.y / -local.z / half]
+    }
+
+    /// The Assist control under a point of the view, if any. The point is in
+    /// the same terms as `pointer`: -1...1 across, y up.
+    func assistControl(at point: SIMD2<Float>) -> AssistConsole.Control? {
+        let half = tan(fieldOfView * .pi / 360)
+        let local = simd_normalize(SIMD3<Float>(point.x * half * max(viewAspect, 0.1), point.y * half, -1))
+        let direction = camera.orientation(relativeTo: nil).act(local)
+        return computer.console.control(along: camera.position(relativeTo: nil), direction: direction)
     }
 
     // MARK: - Per frame
@@ -673,7 +747,14 @@ final class DenScene {
         let position = current.eye + lean
         let reach = simd_length(current.target - current.eye)
         camera.look(at: lookBlend > 0.001 ? position + gaze * reach : current.target, from: position, relativeTo: nil)
-        paint.set(view: camera.transformMatrix(relativeTo: nil).inverse, keepSharp: screenCorners)
+        paint.set(view: camera.transformMatrix(relativeTo: nil).inverse,
+                  keepSharp: [screenCorners] + computer.console.plateCorners)
+
+        let underPointer = pointerInside ? assistControl(at: pointer) : nil
+        if underPointer != hovered {
+            hovered = underPointer
+            onHover?(underPointer)
+        }
 
         // The valley drifts very slightly, and leans against the pointer.
         let drift = sin(time * 0.07) * 0.004 - smoothedPointer.x * 0.003
