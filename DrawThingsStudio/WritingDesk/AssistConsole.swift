@@ -60,7 +60,7 @@ final class AssistConsole {
         var angle: Float
     }
     private var switches: [Switch] = []
-    private let switchThrow: Float = 0.55
+    private let switchThrow: Float = 0.35
     /// The entity whose bounds stand for each control when picking.
     private var targets: [(Control, Entity)] = []
     /// An amber pilot lamp on the back: dim at rest, bright while Assist works.
@@ -193,7 +193,7 @@ final class AssistConsole {
         // RUN, on the panel in front of the quadrant.
         if let plate = SteamComputer.engravedPlate("RUN", size: [0.03, 0.012], metallic: 0.25, symbol: "play.fill") {
             plate.orientation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
-            plate.position = [0.062, 0.0015, 0.028]
+            plate.position = [0.071, 0.0015, 0.0215]
             panel.addChild(plate)
             plates.append((plate, [0.03, 0.012]))
         }
@@ -202,7 +202,7 @@ final class AssistConsole {
     /// A knurled brass dial with a white pointer, at the left, and the
     /// operation's name on a plate in front of it.
     private func buildDial() {
-        let at = SIMD3<Float>(-0.035, 0, -0.025)
+        let at = SIMD3<Float>(-0.035, 0, -0.041)
         add(.deskCylinder(height: 0.004, radius: 0.034), DeskMaterials.copper, at: at + [0, 0.002, 0], to: panel)
         // Tick marks round the dial.
         let tick = MeshResource.generateBox(size: [0.0025, 0.002, 0.007])
@@ -220,13 +220,13 @@ final class AssistConsole {
 
     private func buildSwitches() {
         let row: [(Control, String, String, Float)] = [
-            (.save, "SAVE", "square.and.arrow.down", -0.055),
-            (.generate, "GEN", "photo", -0.012),
-            (.styleBrowser, "STYLE", "paintpalette", 0.031),
+            (.save, "SAVE", "square.and.arrow.down", -0.061),
+            (.generate, "GEN", "photo", -0.018),
+            (.styleBrowser, "STYLE", "paintpalette", 0.025),
         ]
         for (control, label, symbol, x) in row {
             let holder = Entity()
-            holder.position = [x, 0, 0.045]
+            holder.position = [x, 0, 0.05]
             panel.addChild(holder)
             add(.deskCylinder(height: 0.008, radius: 0.011, bevel: 0.002), DeskMaterials.brass, at: [0, 0.004, 0], to: holder)
             let pivot = Entity()
@@ -241,7 +241,7 @@ final class AssistConsole {
             if let tag = SteamComputer.engravedPlate(label, size: [0.04, 0.012], metallic: 0.25, symbol: symbol) {
                 // Lies on the panel, in front of its switch.
                 tag.orientation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
-                tag.position = [x, 0.0015, 0.066]
+                tag.position = [x, 0.0015, 0.068]
                 panel.addChild(tag)
                 plates.append((tag, [0.04, 0.012]))
             }
@@ -264,7 +264,7 @@ final class AssistConsole {
         if let plate = SteamComputer.engravedPlate(name.uppercased(), size: [0.10, 0.013], metallic: 0.25,
                                                    symbol: "arrow.clockwise") {
             plate.orientation = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
-            plate.position = [-0.035, 0.0012, 0.02]
+            plate.position = [-0.035, 0.0012, 0.0]
             panel.addChild(plate)
             nameplate = plate
             plates.append((plate, [0.10, 0.013]))
@@ -318,6 +318,19 @@ final class AssistConsole {
                 let p = m * SIMD4<Float>(c.x, c.y, 0, 1)
                 return [p.x, p.y, p.z]
             }
+        }
+    }
+
+    /// The breakers' stems and knobs as capsules in world space (a segment
+    /// and a radius): what stands up off the panel in front of the nameplate.
+    var breakerCapsules: [(from: SIMD3<Float>, to: SIMD3<Float>, radius: Float)] {
+        switches.flatMap { s -> [(from: SIMD3<Float>, to: SIMD3<Float>, radius: Float)] in
+            let m = s.pivot.transformMatrix(relativeTo: nil)
+            func world(_ y: Float) -> SIMD3<Float> {
+                let p = m * SIMD4<Float>(0, y, 0, 1)
+                return [p.x, p.y, p.z]
+            }
+            return [(world(0), world(0.031), 0.0034), (world(0.031), world(0.031), 0.0068)]
         }
     }
 

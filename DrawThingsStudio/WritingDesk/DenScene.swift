@@ -692,6 +692,9 @@ final class DenScene {
 
     // MARK: - Picking
 
+    /// Where the camera is now, in world space.
+    var eyePosition: SIMD3<Float> { camera.position(relativeTo: nil) }
+
     /// Where a world point shows in the view, in `pointer`'s terms: the
     /// inverse of the ray `assistControl(at:)` casts. Nil behind the camera.
     func viewPoint(of world: SIMD3<Float>) -> SIMD2<Float>? {

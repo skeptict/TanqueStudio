@@ -141,6 +141,51 @@ final class WritingDeskAssistTests: XCTestCase {
         }
     }
 
+    /// Every plate must read whole (the dial's nameplate, RUN and the breaker
+    /// tags): no breaker stem or knob may stand between the eye and any part
+    /// of one, from the seat or close up.
+    @available(macOS 15, *)
+    func testBreakersDoNotHideAnyPlate() throws {
+        let scene = DenScene()
+        scene.viewAspect = 1.8
+        scene.computer.console.setOperation("Enhance Details & Flair", index: 2, count: 5)
+        for focused in [false, true] {
+            scene.focus(on: focused ? scene.screenViewpoint : nil)
+            for _ in 0..<120 { scene.update(dt: 1.0 / 60) }
+            let eye = scene.eyePosition
+            let plates = scene.computer.console.plateCorners
+            XCTAssertEqual(plates.count, 5, "the nameplate, RUN and three breaker tags")
+            for (n, corners) in plates.enumerated() {
+                // A grid over the plate, corners included.
+                for u in stride(from: Float(0), through: 1, by: 0.1) {
+                    for v in stride(from: Float(0), through: 1, by: 0.25) {
+                        let top = corners[0] + (corners[1] - corners[0]) * u
+                        let bottom = corners[3] + (corners[2] - corners[3]) * u
+                        let point = top + (bottom - top) * v
+                        for capsule in scene.computer.console.breakerCapsules {
+                            let gap = Self.distance(between: (eye, point), and: (capsule.from, capsule.to))
+                            XCTAssertGreaterThan(gap, capsule.radius,
+                                                 "focused \(focused): a breaker hides plate \(n) at u \(u), v \(v)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The shortest distance between two segments, by sampling the second.
+    private static func distance(between a: (SIMD3<Float>, SIMD3<Float>),
+                                 and b: (SIMD3<Float>, SIMD3<Float>)) -> Float {
+        var best = Float.infinity
+        for i in 0...40 {
+            let q = b.0 + (b.1 - b.0) * (Float(i) / 40)
+            let d = a.1 - a.0
+            let t = max(0, min(1, simd_dot(q - a.0, d) / simd_dot(d, d)))
+            best = min(best, simd_length(a.0 + d * t - q))
+        }
+        return best
+    }
+
     /// A throwaway defaults suite, so no test touches the real app's settings.
     private static func scratchDefaults() -> UserDefaults {
         let name = "WritingDeskAssistTests.\(UUID().uuidString)"
