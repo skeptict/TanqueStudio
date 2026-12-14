@@ -1,4 +1,5 @@
 import XCTest
+import RealityKit
 @testable import Tanque_Studio
 
 /// The parts of Writing Desk Assist that decide what is read, printed and saved.
@@ -114,6 +115,28 @@ final class WritingDeskAssistTests: XCTestCase {
                 let point = try XCTUnwrap(scene.viewPoint(of: centre), "\(control) behind the camera")
                 XCTAssertTrue(abs(point.x) <= 1 && abs(point.y) <= 1, "\(control) out of view (focused \(focused)): \(point)")
                 XCTAssertEqual(scene.assistControl(at: point), control, "focused \(focused)")
+            }
+        }
+    }
+
+    /// The close-up frames the screen tightly; every control and plate must
+    /// still be whole in it, in narrow and wide windows.
+    @available(macOS 15, *)
+    func testCloseUpKeepsEveryControlAndPlateWhole() throws {
+        for aspect: Float in [1.3, 1.8, 2.4] {
+            let scene = DenScene()
+            scene.viewAspect = aspect
+            scene.computer.console.setOperation("Make Photorealistic", index: 1, count: 5)
+            scene.focus(on: scene.screenViewpoint)
+            for _ in 0..<120 { scene.update(dt: 1.0 / 60) }
+            let box = scene.computer.console.framingBounds
+            var points: [SIMD3<Float>] = scene.computer.console.plateCorners.flatMap { $0 }
+            for x in [box.min.x, box.max.x] { for y in [box.min.y, box.max.y] { for z in [box.min.z, box.max.z] {
+                points.append([x, y, z])
+            } } }
+            for world in points {
+                let point = try XCTUnwrap(scene.viewPoint(of: world))
+                XCTAssertTrue(abs(point.x) <= 1 && abs(point.y) <= 1, "aspect \(aspect): \(world) cut off at \(point)")
             }
         }
     }

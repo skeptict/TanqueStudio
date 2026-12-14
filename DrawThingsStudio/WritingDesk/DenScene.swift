@@ -635,16 +635,41 @@ final class DenScene {
 
     /// Close on the glass screen, for writing.
     var screenViewpoint: Viewpoint {
-        // The screen and the Assist console together, so the lever, dial and
-        // breakers can be reached while writing. The console sits low to the
-        // right; its plinth is left out to keep the shot as close as it can be.
+        // The screen and the Assist console's controls together, so the lever,
+        // dial and breakers can be reached while writing. Only the controls and
+        // their plates are framed, not the console's base, to keep the screen
+        // as large as it can be.
         let screen = computer.root.position + computer.screenCentre
         let half = computer.screenSize / 2
-        let console = computer.console.root.visualBounds(recursive: true, relativeTo: nil)
-        let low = SIMD2<Float>(min(screen.x - half.x, console.min.x), min(screen.y - half.y, console.min.y + 0.035))
-        let high = SIMD2<Float>(max(screen.x + half.x, console.max.x), max(screen.y + half.y, console.max.y))
-        let centre = SIMD3<Float>((low.x + high.x) / 2, (low.y + high.y) / 2, screen.z)
-        return viewpoint(facing: centre, size: high - low, fill: 0.92)
+        let controls = computer.console.framingBounds
+        var points: [SIMD3<Float>] = [
+            screen + [-half.x, half.y, 0], screen + [half.x, half.y, 0],
+            screen + [half.x, -half.y, 0], screen + [-half.x, -half.y, 0],
+        ]
+        let margin: Float = 0.008
+        for x in [controls.min.x - margin, controls.max.x + margin] {
+            for y in [controls.min.y - margin, controls.max.y + margin] {
+                for z in [controls.min.z, controls.max.z] { points.append([x, y, z]) }
+            }
+        }
+        return viewpoint(fitting: points, facingDepth: screen.z, fill: 0.97)
+    }
+
+    /// Straight on, as close as keeps every point in view. Points nearer the
+    /// camera than `facingDepth` show larger, so each is fitted at its own depth.
+    func viewpoint(fitting points: [SIMD3<Float>], facingDepth z: Float, fill: Float) -> Viewpoint {
+        let lo = points.reduce(SIMD3<Float>(repeating: .infinity)) { simd_min($0, $1) }
+        let hi = points.reduce(SIMD3<Float>(repeating: -.infinity)) { simd_max($0, $1) }
+        let centre = SIMD3<Float>((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, z)
+        let half = tan(fieldOfView * .pi / 360) * fill
+        var distance: Float = 0
+        for p in points {
+            let nearer = p.z - z
+            let forWidth = abs(p.x - centre.x) / (half * max(viewAspect, 0.1))
+            let forHeight = abs(p.y - centre.y) / half
+            distance = max(distance, max(forWidth, forHeight) + nearer)
+        }
+        return Viewpoint(eye: centre + [0, 0, distance], target: centre)
     }
 
     private var screenCorners: [SIMD3<Float>] {

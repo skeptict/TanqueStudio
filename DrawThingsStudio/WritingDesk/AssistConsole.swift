@@ -72,6 +72,29 @@ final class AssistConsole {
         buildDial()
         buildSwitches()
         targets = [(.lever, lever), (.dial, dial)] + switches.map { ($0.control, $0.holder) }
+        // Taken at rest, so a pulled lever or thrown breaker doesn't move the
+        // close-up's framing while the camera holds it.
+        restControls = targets.reduce(BoundingBox.empty) { $0.union($1.1.visualBounds(recursive: true, relativeTo: root)) }
+    }
+
+    /// The controls' at-rest bounds, in the console's own space.
+    private var restControls = BoundingBox.empty
+
+    /// What the close-up must keep in frame: the lever, dial and breakers at
+    /// rest and their plates, without the base and cheeks round them.
+    var framingBounds: BoundingBox {
+        let m = root.transformMatrix(relativeTo: nil)
+        var box = BoundingBox.empty
+        for x in [restControls.min.x, restControls.max.x] {
+            for y in [restControls.min.y, restControls.max.y] {
+                for z in [restControls.min.z, restControls.max.z] {
+                    let p = m * SIMD4<Float>(x, y, z, 1)
+                    box.formUnion(SIMD3<Float>(p.x, p.y, p.z))
+                }
+            }
+        }
+        for corners in plateCorners { for corner in corners { box.formUnion(corner) } }
+        return box
     }
 
     // MARK: - Building
