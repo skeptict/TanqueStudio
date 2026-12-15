@@ -260,10 +260,13 @@ struct LibrarySelectionPanel: View {
 struct LibraryProjectDialogs: ViewModifier {
     @Bindable var store: LibraryStore
     @State private var draft = ""
+    /// Presents the alert only after `draft` is filled in: an alert's text field takes its
+    /// value when it appears, so presenting straight off `namePrompt` showed Rename empty.
+    @State private var showing = false
 
     func body(content: Content) -> some View {
         content
-            .alert(title, isPresented: Binding(get: { store.namePrompt != nil }, set: { if !$0 { store.namePrompt = nil } })) {
+            .alert(title, isPresented: Binding(get: { showing }, set: { if !$0 { showing = false; store.namePrompt = nil } })) {
                 TextField("Name", text: $draft)
                 Button(confirmLabel) { commit() }
                 Button("Cancel", role: .cancel) {}
@@ -272,6 +275,8 @@ struct LibraryProjectDialogs: ViewModifier {
             }
             .onChange(of: store.namePrompt) { _, new in
                 if case .rename(_, let current) = new { draft = current } else { draft = "" }
+                // Next turn of the run loop, so the alert is built after `draft` has landed.
+                if new != nil { DispatchQueue.main.async { showing = true } } else { showing = false }
             }
             .confirmationDialog(deleteTitle, isPresented: Binding(get: { store.projectToDelete != nil },
                                                                    set: { if !$0 { store.projectToDelete = nil } })) {
