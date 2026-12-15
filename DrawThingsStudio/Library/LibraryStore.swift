@@ -53,7 +53,30 @@ final class LibraryStore {
     /// A cull or restore is moving files.
     private(set) var moving = false
     var lastMessage: String?
-    var selectedID: Int64? { didSet { if selectedID != oldValue { loadDetail() } } }
+    /// The image the detail panel shows: the last one clicked.
+    var selectedID: Int64? {
+        didSet {
+            // Setting it directly (arrow keys, Escape, "show the kept copy") makes it the
+            // whole selection; the click handlers put it in `selectedIDs` first.
+            if let id = selectedID { if !selectedIDs.contains(id) { selectedIDs = [id]; anchorID = id } }
+            else { selectedIDs = [] }
+            if selectedID != oldValue { loadDetail() }
+        }
+    }
+    /// Every selected image (Cmd- and Shift-click).
+    private(set) var selectedIDs: Set<Int64> = []
+    private var anchorID: Int64?
+    private(set) var projects: [LibraryIndex.Project] = []
+    /// A name being asked for (new project, smart project, rename): shown as an alert
+    /// by `LibraryView`.
+    enum NamePrompt: Equatable {
+        case newProject(adding: [Int64])
+        case smartProject
+        case rename(Int64, current: String)
+    }
+    var namePrompt: NamePrompt?
+    /// A project waiting for "Delete project?" confirmation.
+    var projectToDelete: LibraryIndex.Project?
     var query = LibraryIndex.Query() { didSet { if query != oldValue { reload() } } }
 
     let pageSize = 240
@@ -239,6 +262,9 @@ final class LibraryStore {
                 guard !Task.isCancelled else { return }
                 total = n; items = page; models = m; loras = l; rejectedCount = r; copiesNeedRescan = stale
                 if let sel = selectedID, !page.contains(where: { $0.id == sel }) { selectedID = nil }
+                let shown = Set(page.map(\.id))
+                if !selectedIDs.isSubset(of: shown) { selectedIDs.formIntersection(shown) }
+                reloadProjects()
             } catch {
                 lastMessage = "Search failed: \(error)"
             }
@@ -266,18 +292,55 @@ final class LibraryStore {
         }
     }
 
+    // MARK: Selection
+
+    /// A click on a grid cell. Cmd toggles it in the selection, Shift selects the
+    /// range from the last plain or Cmd click.
+    func click(_ id: Int64, modifiers: NSEvent.ModifierFlags) {
+        if modifiers.contains(.shift), let anchor = anchorID,
+           let a = items.firstIndex(where: { $0.id == anchor }), let b = items.firstIndex(where: { $0.id == id }) {
+            let range = Set(items[min(a, b)...max(a, b)].map(\.id))
+            selectedIDs = modifiers.contains(.command) ? selectedIDs.union(range) : range
+            selectedID = id
+        } else if modifiers.contains(.command) {
+            anchorID = id
+            if selectedIDs.contains(id) {
+                selectedIDs.remove(id)
+                if selectedID == id { selectedID = items.first { selectedIDs.contains($0.id) }?.id }
+            } else {
+                selectedIDs.insert(id)
+                selectedID = id
+            }
+        } else {
+            selectedIDs = [id]
+            anchorID = id
+            selectedID = id
+        }
+    }
+
+    func selectAllLoaded() {
+        selectedIDs = Set(items.map(\.id))
+        if selectedID == nil { anchorID = items.first?.id; selectedID = items.first?.id }
+    }
+
+    /// The selection in grid order.
+    var orderedSelection: [Int64] { items.map(\.id).filter { selectedIDs.contains($0) } }
+
     // MARK: Flags
 
     /// Flags one image. The grid keeps it in place even if the current filter would
     /// now exclude it, so a fast review pass doesn't jump around; the next search
     /// or filter change applies the filter again.
-    func setFlag(_ flag: LibraryIndex.Flag, id: Int64) {
+    func setFlag(_ flag: LibraryIndex.Flag, id: Int64) { setFlag(flag, ids: [id]) }
+
+    func setFlag(_ flag: LibraryIndex.Flag, ids: [Int64]) {
         guard let db else { return }
-        if let i = items.firstIndex(where: { $0.id == id }) { items[i].flag = flag }
-        if detail?.item.id == id { detail?.item.flag = flag }
+        let set = Set(ids)
+        for i in items.indices where set.contains(items[i].id) { items[i].flag = flag }
+        if let d = detail?.item.id, set.contains(d) { detail?.item.flag = flag }
         Task {
             do {
-                let r = try await db.perform { idx in try idx.setFlag(flag, ids: [id]); return try idx.flagCount(.rejected) }
+                let r = try await db.perform { idx in try idx.setFlag(flag, ids: ids); return try idx.flagCount(.rejected) }
                 rejectedCount = r
             } catch { lastMessage = "Couldn't save the flag: \(error)" }
         }
@@ -407,6 +470,205 @@ final class LibraryStore {
 
     func revealInFinder(_ batch: LibraryCull.Batch) {
         NSWorkspace.shared.activateFileViewerSelecting([batch.url])
+    }
+
+    // MARK: Projects
+
+    func reloadProjects() {
+        guard let db else { return }
+        Task {
+            if let p = try? await db.perform({ try $0.projects() }) { projects = p }
+        }
+    }
+
+    var currentProject: LibraryIndex.Project? {
+        if let id = query.projectID { return projects.first { $0.id == id } }
+        return projects.first { isShowing($0) && $0.isSmart }
+    }
+
+    /// Whether the grid is showing this project: a manual one by id, a smart one when
+    /// the filters are exactly its saved search.
+    func isShowing(_ p: LibraryIndex.Project) -> Bool {
+        guard var rule = p.rule else { return query.projectID == p.id }
+        rule.sort = query.sort
+        return rule == query
+    }
+
+    func show(_ p: LibraryIndex.Project) {
+        if var rule = p.rule {
+            rule.sort = query.sort
+            query = rule
+        } else {
+            query = LibraryIndex.Query(sort: query.sort, projectID: p.id)
+        }
+    }
+
+    /// Runs a project change, then refreshes the list (and the grid if it shows a project).
+    private func projectChange(_ failure: String, _ body: @escaping (LibraryIndex) throws -> String?) {
+        guard let db else { return }
+        Task {
+            do {
+                if let msg = try await db.perform(body) { lastMessage = msg }
+                reloadProjects()
+                if query.projectID != nil { reload() }
+                loadDetail()
+            } catch { lastMessage = "\(failure): \(error)" }
+        }
+    }
+
+    /// Creates a manual project, optionally with the current selection in it, and shows it.
+    func createProject(named name: String, adding ids: [Int64] = []) {
+        guard let db else { return }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        Task {
+            do {
+                let id = try await db.perform { idx in
+                    let id = try idx.createProject(name: name)
+                    try idx.addToProject(id, imageIDs: ids)
+                    return id
+                }
+                lastMessage = ids.isEmpty ? "Created “\(name)”. Select images and use Add to Project to fill it."
+                    : "Created “\(name)” with \(ids.count.formatted()) \(ids.count == 1 ? "image" : "images")."
+                if !ids.isEmpty { query = LibraryIndex.Query(sort: query.sort, projectID: id) }
+                reloadProjects()
+                loadDetail()   // the open image's "In:" line now names the new project
+            } catch { lastMessage = "Couldn't create the project: \(error)" }
+        }
+    }
+
+    /// Saves the current filters as a smart project.
+    func saveSmartProject(named name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        var rule = query
+        rule.projectID = nil
+        projectChange("Couldn't save the smart project") { idx in
+            try idx.createProject(name: name, rule: rule)
+            return "Saved the current filters as “\(name)”."
+        }
+    }
+
+    func updateSmartProject(_ id: Int64) {
+        var rule = query
+        rule.projectID = nil
+        projectChange("Couldn't update the smart project") { idx in
+            try idx.setRule(rule, projectID: id); return "Updated the smart project to the current filters."
+        }
+    }
+
+    func renameProject(_ id: Int64, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        projectChange("Couldn't rename the project") { try $0.renameProject(id, to: name); return nil }
+    }
+
+    func setNotes(_ notes: String, projectID id: Int64) {
+        if let i = projects.firstIndex(where: { $0.id == id }) { projects[i].notes = notes }
+        guard let db else { return }
+        Task { try? await db.perform { try $0.setNotes(notes, projectID: id) } }
+    }
+
+    func deleteProject(_ id: Int64) {
+        if query.projectID == id { query.projectID = nil }
+        projectChange("Couldn't delete the project") { try $0.deleteProject(id); return "Deleted the project. Its images weren't touched." }
+    }
+
+    func add(_ ids: [Int64], toProject id: Int64) {
+        let name = projects.first { $0.id == id }?.name ?? "the project"
+        projectChange("Couldn't add to the project") { idx in
+            let n = try idx.addToProject(id, imageIDs: ids)
+            let already = ids.count - n
+            return "Added \(n.formatted()) to “\(name)”." + (already > 0 ? " \(already.formatted()) were already in it." : "")
+        }
+    }
+
+    /// Adds every image the current search matches, not just the loaded page.
+    func addAllShown(toProject id: Int64) {
+        let q = query, name = projects.first { $0.id == id }?.name ?? "the project"
+        projectChange("Couldn't add to the project") { idx in
+            let n = try idx.addToProject(id, matching: q)
+            return "Added \(n.formatted()) to “\(name)”."
+        }
+    }
+
+    func remove(_ ids: [Int64], fromProject id: Int64) {
+        if query.projectID == id {
+            items.removeAll { ids.contains($0.id) }
+            total -= ids.count
+            selectedID = nil
+        }
+        projectChange("Couldn't remove from the project") { idx in
+            try idx.removeFromProject(id, imageIDs: ids)
+            return "Removed \(ids.count.formatted()) from the project. The files weren't touched."
+        }
+    }
+
+    func setCover(projectID id: Int64, imageID: Int64) {
+        projectChange("Couldn't set the cover") { try $0.setCover(projectID: id, imageID: imageID); return nil }
+    }
+
+    /// A thumbnail for any indexed image, including ones not in the loaded page (project
+    /// covers): the cache first, then the file if its drive is connected.
+    func thumbnail(id: Int64) async -> NSImage? {
+        if let hit = thumbnails.cached(id) { return hit }
+        var source: URL?
+        if let db, let loc = try? await db.perform({ try $0.locations(ids: [id]) }).first,
+           let root = roots.first(where: { $0.id == loc.0 }), root.online {
+            source = URL(fileURLWithPath: root.path).appendingPathComponent(loc.1)
+        }
+        return await thumbnails.load(id: id, source: source)
+    }
+
+    // MARK: Copy out / moodboard
+
+    /// Copies images out to a folder you pick. The originals stay where they are.
+    /// Pass `ids`, or nil for everything the current search matches.
+    func copyToFolder(ids: [Int64]?) {
+        guard let db else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Copy Here"
+        panel.message = "Choose a folder to copy the images into. The originals stay where they are."
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+        let q = query
+        let rootPaths = Dictionary(uniqueKeysWithValues: roots.filter(\.online).map { ($0.id, $0.path) })
+        moving = true
+        Task {
+            let locs = (try? await db.perform { idx in try ids.map { try idx.locations(ids: $0) } ?? idx.locations(matching: q) }) ?? []
+            let r = await Task.detached(priority: .userInitiated) {
+                let scoped = dest.startAccessingSecurityScopedResource()
+                defer { if scoped { dest.stopAccessingSecurityScopedResource() } }
+                return LibraryCopyOut.copy(locs, rootPaths: rootPaths, to: dest)
+            }.value
+            moving = false
+            var msg = "Copied \(r.copied.formatted()) \(r.copied == 1 ? "image" : "images") to “\(dest.lastPathComponent)”."
+            if r.offline > 0 { msg += " \(r.offline.formatted()) skipped: drive not connected." }
+            if let f = r.failures.first { msg += " \(r.failures.count.formatted()) failed — first: \(f)" }
+            lastMessage = msg
+        }
+    }
+
+    static let moodboardLimit = 8
+
+    /// Adds images to Generate's moodboard (connected drives only, at most `moodboardLimit`).
+    func addToMoodboard(_ ids: [Int64], vm: GenerateViewModel) {
+        let picked = ids.compactMap { id in items.first { $0.id == id } }.filter(isOnline)
+        let urls = picked.prefix(Self.moodboardLimit).compactMap(fileURL(for:))
+        guard !urls.isEmpty else { lastMessage = "None of those images are on a connected drive."; return }
+        Task {
+            let images = await Task.detached(priority: .userInitiated) {
+                urls.compactMap { url in
+                    LibraryThumbnails.makeThumbnail(url, maxPixel: 1536).map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+                }
+            }.value
+            for img in images { vm.addToMoodboard(img) }
+            var msg = "Added \(images.count) to Generate's moodboard."
+            if picked.count > Self.moodboardLimit { msg += " Only the first \(Self.moodboardLimit) of \(picked.count) were added." }
+            lastMessage = msg
+        }
     }
 
     // MARK: Actions
@@ -647,5 +909,38 @@ final class LibraryThumbnails: @unchecked Sendable {
         guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return }
         CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.78] as CFDictionary)
         CGImageDestinationFinalize(dest)
+    }
+}
+
+// MARK: - Copy out
+
+enum LibraryCopyOut {
+    struct Result { var copied = 0; var offline = 0; var failures: [String] = [] }
+
+    /// Copies each file into `dest` by its file name, adding " 2", " 3"… when a name is
+    /// taken (two folders often hold the same DT file name). Never overwrites.
+    static func copy(_ locations: [(Int64, String)], rootPaths: [Int64: String], to dest: URL) -> Result {
+        var r = Result()
+        let fm = FileManager.default
+        for (rootID, rel) in locations {
+            guard let root = rootPaths[rootID] else { r.offline += 1; continue }
+            let src = URL(fileURLWithPath: root).appendingPathComponent(rel)
+            let target = uniqueURL(for: src.lastPathComponent, in: dest)
+            do { try fm.copyItem(at: src, to: target); r.copied += 1 }
+            catch { r.failures.append("\(src.lastPathComponent): \(error.localizedDescription)") }
+        }
+        return r
+    }
+
+    static func uniqueURL(for name: String, in dir: URL) -> URL {
+        let fm = FileManager.default
+        var url = dir.appendingPathComponent(name)
+        let stem = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+        var n = 2
+        while fm.fileExists(atPath: url.path) {
+            url = dir.appendingPathComponent(ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)")
+            n += 1
+        }
+        return url
     }
 }

@@ -42,13 +42,15 @@ final class LibraryIndex {
         var guidance: Double?
         var loras: [String]
         var source: LibraryRecord.MetaSource
+        /// Projects this image belongs to (manual projects only).
+        var projectIDs: [Int64] = []
         /// For a copy: the image this one duplicates (the copy the "has a copy
         /// elsewhere" filter keeps).
         var keptCopy: Item?
     }
 
-    struct Query: Equatable {
-        enum Sort: String, CaseIterable { case newest = "Newest", oldest = "Oldest" }
+    struct Query: Equatable, Codable {
+        enum Sort: String, CaseIterable, Codable { case newest = "Newest", oldest = "Oldest" }
         var text = ""
         var model: String?
         var lora: String?
@@ -58,10 +60,57 @@ final class LibraryIndex {
         var to: Date?
         var onlyWithPrompt = false
         var sort: Sort = .newest
-        enum FlagFilter: String, CaseIterable { case any = "Any", picked = "Picked", rejected = "Rejected", unflagged = "Unflagged" }
+        enum FlagFilter: String, CaseIterable, Codable { case any = "Any", picked = "Picked", rejected = "Rejected", unflagged = "Unflagged" }
         var flag: FlagFilter = .any
         /// Only images with an identical copy elsewhere (see `copyCondition`).
         var onlyCopies = false
+        /// Only images in this (manual) project.
+        var projectID: Int64?
+
+        init(text: String = "", model: String? = nil, lora: String? = nil, rootID: Int64? = nil,
+             minSide: Int? = nil, from: Date? = nil, to: Date? = nil, onlyWithPrompt: Bool = false,
+             sort: Sort = .newest, flag: FlagFilter = .any, onlyCopies: Bool = false, projectID: Int64? = nil) {
+            self.text = text; self.model = model; self.lora = lora; self.rootID = rootID; self.minSide = minSide
+            self.from = from; self.to = to; self.onlyWithPrompt = onlyWithPrompt; self.sort = sort
+            self.flag = flag; self.onlyCopies = onlyCopies; self.projectID = projectID
+        }
+
+        // Smart projects store a Query as JSON. Every key is optional on the way in, so a
+        // query saved by this build still opens after later builds add filters.
+        private enum CodingKeys: String, CodingKey {
+            case text, model, lora, rootID, minSide, from, to, onlyWithPrompt, sort, flag, onlyCopies, projectID
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.init()
+            text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+            model = try c.decodeIfPresent(String.self, forKey: .model)
+            lora = try c.decodeIfPresent(String.self, forKey: .lora)
+            rootID = try c.decodeIfPresent(Int64.self, forKey: .rootID)
+            minSide = try c.decodeIfPresent(Int.self, forKey: .minSide)
+            from = try c.decodeIfPresent(Date.self, forKey: .from)
+            to = try c.decodeIfPresent(Date.self, forKey: .to)
+            onlyWithPrompt = try c.decodeIfPresent(Bool.self, forKey: .onlyWithPrompt) ?? false
+            sort = (try? c.decodeIfPresent(Sort.self, forKey: .sort)) ?? .newest
+            flag = (try? c.decodeIfPresent(FlagFilter.self, forKey: .flag)) ?? .any
+            onlyCopies = try c.decodeIfPresent(Bool.self, forKey: .onlyCopies) ?? false
+            projectID = try c.decodeIfPresent(Int64.self, forKey: .projectID)
+        }
+    }
+
+    /// A project: yours and overarching, not a Draw Things project file. Manual ones
+    /// hold a list of images; smart ones (`rule` set) are a saved search.
+    struct Project: Identifiable, Equatable {
+        let id: Int64
+        var name: String
+        var notes: String
+        var rule: Query?
+        /// Images in the project that are in the index right now (manual), or that the
+        /// rule matches (smart).
+        var count: Int
+        /// The image to show for it: the chosen cover, else the first one added.
+        var coverID: Int64?
+        var isSmart: Bool { rule != nil }
     }
 
     struct Facet: Identifiable, Hashable { let name: String; let count: Int; var id: String { name } }
@@ -143,6 +192,22 @@ final class LibraryIndex {
         try exec("""
         CREATE INDEX IF NOT EXISTS images_dup ON images(seed, model, dupkey);
         CREATE INDEX IF NOT EXISTS images_flag ON images(flag);
+        """)
+        // Projects. Members are keyed by the folder's path and the file's path inside it,
+        // never by row id: SQLite reuses image and root ids, so an id-keyed project would
+        // lose or swap images after a folder is removed and added again (see
+        // `maxImageID`). Keyed by path, membership survives that, a rescan, and a
+        // Cull → Restore round trip. AUTOINCREMENT so a deleted project's id is never
+        // handed to a new one.
+        try exec("""
+        CREATE TABLE IF NOT EXISTS projects(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+            created REAL NOT NULL, rule TEXT, cover_root TEXT, cover_rel TEXT);
+        CREATE TABLE IF NOT EXISTS project_members(
+            project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            root_path TEXT NOT NULL, relpath TEXT NOT NULL, added REAL NOT NULL,
+            PRIMARY KEY(project_id, root_path, relpath)) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS project_members_file ON project_members(root_path, relpath);
         """)
     }
 
@@ -350,6 +415,7 @@ final class LibraryIndex {
         case .unflagged: parts.append("i.flag = 0")
         }
         if q.onlyCopies { parts.append(Self.copyCondition) }
+        if let p = q.projectID { parts.append("i.id IN (\(Self.memberIDs))"); binds.append(.int(p)) }
         return (parts.isEmpty ? "" : "WHERE " + parts.joined(separator: " AND "), binds)
     }
 
@@ -408,7 +474,12 @@ final class LibraryIndex {
                           guidance: sqlite3_column_type(s, 12) == SQLITE_NULL ? nil : sqlite3_column_double(s, 12),
                           loras: (Self.text(s, 13) ?? "").split(separator: "\n").map(String.init),
                           source: LibraryRecord.MetaSource(rawValue: Int(sqlite3_column_int(s, 14))) ?? .none)
-        }.first.map { d in var d = d; d.keptCopy = try keptCopy(of: id); return d }
+        }.first.map { d in
+            var d = d
+            d.keptCopy = try keptCopy(of: id)
+            d.projectIDs = try projectIDs(containing: id)
+            return d
+        }
     }
 
     /// Model and LoRA lists with counts, for the filter pickers. Counted over the
@@ -436,6 +507,140 @@ final class LibraryIndex {
 
     func totalCount(rootID: Int64) throws -> Int {
         Int(try scalarInt("SELECT COUNT(*) FROM images WHERE root_id=?", [.int(rootID)]) ?? 0)
+    }
+
+    // MARK: Projects
+
+    /// Ids of the indexed images in project `?`, by path (see the projects schema).
+    private static let memberIDs = """
+        SELECT pi.id FROM project_members m JOIN roots r ON r.path = m.root_path
+        JOIN images pi ON pi.root_id = r.id AND pi.relpath = m.relpath WHERE m.project_id = ?
+        """
+
+    private static func encodeRule(_ q: Query?) -> Bind {
+        guard var q else { return .null }
+        q.projectID = nil   // a saved search never pins a manual project
+        guard let data = try? JSONEncoder().encode(q) else { return .null }
+        return .text(String(decoding: data, as: UTF8.self))
+    }
+
+    @discardableResult
+    func createProject(name: String, rule: Query? = nil) throws -> Int64 {
+        try run("INSERT INTO projects(name, created, rule) VALUES(?,?,?)",
+                [.text(name), .real(Date().timeIntervalSince1970), Self.encodeRule(rule)])
+        return sqlite3_last_insert_rowid(db)
+    }
+
+    func renameProject(_ id: Int64, to name: String) throws {
+        try run("UPDATE projects SET name=? WHERE id=?", [.text(name), .int(id)])
+    }
+
+    func setNotes(_ notes: String, projectID id: Int64) throws {
+        try run("UPDATE projects SET notes=? WHERE id=?", [.text(notes), .int(id)])
+    }
+
+    func setRule(_ rule: Query, projectID id: Int64) throws {
+        try run("UPDATE projects SET rule=? WHERE id=?", [Self.encodeRule(rule), .int(id)])
+    }
+
+    /// Deletes the project and its member list. The images aren't touched.
+    func deleteProject(_ id: Int64) throws {
+        try run("DELETE FROM projects WHERE id=?", [.int(id)])
+    }
+
+    func projects() throws -> [Project] {
+        struct Row { let id: Int64; let name: String; let notes: String; let rule: String?; let coverRoot: String?; let coverRel: String? }
+        let stored = try rows("SELECT id, name, notes, rule, cover_root, cover_rel FROM projects ORDER BY name COLLATE NOCASE, id", []) { s in
+            Row(id: sqlite3_column_int64(s, 0), name: Self.text(s, 1) ?? "", notes: Self.text(s, 2) ?? "",
+                rule: Self.text(s, 3), coverRoot: Self.text(s, 4), coverRel: Self.text(s, 5))
+        }
+        return try stored.map { r in
+            let rule = r.rule.flatMap { try? JSONDecoder().decode(Query.self, from: Data($0.utf8)) }
+            if let rule {
+                return Project(id: r.id, name: r.name, notes: r.notes, rule: rule, count: try count(rule),
+                               coverID: try items(rule, limit: 1, offset: 0).first?.id)
+            }
+            let n = Int(try scalarInt("SELECT COUNT(*) FROM (\(Self.memberIDs))", [.int(r.id)]) ?? 0)
+            let cover = try scalarInt("""
+                SELECT pi.id FROM project_members m JOIN roots rt ON rt.path = m.root_path
+                JOIN images pi ON pi.root_id = rt.id AND pi.relpath = m.relpath WHERE m.project_id = ?
+                ORDER BY (m.root_path IS ? AND m.relpath IS ?) DESC, m.added, m.relpath LIMIT 1
+                """, [.int(r.id), .optText(r.coverRoot), .optText(r.coverRel)])
+            return Project(id: r.id, name: r.name, notes: r.notes, rule: nil, count: n, coverID: cover)
+        }
+    }
+
+    /// Adds images to a manual project; already-present ones are left as they were.
+    /// Returns how many were new.
+    @discardableResult
+    func addToProject(_ id: Int64, imageIDs: [Int64]) throws -> Int {
+        var added = 0
+        let now = Date().timeIntervalSince1970
+        try transaction {
+            for img in imageIDs {
+                try run("""
+                    INSERT OR IGNORE INTO project_members(project_id, root_path, relpath, added)
+                    SELECT ?, r.path, i.relpath, ? FROM images i JOIN roots r ON r.id = i.root_id WHERE i.id = ?
+                    """, [.int(id), .real(now), .int(img)])
+                added += Int(sqlite3_changes(db))
+            }
+        }
+        return added
+    }
+
+    /// Adds every image the query matches (not just a loaded page). Returns how many were new.
+    @discardableResult
+    func addToProject(_ id: Int64, matching q: Query) throws -> Int {
+        let (w, b) = whereClause(q)
+        try run("""
+            INSERT OR IGNORE INTO project_members(project_id, root_path, relpath, added)
+            SELECT ?, r.path, i.relpath, ? FROM images i JOIN roots r ON r.id = i.root_id \(w)
+            """, [.int(id), .real(Date().timeIntervalSince1970)] + b)
+        return Int(sqlite3_changes(db))
+    }
+
+    func removeFromProject(_ id: Int64, imageIDs: [Int64]) throws {
+        try transaction {
+            for img in imageIDs {
+                try run("""
+                    DELETE FROM project_members WHERE project_id = ? AND (root_path, relpath) IN
+                        (SELECT r.path, i.relpath FROM images i JOIN roots r ON r.id = i.root_id WHERE i.id = ?)
+                    """, [.int(id), .int(img)])
+            }
+        }
+    }
+
+    func setCover(projectID id: Int64, imageID: Int64) throws {
+        try run("""
+            UPDATE projects SET (cover_root, cover_rel) =
+                (SELECT r.path, i.relpath FROM images i JOIN roots r ON r.id = i.root_id WHERE i.id = ?)
+            WHERE id = ?
+            """, [.int(imageID), .int(id)])
+    }
+
+    func projectIDs(containing imageID: Int64) throws -> [Int64] {
+        try rows("""
+            SELECT m.project_id FROM images i JOIN roots r ON r.id = i.root_id
+            JOIN project_members m ON m.root_path = r.path AND m.relpath = i.relpath WHERE i.id = ?
+            """, [.int(imageID)]) { sqlite3_column_int64($0, 0) }
+    }
+
+    /// Where the files are, for copying out: (root id, path inside it).
+    func locations(ids: [Int64]) throws -> [(Int64, String)] {
+        var out: [(Int64, String)] = []
+        for id in ids {
+            out += try rows("SELECT root_id, relpath FROM images WHERE id=?", [.int(id)]) { s in
+                (sqlite3_column_int64(s, 0), Self.text(s, 1) ?? "")
+            }
+        }
+        return out
+    }
+
+    func locations(matching q: Query) throws -> [(Int64, String)] {
+        let (w, b) = whereClause(q)
+        return try rows("SELECT i.root_id, i.relpath FROM images i \(w)", b) { s in
+            (sqlite3_column_int64(s, 0), Self.text(s, 1) ?? "")
+        }
     }
 
     // MARK: SQLite plumbing

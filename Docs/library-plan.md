@@ -169,6 +169,7 @@ you choose. Never automatic.
 |---|---|---|
 | **0** | **Spike: is AI tagging good enough?** | A throwaway script (outside the app) tags 200 hand-picked T9 images with 2–3 local vision models against the Subject / Style / Character lexicon, with Character tested by metadata and by reference images separately. Ned marks the right answers; we measure accuracy per category, seconds per image, and memory next to a Draw Things render. Output: model choice, or a decision to stop at phase 3. |
 | 1 | Index + metadata search | Add a root folder; background scan with progress and resume; thumbnails; filter by model, LoRA, prompt text, size, date; one-click "load into Generate". Handles the T9 being unplugged. |
+| **2a** | **Projects you can use** *(started 2026-12-15)* | See *Phase 2a* below. |
 | 2 | Projects, characters, culling | Your own overarching projects (manual, folder, rule and DT-database membership); characters with reference images, linked to projects, importable from Story Studio; Takeout albums importable as projects; pick/reject flags, "has a copy elsewhere", Cull folder with restore. |
 | 3 | Lexicon + manual tags | Lexicon editor (categories, terms, descriptions, synonyms); keyboard tagging, bulk tagging; tags as filters; lexicon versioned and exportable. |
 | 4 | AI auto-tagging *(on hold, Ned 2026-12-10: prototype first)* | Background job per project/folder, pause/resume; review queue sorted by lowest confidence; bulk accept/correct; your corrections are kept and never overwritten. |
@@ -231,3 +232,33 @@ measured before it stopped (195 images Ned labelled; local models on the M4):
 - Character results were never scored: the descriptions were wrong in the first run and the corrected
   run never ran. Comparing against reference pictures took ~1 min per image, so at most a fallback.
 - Spike files (kept outside the repo): `~/Documents/TanqueLibrarySpike/`, `RESUME.md`.
+
+## Phase 2a: projects you can use (started 2026-12-15)
+
+The prototype shipped phase 1 and the culling half of phase 2, but nothing for grouping images.
+Phase 2 as written (four kinds of membership, characters, DT databases, Takeout albums) is too
+much for one step, so 2a is the part that makes the Library useful for organising:
+
+1. **Select several images.** Cmd-click toggles, Shift-click selects a range; X / P / U act on
+   the whole selection.
+2. **Projects.** A sidebar section with New, Rename, Notes and Delete (deleting a project never
+   touches images). Add the selection, or **every image the current search matches**, to a
+   project; remove images from it. One image can be in many projects. A cover image (chosen, or
+   the first one added).
+3. **Smart projects = saved searches.** Save the current filters under a name; picking it puts
+   the filters back. Covers "LoRA = manor_v3" and "prompt contains Ezra" without a rules engine.
+4. **Actions on a selection or a whole project:** add to Generate's moodboard, and *Copy to
+   folder…* (copies out; originals untouched).
+
+Design rules:
+
+- **Membership is keyed by the folder's path plus the file's path inside it, never by row id.**
+  SQLite reuses image and root ids (the thumbnail bug of 2026-12-12), so an id-keyed project
+  would lose or swap images after a folder is removed and added again. Keyed by path, a project
+  survives that, a rescan, and a Cull → Restore round trip.
+- An offline drive's images stay in their projects and still show (their index rows and
+  thumbnails remain).
+- Project ids use `AUTOINCREMENT` so a deleted project's id is never handed to a new one.
+
+Not in 2a: sending to the Render Queue (it needs gallery records, a bigger change), characters,
+DT database links, Takeout albums as projects, tags.

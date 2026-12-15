@@ -601,4 +601,124 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(left, ["\(maxID).jpg"])
         XCTAssertEqual(try idx.pruneUnseen(rootID: again).count, 0)
     }
+
+    // MARK: — Projects (phase 2a)
+
+    private func ids(_ idx: LibraryIndex, _ q: LibraryIndex.Query) throws -> Set<String> {
+        Set(try idx.items(q, limit: 100, offset: 0).map(\.relativePath))
+    }
+
+    func testProjectMembershipAndFilter() throws {
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let root = try idx.addRoot(path: "/Volumes/T9/A", bookmark: nil)
+        try idx.upsert(rootID: root, records: [
+            rec("ada.png", prompt: "Ada on a beach", model: "m", taken: 3),
+            rec("manor.png", prompt: "Tanque Manor in rain", model: "m", taken: 2),
+            rec("milo.png", prompt: "Milo", model: "m", taken: 1),
+        ])
+        let all = try idx.items(LibraryIndex.Query(), limit: 10, offset: 0)
+        let ada = all.first { $0.relativePath == "ada.png" }!.id, milo = all.first { $0.relativePath == "milo.png" }!.id
+
+        let p = try idx.createProject(name: "Manor")
+        XCTAssertEqual(try idx.addToProject(p, imageIDs: [ada, milo]), 2)
+        XCTAssertEqual(try idx.addToProject(p, imageIDs: [ada]), 0, "adding twice is a no-op")
+        XCTAssertEqual(try ids(idx, LibraryIndex.Query(projectID: p)), ["ada.png", "milo.png"])
+        XCTAssertEqual(try ids(idx, LibraryIndex.Query(text: "beach", projectID: p)), ["ada.png"], "filters combine with a project")
+        XCTAssertEqual(try idx.projectIDs(containing: ada), [p])
+
+        // Add everything a search matches.
+        XCTAssertEqual(try idx.addToProject(p, matching: LibraryIndex.Query(text: "rain")), 1)
+        XCTAssertEqual(try idx.count(LibraryIndex.Query(projectID: p)), 3)
+
+        try idx.removeFromProject(p, imageIDs: [milo])
+        XCTAssertEqual(try ids(idx, LibraryIndex.Query(projectID: p)), ["ada.png", "manor.png"])
+
+        let listed = try XCTUnwrap(try idx.projects().first)
+        XCTAssertEqual(listed.name, "Manor"); XCTAssertEqual(listed.count, 2); XCTAssertFalse(listed.isSmart)
+
+        try idx.deleteProject(p)
+        XCTAssertTrue(try idx.projects().isEmpty)
+        XCTAssertEqual(try idx.count(LibraryIndex.Query()), 3, "deleting a project leaves its images")
+    }
+
+    /// The reason membership is keyed by path: SQLite reuses image and root ids.
+    func testProjectSurvivesRemovingAndReaddingAFolder() throws {
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let a = try idx.addRoot(path: "/Volumes/T9/A", bookmark: nil)
+        try idx.upsert(rootID: a, records: [rec("one.png", prompt: "one", model: "m", taken: 1)])
+        let one = try idx.items(LibraryIndex.Query(), limit: 1, offset: 0)[0].id
+        let p = try idx.createProject(name: "Keep")
+        try idx.addToProject(p, imageIDs: [one])
+
+        try idx.removeRoot(a)
+        XCTAssertEqual(try idx.count(LibraryIndex.Query(projectID: p)), 0, "gone from the index, so not shown")
+        // Another folder takes the freed ids first: an id-keyed project would now show its image.
+        let b = try idx.addRoot(path: "/Volumes/T9/B", bookmark: nil)
+        try idx.upsert(rootID: b, records: [rec("other.png", prompt: "other", model: "m", taken: 2)])
+        XCTAssertEqual(try idx.count(LibraryIndex.Query(projectID: p)), 0, "a reused id must not join the project")
+
+        let again = try idx.addRoot(path: "/Volumes/T9/A", bookmark: nil)
+        try idx.upsert(rootID: again, records: [rec("one.png", prompt: "one", model: "m", taken: 1)])
+        XCTAssertEqual(try ids(idx, LibraryIndex.Query(projectID: p)), ["one.png"], "back in the project after re-adding")
+    }
+
+    func testProjectCoverIsChosenElseFirstAdded() throws {
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let root = try idx.addRoot(path: "/r", bookmark: nil)
+        try idx.upsert(rootID: root, records: [rec("a.png", prompt: "a", model: "m", taken: 1),
+                                               rec("b.png", prompt: "b", model: "m", taken: 2)])
+        let all = try idx.items(LibraryIndex.Query(), limit: 10, offset: 0)
+        let a = all.first { $0.relativePath == "a.png" }!.id, b = all.first { $0.relativePath == "b.png" }!.id
+        let p = try idx.createProject(name: "P")
+        try idx.addToProject(p, imageIDs: [a])
+        try idx.addToProject(p, imageIDs: [b])
+        XCTAssertEqual(try idx.projects()[0].coverID, a, "first added")
+        try idx.setCover(projectID: p, imageID: b)
+        XCTAssertEqual(try idx.projects()[0].coverID, b, "chosen")
+    }
+
+    func testSmartProjectStoresTheSearch() throws {
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let root = try idx.addRoot(path: "/r", bookmark: nil)
+        try idx.upsert(rootID: root, records: [
+            rec("a.png", prompt: "Ezra at the manor", model: "m", loras: ["manor_v3.ckpt"], taken: 1),
+            rec("b.png", prompt: "Ezra in town", model: "m", taken: 2),
+        ])
+        let rule = LibraryIndex.Query(text: "ezra", lora: "manor_v3.ckpt", projectID: 99)
+        let p = try idx.createProject(name: "Ezra at the manor", rule: rule)
+        let listed = try XCTUnwrap(try idx.projects().first { $0.id == p })
+        XCTAssertTrue(listed.isSmart)
+        XCTAssertNil(listed.rule?.projectID, "a saved search never pins a manual project")
+        XCTAssertEqual(listed.rule?.text, "ezra")
+        XCTAssertEqual(listed.count, 1)
+        try idx.setRule(LibraryIndex.Query(text: "ezra"), projectID: p)
+        XCTAssertEqual(try idx.projects().first { $0.id == p }?.count, 2)
+    }
+
+    func testSavedQueryDecodesWithMissingKeys() throws {
+        let q = try JSONDecoder().decode(LibraryIndex.Query.self, from: Data(#"{"text":"fox","flag":"Picked"}"#.utf8))
+        XCTAssertEqual(q, LibraryIndex.Query(text: "fox", flag: .picked))
+        let round = try JSONDecoder().decode(LibraryIndex.Query.self, from: JSONEncoder().encode(
+            LibraryIndex.Query(model: "m", minSide: 768, from: Date(timeIntervalSince1970: 5), sort: .oldest, onlyCopies: true)))
+        XCTAssertEqual(round, LibraryIndex.Query(model: "m", minSide: 768, from: Date(timeIntervalSince1970: 5), sort: .oldest, onlyCopies: true))
+    }
+
+    func testCopyOutNeverOverwrites() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("copyout-\(UUID().uuidString)")
+        let src1 = base.appendingPathComponent("r1"), src2 = base.appendingPathComponent("r2"), dest = base.appendingPathComponent("out")
+        for d in [src1, src2, dest] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        defer { try? FileManager.default.removeItem(at: base) }
+        try Data("one".utf8).write(to: src1.appendingPathComponent("same.png"))
+        try Data("two".utf8).write(to: src2.appendingPathComponent("same.png"))
+        let r = LibraryCopyOut.copy([(1, "same.png"), (2, "same.png"), (3, "gone.png")],
+                                    rootPaths: [1: src1.path, 2: src2.path], to: dest)
+        XCTAssertEqual(r.copied, 2); XCTAssertEqual(r.offline, 1); XCTAssertTrue(r.failures.isEmpty)
+        XCTAssertEqual(try String(contentsOf: dest.appendingPathComponent("same.png"), encoding: .utf8), "one")
+        XCTAssertEqual(try String(contentsOf: dest.appendingPathComponent("same 2.png"), encoding: .utf8), "two")
+        XCTAssertEqual(try String(contentsOf: src1.appendingPathComponent("same.png"), encoding: .utf8), "one", "original untouched")
+    }
 }

@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Labs → Library: browse and search image folders by their generation metadata.
 /// Browse, search, mark images to keep or delete, and move the ones marked for
-/// deletion to a Cull folder (never deleted by the app). No projects, characters or
-/// tags yet.
+/// deletion to a Cull folder (never deleted by the app). Group images into projects,
+/// manual or smart (a saved search). No characters or tags yet.
 struct LibraryView: View {
     @Bindable var store: LibraryStore = .shared
     let generateVM: GenerateViewModel
@@ -17,17 +17,26 @@ struct LibraryView: View {
             VStack(spacing: 0) {
                 LibraryToolbar(store: store)
                 Divider().overlay(DashboardDS.border)
-                LibraryGrid(store: store)
+                if let p = store.currentProject {
+                    LibraryProjectHeader(store: store, project: p)
+                    Divider().overlay(DashboardDS.border)
+                }
+                LibraryGrid(store: store, generateVM: generateVM)
             }
-            if let d = store.detail {
+            if store.selectedIDs.count > 1 {
                 Divider().overlay(DashboardDS.border)
-                LibraryDetailPanel(store: store, detail: d) {
+                LibrarySelectionPanel(store: store, generateVM: generateVM)
+                    .frame(width: 330)
+            } else if let d = store.detail {
+                Divider().overlay(DashboardDS.border)
+                LibraryDetailPanel(store: store, detail: d, generateVM: generateVM) {
                     if store.loadIntoGenerate(d, vm: generateVM) { onNavigateToGenerate() }
                 }
                 .frame(width: 330)
             }
         }
         .background(DashboardDS.bg)
+        .modifier(LibraryProjectDialogs(store: store))
         .onAppear { store.refreshRoots() }
     }
 }
@@ -41,6 +50,7 @@ private struct LibrarySidebar: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 folders
+                LibraryProjectsSection(store: store)
                 if let scan = store.scan { scanCard(scan) }
                 if let msg = store.lastMessage {
                     Text(msg)
@@ -61,11 +71,17 @@ private struct LibrarySidebar: View {
         VStack(alignment: .leading, spacing: 6) {
             DashboardCardLabel(text: "Folders")
             rootRow(name: "All folders", detail: "\(store.roots.reduce(0) { $0 + $1.imageCount }.formatted()) images",
-                    online: true, selected: store.query.rootID == nil) { store.query.rootID = nil }
+                    online: true, selected: store.query.rootID == nil && store.currentProject == nil) {
+                if store.currentProject != nil { store.query = LibraryIndex.Query(sort: store.query.sort) }
+                store.query.rootID = nil
+            }
             ForEach(store.roots) { root in
                 rootRow(name: root.name, detail: root.online ? "\(root.imageCount.formatted()) images"
                                                               : "Offline · \(root.imageCount.formatted()) indexed",
-                        online: root.online, selected: store.query.rootID == root.id) { store.query.rootID = root.id }
+                        online: root.online, selected: store.query.rootID == root.id && store.currentProject == nil) {
+                    if store.currentProject != nil { store.query = LibraryIndex.Query(sort: store.query.sort) }
+                    store.query.rootID = root.id
+                }
                 .help(root.path)
                 .contextMenu {
                     Button("Scan for changes") { store.startScan(rootID: root.id) }
@@ -168,9 +184,10 @@ private struct LibrarySidebar: View {
             dateRow(title: "From", date: $store.query.from)
             dateRow(title: "Before", date: $store.query.to)
             checkRow("Only images with a prompt", isOn: $store.query.onlyWithPrompt)
-            if store.query != LibraryIndex.Query(rootID: store.query.rootID) {
+            if store.query != LibraryIndex.Query(rootID: store.query.rootID, sort: store.query.sort, projectID: store.query.projectID)
+                || store.query.projectID != nil {
                 Button("Clear filters") {
-                    store.query = LibraryIndex.Query(rootID: store.query.rootID, sort: store.query.sort)
+                    store.query = LibraryIndex.Query(rootID: store.query.rootID, sort: store.query.sort, projectID: store.query.projectID)
                 }
                 .buttonStyle(DashboardGhostButtonStyle())
                 bulkActions
@@ -320,6 +337,18 @@ private struct LibrarySidebar: View {
                     .buttonStyle(DashboardGhostButtonStyle())
                 Button("Clear marks on all \(store.total.formatted())") { store.setFlagOnAllShown(.none) }
                     .buttonStyle(DashboardGhostButtonStyle())
+                let targets = store.projects.filter { !$0.isSmart && $0.id != store.query.projectID }
+                Menu {
+                    ForEach(targets) { p in Button(p.name) { store.addAllShown(toProject: p.id) } }
+                    if !targets.isEmpty { Divider() }
+                    Button("New Project…") { store.namePrompt = .newProject(adding: []) }
+                } label: {
+                    Text("Add all \(store.total.formatted()) to project")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .font(TanqueDS.Font.mono(11))
+                .help("Adds every image the current search matches, not only the ones loaded so far.")
             }
         }
     }
@@ -429,6 +458,7 @@ private struct LibraryToolbar: View {
 
 private struct LibraryGrid: View {
     @Bindable var store: LibraryStore
+    let generateVM: GenerateViewModel
     private let columns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 8)]
 
     var body: some View {
@@ -446,10 +476,11 @@ private struct LibraryGrid: View {
                         ForEach(store.items) { item in
                             // A Button, not onTapGesture: it's reachable by VoiceOver and
                             // keyboard, and by the accessibility press used to test it.
-                            Button { store.selectedID = item.id } label: {
-                                LibraryCell(store: store, item: item, selected: store.selectedID == item.id)
+                            Button { store.click(item.id, modifiers: NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags) } label: {
+                                LibraryCell(store: store, item: item, selected: store.selectedIDs.contains(item.id))
                             }
                             .buttonStyle(.plain)
+                            .contextMenu { cellMenu(item) }
                             .accessibilityLabel((item.relativePath as NSString).lastPathComponent)
                             .id(item.id)
                             .onAppear { store.loadMoreIfNeeded(current: item) }
@@ -466,15 +497,38 @@ private struct LibraryGrid: View {
             .onKeyPress(.leftArrow) { step(-1) }
             .onKeyPress(.rightArrow) { step(1) }
             .onKeyPress(.escape) { store.selectedID = nil; return .handled }
-            .onKeyPress(characters: CharacterSet(charactersIn: "xXpPuU")) { press in
-                guard let sel = store.selectedID else { return .ignored }
-                switch press.characters.lowercased() {
-                case "x": store.setFlag(.rejected, id: sel)
-                case "p": store.setFlag(.picked, id: sel)
-                default: store.setFlag(.none, id: sel)
+            .onKeyPress(characters: CharacterSet(charactersIn: "xXpPuUaA")) { press in
+                let key = press.characters.lowercased()
+                if key == "a" {
+                    guard press.modifiers.contains(.command) else { return .ignored }
+                    store.selectAllLoaded(); return .handled
                 }
+                guard let sel = store.selectedID else { return .ignored }
+                let flag: LibraryIndex.Flag = key == "x" ? .rejected : key == "p" ? .picked : .none
+                if store.selectedIDs.count > 1 {
+                    store.setFlag(flag, ids: store.orderedSelection)   // a batch stays selected
+                    return .handled
+                }
+                store.setFlag(flag, id: sel)
                 return step(1)   // Lightroom-style: flag, then move on
             }
+        }
+    }
+
+    /// Right-click acts on the selection if the cell is part of it, else on that cell.
+    @ViewBuilder private func cellMenu(_ item: LibraryIndex.Item) -> some View {
+        let ids = store.selectedIDs.contains(item.id) ? store.orderedSelection : [item.id]
+        let noun = ids.count == 1 ? "" : " \(ids.count.formatted())"
+        Menu("Add\(noun) to Project") { LibraryAddToProjectItems(store: store, ids: ids) }
+        if let p = store.currentProject, !p.isSmart {
+            Button("Remove\(noun) from “\(p.name)”") { store.remove(ids, fromProject: p.id) }
+            if ids.count == 1 { Button("Use as Project Cover") { store.setCover(projectID: p.id, imageID: item.id) } }
+        }
+        Divider()
+        Button("Add\(noun) to Generate Moodboard") { store.addToMoodboard(ids, vm: generateVM) }
+        Button("Copy\(noun) to Folder…") { store.copyToFolder(ids: ids) }
+        if ids.count == 1 {
+            Button("Reveal in Finder") { store.revealInFinder(item) }.disabled(!store.isOnline(item))
         }
     }
 
@@ -551,6 +605,7 @@ private struct LibraryCell: View {
 private struct LibraryDetailPanel: View {
     let store: LibraryStore
     let detail: LibraryIndex.Detail
+    let generateVM: GenerateViewModel
     let onLoad: () -> Void
     @State private var preview: NSImage?
 
@@ -601,6 +656,7 @@ private struct LibraryDetailPanel: View {
                             .foregroundStyle(DashboardDS.muted2)
                     }
                 }
+                projectsRow
                 if let kept = detail.keptCopy {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Copy of an image kept elsewhere:").font(TanqueDS.Font.mono(10)).foregroundStyle(DashboardDS.muted)
@@ -634,6 +690,43 @@ private struct LibraryDetailPanel: View {
                 LibraryThumbnails.makeThumbnail(url, maxPixel: 1200)
             }.value
             if let big { preview = NSImage(cgImage: big, size: NSSize(width: big.width, height: big.height)) }
+        }
+    }
+
+    /// Which projects the image is in, and the project actions for it.
+    private var projectsRow: some View {
+        let names = detail.projectIDs.compactMap { id in store.projects.first { $0.id == id }?.name }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Menu { LibraryAddToProjectItems(store: store, ids: [detail.item.id]) } label: {
+                    Label("Add to Project", systemImage: "square.stack")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .font(TanqueDS.Font.mono(11))
+                Button { store.addToMoodboard([detail.item.id], vm: generateVM) } label: { Image(systemName: "rectangle.stack.badge.plus") }
+                    .buttonStyle(DashboardGhostButtonStyle())
+                    .fixedSize()
+                    .help("Add to Generate's moodboard")
+                    .accessibilityLabel("Add to Generate moodboard")
+                    .disabled(!store.isOnline(detail.item))
+            }
+            if !names.isEmpty {
+                Text("In: " + names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }.joined(separator: ", "))
+                    .font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.muted2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let p = store.currentProject, !p.isSmart {
+                HStack(spacing: 6) {
+                    Button("Remove from project") { store.remove([detail.item.id], fromProject: p.id) }
+                        .buttonStyle(DashboardGhostButtonStyle()).fixedSize()
+                        .help("Takes it out of “\(p.name)” only. The file isn't touched.")
+                    if p.coverID != detail.item.id {
+                        Button("Use as cover") { store.setCover(projectID: p.id, imageID: detail.item.id) }
+                            .buttonStyle(DashboardGhostButtonStyle()).fixedSize()
+                    }
+                }
+            }
         }
     }
 
