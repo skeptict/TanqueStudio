@@ -38,7 +38,7 @@ struct StoryFlowApprovalSheet: View {
                         .tracking(0.8)
                         .foregroundStyle(DashboardDS.muted)
                     Spacer()
-                    TextBoxActions(text: $text, tint: DashboardDS.muted)
+                    TextBoxActions(text: $text, tint: DashboardDS.brass)
                 }
 
                 TextEditor(text: $text)

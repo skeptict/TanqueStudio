@@ -193,15 +193,14 @@ extension View {
 // MARK: - Copy-all button for text boxes
 
 /// Small "Copy all" button for a text box: copies `text` to the general pasteboard
-/// and shows a checkmark for ~1.5 s. Dim until hovered, disabled when `text` is
-/// empty. Put it in a box's label row where one exists (it then covers nothing),
-/// or use it through `TextBoxActions` / `.tanqueTextActions(_:)`.
+/// and shows a checkmark for ~1.5 s. Full strength in its tint, dimmed only when
+/// `text` is empty (disabled). Use it through `TextBoxActions` / `.tanqueTextActions(_:)`, which keep it
+/// off the text: in the box's label row, or in a slim row above the box.
 struct CopyTextButton: View {
     let text: String
     var tint: SwiftUI.Color = TanqueDS.Color.textSecondary
 
     @State private var copied = false
-    @State private var isHovered = false
     @State private var resetTask: Task<Void, Never>?
 
     private var isEmpty: Bool { text.isEmpty }
@@ -209,15 +208,17 @@ struct CopyTextButton: View {
     var body: some View {
         Button(action: copy) {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(copied ? TanqueDS.Color.connected : tint)
-                .frame(width: 18, height: 18)
+                .frame(width: 22, height: 20)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(isEmpty ? 0.25 : (isHovered || copied ? 1 : 0.45))
-        .disabled(isEmpty)
-        .onHover { isHovered = $0 }
+        // Not `.disabled`: a disabled plain button is greyed by the system on top of
+        // this, which made the empty state near-invisible. Inert, at 60%, instead.
+        .opacity(isEmpty ? 0.6 : 1)
+        .allowsHitTesting(!isEmpty)
+        .accessibilityAddTraits(isEmpty ? [] : .isButton)
         .help("Copy all")
         .accessibilityLabel(copied ? "Copied" : "Copy all")
         .onDisappear { resetTask?.cancel() }
@@ -246,21 +247,19 @@ struct ClearTextButton: View {
     var tint: SwiftUI.Color = TanqueDS.Color.textSecondary
 
     @State private var cleared: String?
-    @State private var isHovered = false
     @State private var resetTask: Task<Void, Never>?
 
     var body: some View {
         Button(action: tap) {
             Image(systemName: cleared != nil ? "arrow.uturn.backward" : "xmark.circle")
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(cleared != nil ? TanqueDS.Color.brass : tint)
-                .frame(width: 18, height: 18)
+                .frame(width: 22, height: 20)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(isDisabled ? 0.25 : (isHovered || cleared != nil ? 1 : 0.45))
-        .disabled(isDisabled)
-        .onHover { isHovered = $0 }
+        .opacity(isDisabled ? 0.6 : 1)
+        .allowsHitTesting(!isDisabled)
         .help(cleared != nil ? "Undo clear" : "Clear all")
         .accessibilityLabel(cleared != nil ? "Undo clear" : "Clear all")
         .onChange(of: text) { _, newValue in
@@ -294,7 +293,7 @@ struct ClearTextButton: View {
 }
 
 /// Copy all + Clear all, side by side — the pair every prompt box gets. Use it in a
-/// box's label row, or `.tanqueTextActions(_:)` to pin it to the top-right corner.
+/// box's label row, or `.tanqueTextActions(_:)` for a slim row just above the box.
 struct TextBoxActions: View {
     @Binding var text: String
     var tint: SwiftUI.Color = TanqueDS.Color.textSecondary
@@ -308,14 +307,16 @@ struct TextBoxActions: View {
 }
 
 extension View {
-    /// Pins `TextBoxActions` (copy + clear) to this view's top-right corner.
+    /// Puts `TextBoxActions` (copy + clear) in a slim row just above this box,
+    /// right-aligned, so the buttons never sit on top of the text.
     func tanqueTextActions(_ text: Binding<String>,
-                           tint: SwiftUI.Color = TanqueDS.Color.textSecondary,
-                           inset: CGFloat = 2) -> some View {
-        overlay(alignment: .topTrailing) {
-            TextBoxActions(text: text, tint: tint)
-                .padding(.top, inset)
-                .padding(.trailing, inset)
+                           tint: SwiftUI.Color = TanqueDS.Color.textSecondary) -> some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                TextBoxActions(text: text, tint: tint)
+            }
+            self
         }
     }
 }

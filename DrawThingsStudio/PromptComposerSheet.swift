@@ -290,7 +290,6 @@ struct PromptComposerSheet: View {
                 .padding(8)
                 .background(DashboardDS.surf2, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border, lineWidth: 1))
-                .tanqueTextActions($vm.composition.proseDraft, tint: DashboardDS.muted)
                 .overlay(alignment: .topLeading) {
                     if vm.composition.proseDraft.isEmpty {
                         Text("Write Prose turns your sections into sentences using the LLM in Settings. You can edit the result.")
@@ -300,6 +299,7 @@ struct PromptComposerSheet: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .tanqueTextActions($vm.composition.proseDraft, tint: DashboardDS.brass)
 
             HStack(spacing: 8) {
                 Button(vm.composition.proseDraft.isEmpty ? "Write Prose" : "Rewrite") { writeProse() }
