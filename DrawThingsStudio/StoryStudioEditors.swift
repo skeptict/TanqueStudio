@@ -85,6 +85,7 @@ struct StoryLabeledTextEditor<Accessory: View>: View {
                     .foregroundStyle(TanqueDS.Color.textSecondary)
                 Spacer()
                 accessory()
+                TextBoxActions(text: $text)
             }
             TextEditor(text: $text)
                 .font(TanqueDS.Font.body)

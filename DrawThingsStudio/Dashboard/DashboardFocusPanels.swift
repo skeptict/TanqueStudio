@@ -172,6 +172,8 @@ struct PromptSection: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(DashboardDS.brass)
                 .help("Expand or enhance this prompt with the configured LLM (see the Assist section below).")
+                TextBoxActions(text: $vm.prompt, tint: DashboardDS.brass)
+                    .padding(.leading, -8)
             }
 
             TextEditor(text: $vm.prompt)
@@ -189,6 +191,7 @@ struct PromptSection: View {
                 .padding(8)
                 .background(DashboardDS.surf2, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border, lineWidth: 1))
+                .tanqueTextActions($vm.negativePrompt, tint: DashboardDS.brass)
         }
         .sheet(isPresented: $showComposer) {
             PromptComposerSheet(vm: vm)

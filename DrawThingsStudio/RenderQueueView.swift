@@ -162,6 +162,7 @@ struct RenderQueueView: View {
             .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DashboardDS.border, lineWidth: 1))
             .accessibilityLabel(label)
+            .tanqueTextActions(text, tint: DashboardDS.brass)
     }
 
     /// A box height stored as `Double` in settings, as the `CGFloat` the resize modifier wants.

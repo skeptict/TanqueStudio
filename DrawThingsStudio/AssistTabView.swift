@@ -299,10 +299,14 @@ struct AssistTabView: View {
 
     private var inputSection: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(currentOp?.usesImage == true ? "NOTES (OPTIONAL)"
-                 : currentOp?.usesCurrentPrompt == false ? "CONCEPT" : "INPUT")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.secondary)
+            HStack(spacing: 4) {
+                Text(currentOp?.usesImage == true ? "NOTES (OPTIONAL)"
+                     : currentOp?.usesCurrentPrompt == false ? "CONCEPT" : "INPUT")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                TextBoxActions(text: $assist.inputText, tint: .secondary)
+            }
             TextEditor(text: $assist.inputText)
                 .font(.caption)
                 .frame(minHeight: 72, maxHeight: 120)
