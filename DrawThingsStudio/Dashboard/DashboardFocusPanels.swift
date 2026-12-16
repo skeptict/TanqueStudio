@@ -1255,6 +1255,23 @@ struct Img2ImgMoodboardSection: View {
     @Bindable var vm: GenerateViewModel
     @State private var isDropTargeted = false
 
+    /// A small arrow that moves Strength by one hundredth, clamped to 0…1.
+    private func strengthNudge(_ direction: Double, symbol: String, help: String) -> some View {
+        let next = ((vm.config.strength + direction / 100) * 100).rounded() / 100
+        return Button {
+            vm.config.strength = min(1, max(0, next))
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(DashboardDS.muted2)
+        .disabled(direction < 0 ? vm.config.strength <= 0 : vm.config.strength >= 1)
+        .help(help)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let source = vm.sourceImage {
@@ -1290,10 +1307,17 @@ struct Img2ImgMoodboardSection: View {
                 HStack {
                     Text("Strength").font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.muted2)
                     Spacer()
+                    strengthNudge(-1, symbol: "chevron.left", help: "Lower strength by 0.01")
                     Text(String(format: "%.2f", vm.config.strength))
                         .font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.brass)
+                    strengthNudge(+1, symbol: "chevron.right", help: "Raise strength by 0.01")
                 }
-                Slider(value: $vm.config.strength, in: 0...1, step: 0.05).tint(DashboardDS.brass)
+                // 1% steps. Rounded to two decimals as it's set, so a step lands on
+                // 0.07 rather than 0.07000000000000001 in the config, metadata and request.
+                Slider(value: Binding(
+                    get: { vm.config.strength },
+                    set: { vm.config.strength = ($0 * 100).rounded() / 100 }
+                ), in: 0...1, step: 0.01).tint(DashboardDS.brass)
             }
 
             // Inpainting group (parity Batch B). These apply to the mask painted
