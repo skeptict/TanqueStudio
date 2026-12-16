@@ -35,6 +35,7 @@ struct WritingDeskAssistPanel: View {
                         .padding(6)
                         .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 6))
                         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DashboardDS.border, lineWidth: 1))
+                        .tanqueTextActions(Bindable(controller).inputText, tint: DashboardDS.muted)
                     Button("Fill from the sheet (\(assist.inputScope.label.lowercased()))") { fillFromSheet() }
                         .buttonStyle(DashboardGhostButtonStyle()).fixedSize()
                 }

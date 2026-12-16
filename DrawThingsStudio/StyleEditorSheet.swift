@@ -82,6 +82,7 @@ struct StyleEditorSheet: View {
                     .frame(minHeight: 150)
                     .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DashboardDS.border, lineWidth: 1))
+                    .tanqueTextActions($prompt, tint: DashboardDS.muted)
                 Text("Describe the look — medium, technique, palette, era. Leave the subject out: each set supplies its own. It's sent as \u{201C}Style: name: paragraph. Subject: …\u{201D}.")
                     .font(TanqueDS.Font.bodySmall)
                     .foregroundStyle(DashboardDS.muted)

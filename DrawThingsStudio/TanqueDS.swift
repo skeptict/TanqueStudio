@@ -189,3 +189,133 @@ extension View {
         modifier(TanqueResizableHeight(height: height, minHeight: minHeight, maxHeight: maxHeight, tint: tint))
     }
 }
+
+// MARK: - Copy-all button for text boxes
+
+/// Small "Copy all" button for a text box: copies `text` to the general pasteboard
+/// and shows a checkmark for ~1.5 s. Dim until hovered, disabled when `text` is
+/// empty. Put it in a box's label row where one exists (it then covers nothing),
+/// or use it through `TextBoxActions` / `.tanqueTextActions(_:)`.
+struct CopyTextButton: View {
+    let text: String
+    var tint: SwiftUI.Color = TanqueDS.Color.textSecondary
+
+    @State private var copied = false
+    @State private var isHovered = false
+    @State private var resetTask: Task<Void, Never>?
+
+    private var isEmpty: Bool { text.isEmpty }
+
+    var body: some View {
+        Button(action: copy) {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(copied ? TanqueDS.Color.connected : tint)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isEmpty ? 0.25 : (isHovered || copied ? 1 : 0.45))
+        .disabled(isEmpty)
+        .onHover { isHovered = $0 }
+        .help("Copy all")
+        .accessibilityLabel(copied ? "Copied" : "Copy all")
+        .onDisappear { resetTask?.cancel() }
+    }
+
+    private func copy() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        copied = true
+        resetTask?.cancel()
+        resetTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            copied = false
+        }
+    }
+}
+
+/// Small "Clear all" button for a text box. Clearing empties the box at once; for
+/// 5 s the icon becomes "Undo clear", which puts the text back. Setting the text
+/// from code bypasses the editor's own undo, so this is the guard instead of a
+/// confirmation dialog. Typing in the box during those 5 s drops the undo.
+struct ClearTextButton: View {
+    @Binding var text: String
+    var tint: SwiftUI.Color = TanqueDS.Color.textSecondary
+
+    @State private var cleared: String?
+    @State private var isHovered = false
+    @State private var resetTask: Task<Void, Never>?
+
+    var body: some View {
+        Button(action: tap) {
+            Image(systemName: cleared != nil ? "arrow.uturn.backward" : "xmark.circle")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(cleared != nil ? TanqueDS.Color.brass : tint)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(isDisabled ? 0.25 : (isHovered || cleared != nil ? 1 : 0.45))
+        .disabled(isDisabled)
+        .onHover { isHovered = $0 }
+        .help(cleared != nil ? "Undo clear" : "Clear all")
+        .accessibilityLabel(cleared != nil ? "Undo clear" : "Clear all")
+        .onChange(of: text) { _, newValue in
+            if cleared != nil && !newValue.isEmpty { endUndo() }
+        }
+        .onDisappear { resetTask?.cancel() }
+    }
+
+    private var isDisabled: Bool { text.isEmpty && cleared == nil }
+
+    private func tap() {
+        if let previous = cleared {
+            endUndo()
+            text = previous
+            return
+        }
+        cleared = text
+        text = ""
+        resetTask?.cancel()
+        resetTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            cleared = nil
+        }
+    }
+
+    private func endUndo() {
+        resetTask?.cancel()
+        cleared = nil
+    }
+}
+
+/// Copy all + Clear all, side by side — the pair every prompt box gets. Use it in a
+/// box's label row, or `.tanqueTextActions(_:)` to pin it to the top-right corner.
+struct TextBoxActions: View {
+    @Binding var text: String
+    var tint: SwiftUI.Color = TanqueDS.Color.textSecondary
+
+    var body: some View {
+        HStack(spacing: 0) {
+            CopyTextButton(text: text, tint: tint)
+            ClearTextButton(text: $text, tint: tint)
+        }
+    }
+}
+
+extension View {
+    /// Pins `TextBoxActions` (copy + clear) to this view's top-right corner.
+    func tanqueTextActions(_ text: Binding<String>,
+                           tint: SwiftUI.Color = TanqueDS.Color.textSecondary,
+                           inset: CGFloat = 2) -> some View {
+        overlay(alignment: .topTrailing) {
+            TextBoxActions(text: text, tint: tint)
+                .padding(.top, inset)
+                .padding(.trailing, inset)
+        }
+    }
+}

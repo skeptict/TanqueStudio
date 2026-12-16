@@ -181,6 +181,7 @@ struct PromptSection: View {
                 .padding(8)
                 .background(DashboardDS.surf2, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border, lineWidth: 1))
+                .tanqueTextActions($vm.prompt, tint: DashboardDS.muted)
 
             TextEditor(text: $vm.negativePrompt)
                 .font(.system(size: 12.5))
@@ -189,6 +190,7 @@ struct PromptSection: View {
                 .padding(8)
                 .background(DashboardDS.surf2, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border, lineWidth: 1))
+                .tanqueTextActions($vm.negativePrompt, tint: DashboardDS.muted)
         }
         .sheet(isPresented: $showComposer) {
             PromptComposerSheet(vm: vm)
