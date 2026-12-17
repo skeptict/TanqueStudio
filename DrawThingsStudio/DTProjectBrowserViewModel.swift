@@ -149,6 +149,9 @@ final class DTProjectBrowserViewModel {
 
     init() {
         restoreBookmarks()
+        #if DEBUG
+        PngSpikeRegistry.register(self)  // SPIKE: Debug ▸ Export Selected Project Image as PNG
+        #endif
     }
 
     deinit {
