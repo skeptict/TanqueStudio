@@ -18,7 +18,7 @@
 //    0x20000  CCV_16F   Float16
 //
 //  Only clip audio (Float32) is decoded here. Full-size images go through
-//  PngExporter and the DT gRPC client's `ImageHelpers.dtTensorToImage`; the
+//  DTFullSizeImageExport and the DT gRPC client's `ImageHelpers.dtTensorToImage`; the
 //  image decoder that used to live here returned nil for every fpzip tensor
 //  and mapped the wrong value range, and was removed.
 //

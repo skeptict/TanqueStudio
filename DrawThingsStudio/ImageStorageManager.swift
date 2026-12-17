@@ -60,7 +60,7 @@ enum ImageStorageManager {
     }
 
     /// Overload that writes to a caller-supplied URL (used by StoryFlowStorage).
-    static func writePNG(_ image: NSImage,
+    nonisolated static func writePNG(_ image: NSImage,
                          to url: URL,
                          config: DrawThingsGenerationConfig? = nil,
                          prompt: String? = nil) throws {
@@ -258,7 +258,7 @@ enum ImageStorageManager {
     /// Core PNG write using CGImageDestination.
     /// When config is provided, embeds generation parameters in EXIF UserComment
     /// using Draw Things' short-key JSON format — the same format PNGMetadataParser reads.
-    private static func writePNGData(_ image: NSImage,
+    nonisolated private static func writePNGData(_ image: NSImage,
                                      to url: URL,
                                      config: DrawThingsGenerationConfig?,
                                      prompt: String?) throws {
@@ -269,7 +269,7 @@ enum ImageStorageManager {
     /// Shared CGImageDestination write for PNG and JPEG.
     /// When config is provided, embeds generation parameters in EXIF UserComment
     /// using Draw Things' short-key JSON format — the same format PNGMetadataParser reads.
-    private static func writeImage(_ image: NSImage,
+    nonisolated private static func writeImage(_ image: NSImage,
                                    to url: URL,
                                    utType: CFString,
                                    config: DrawThingsGenerationConfig?,
@@ -338,7 +338,7 @@ enum ImageStorageManager {
     /// field order: Steps, Sampler, Guidance Scale, Seed, Size, Model, Strength,
     /// Seed Mode, then the same conditional appends DT makes (Shift only when ≠ 1,
     /// Hires Fix, Refiner, LoRAs).
-    private static func buildParamSummary(config c: DrawThingsGenerationConfig) -> String {
+    nonisolated private static func buildParamSummary(config c: DrawThingsGenerationConfig) -> String {
         let samplerName = DrawThingsSampler.builtIn.first { $0.name == c.sampler }?.displayName ?? c.sampler
         var s = "Steps: \(c.steps), Sampler: \(samplerName), Guidance Scale: \(c.guidanceScale), "
             + "Seed: \(c.seed), Size: \(c.width)x\(c.height), Model: \(c.model), "
@@ -378,7 +378,7 @@ enum ImageStorageManager {
         buildDTMetadataJSON(config: config, prompt: prompt)
     }
 
-    private static func buildDTMetadataJSON(config: DrawThingsGenerationConfig,
+    nonisolated private static func buildDTMetadataJSON(config: DrawThingsGenerationConfig,
                                             prompt: String?) -> String? {
         var json: [String: Any] = [:]
 
@@ -480,7 +480,7 @@ enum ImageStorageManager {
     /// Not `private`: `tsSeedModeName` below is this mapping's inverse and both
     /// need to live beside each other so the round trip is obviously symmetric —
     /// GenerateViewModel's applier calls the inverse when reading a file back in.
-    static func dtSeedModeName(_ seedMode: String) -> String {
+    nonisolated static func dtSeedModeName(_ seedMode: String) -> String {
         seedMode == "Nvidia GPU Compatible" ? "NVIDIA GPU Compatible" : seedMode
     }
 

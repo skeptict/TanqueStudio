@@ -199,9 +199,6 @@ struct TanqueStudioApp: App {
             CommandGroup(replacing: .help) {
                 HelpMenuCommands()
             }
-            #if DEBUG
-            PngSpikeDebugCommands()
-            #endif
         }
 
         #if os(macOS)

@@ -875,6 +875,85 @@ final class DTProjectDatabase: @unchecked Sendable {
         return AudioTrack(channels: channels, framesPerChannel: frames, samples: samples)
     }
 
+    // MARK: - Full-size image tensor
+
+    /// The full-resolution image behind one generation, as a 68-byte CCV header plus
+    /// payload: the shape the DT gRPC client's `ImageHelpers.dtTensorToImage` decodes.
+    ///
+    /// **Why not the preview.** `thumbnailhistorynode` holds a JPEG Draw Things
+    /// writes for its own browser, and it is often smaller than the image: across
+    /// two archived projects, 4,555 of 6,321 were downscaled (a 4096×2304 render
+    /// keeps a 1024×576 preview). The pixels themselves are the `tensors` row.
+    ///
+    /// **Finding that row.** `TensorHistoryNode.tensor_id` is 0 on every row
+    /// measured, so it is only a fallback for old projects. The link is the
+    /// `tensordata` table: one row per canvas *piece* (`__pk0` lineage, `__pk1`
+    /// logical time, `__pk2` piece index), with the tensor id mirrored into the
+    /// index table `tensordata__f20`. About half of all generations have more than
+    /// one piece (205,895 of 414,120 across 304 projects) — an earlier canvas
+    /// region, a lower-resolution pass before an upscale, an outpaint band.
+    /// The image *this* generation produced is the **last piece that has a
+    /// tensor**: Draw Things' own stored preview matches that piece, exactly or
+    /// by aspect ratio, on every multi-piece generation measured except a handful
+    /// of masked canvas edits, whose preview is a composite of several pieces.
+    ///
+    /// Returns nil when the row is missing or is not a plain RGB image (NHWC
+    /// Float16 [1, H, W, 3] — every image row measured is, video frames included),
+    /// so the caller can fall back to the stored preview.
+    func fetchFullSizeImageTensor(lineage: Int64, logicalTime: Int64, legacyTensorId: Int64) -> Data? {
+        guard let db else { return nil }
+
+        var key: String?
+        if hasTable(named: "tensordata"), hasTable(named: "tensordata__f20") {
+            var stmt: OpaquePointer?
+            defer { sqlite3_finalize(stmt) }
+            let sql = """
+                SELECT f.f20 FROM tensordata t
+                JOIN tensordata__f20 f ON f.rowid = t.rowid
+                WHERE t.__pk0 = ? AND t.__pk1 = ? AND f.f20 > 0
+                ORDER BY t.__pk2 DESC LIMIT 1
+                """
+            if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+                sqlite3_bind_int64(stmt, 1, lineage)
+                sqlite3_bind_int64(stmt, 2, logicalTime)
+                if sqlite3_step(stmt) == SQLITE_ROW {
+                    key = "tensor_history_\(sqlite3_column_int64(stmt, 0))"
+                }
+            }
+        }
+        if key == nil, legacyTensorId > 0 { key = "tensor_history_\(legacyTensorId)" }
+        guard let key else { return nil }
+
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        let sql = "SELECT type, format, datatype, dim, data FROM tensors WHERE name = ? LIMIT 1"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        sqlite3_bind_text(stmt, 1, key, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+
+        let type = UInt64(bitPattern: sqlite3_column_int64(stmt, 0))
+        let format = UInt32(truncatingIfNeeded: sqlite3_column_int64(stmt, 1))
+        let datatype = UInt32(truncatingIfNeeded: sqlite3_column_int64(stmt, 2))
+        guard let dimPtr = sqlite3_column_blob(stmt, 3), sqlite3_column_bytes(stmt, 3) >= 48,
+              let dataPtr = sqlite3_column_blob(stmt, 4) else { return nil }
+        let dimData = Data(bytes: dimPtr, count: 48)
+        var shape = [UInt32](repeating: 0, count: 12)
+        dimData.withUnsafeBytes { raw in
+            for i in 0..<12 { shape[i] = UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 4 * i, as: UInt32.self)) }
+        }
+        // NHWC (2), Float16 (0x20000), [1, H, W, 3] — anything else is not an image.
+        guard format == 2, datatype & 0xFFFF_FFFF == 0x20000,
+              shape[0] == 1, shape[1] > 0, shape[2] > 0, shape[3] == 3, shape[4] == 0 else { return nil }
+
+        var header = Data(capacity: 68)
+        for word in [UInt32(truncatingIfNeeded: type >> 32), UInt32(truncatingIfNeeded: type),
+                     format, datatype, 0] + shape {
+            withUnsafeBytes(of: word.littleEndian) { header.append(contentsOf: $0) }
+        }
+        header.append(Data(bytes: dataPtr, count: Int(sqlite3_column_bytes(stmt, 4))))
+        return header
+    }
+
     // MARK: - Wall Clock
 
     /// Any `wall_clock` at or above this is microseconds; below it, seconds.

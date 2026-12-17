@@ -972,17 +972,22 @@ struct DTProjectBrowserView: View {
         panel.message = mode == .movie
             ? "Choose a folder for the assembled movie"
             : "Choose a folder for the exported frames"
+        // A movie is assembled from frames, never saved as images: no choice to make.
+        if mode != .movie { panel.addImageFormatChooser() }
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            browser.exportSeries(mode, representative: entry, to: url)
+            browser.exportSeries(mode, representative: entry,
+                                 format: mode == .movie ? .jpeg : DTImageExportFormat.saved,
+                                 to: url)
         }
     }
 
-    /// Writes the frame currently under the scrubber, at full size.
+    /// Writes the frame currently under the scrubber.
     ///
     /// A save panel rather than the folder picker the other exports use — this
     /// writes exactly one file, so naming it is the point. The default name carries
     /// the frame number because "which frame was that" is the thing you lose.
+    /// The format chooser keeps the name's extension in step with the format.
     private func exportCurrentFrame(_ entry: DTGenerationEntry) {
         let index = detailFrameIndex
         let rowid = browser.rowid(for: entry, frameIndex: index)
@@ -990,22 +995,25 @@ struct DTProjectBrowserView: View {
 
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
-        panel.nameFieldStringValue = "\(base)-frame-\(String(format: "%04d", index + 1)).jpg"
-        panel.allowedContentTypes = [.jpeg]
-        panel.message = "Save frame \(index + 1) at full size"
+        let initial = DTImageExportFormat.saved
+        panel.allowedContentTypes = [initial == .png ? .png : .jpeg]
+        panel.nameFieldStringValue = "\(base)-frame-\(String(format: "%04d", index + 1)).\(initial.fileExtension)"
+        panel.message = "Save frame \(index + 1)"
+        // Switching format keeps whatever name is in the field and swaps only the
+        // extension. (Not used for the first name: an untouched panel reports
+        // "Untitled", which would read as a name the user typed.)
+        panel.addImageFormatChooser { format in
+            let stem = (panel.nameFieldStringValue as NSString).deletingPathExtension
+            panel.allowedContentTypes = [format == .png ? .png : .jpeg]
+            panel.nameFieldStringValue = "\(stem).\(format.fileExtension)"
+        }
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
+            let format = DTImageExportFormat.saved
             Task {
-                guard let data = await browser.fullImageData(rowid: rowid) else {
-                    browser.exportSummary = "Could not read frame \(index + 1) from the database."
-                    return
-                }
-                do {
-                    try data.write(to: url)
-                    browser.exportSummary = "Wrote frame \(index + 1) to \(url.lastPathComponent)."
-                } catch {
-                    browser.exportSummary = "Could not write \(url.lastPathComponent): \(error.localizedDescription)"
-                }
+                browser.exportSummary = await browser.exportFrame(rowid: rowid,
+                                                                  label: "frame \(index + 1)",
+                                                                  format: format, to: url)
             }
         }
     }
@@ -1030,9 +1038,14 @@ struct DTProjectBrowserView: View {
         panel.canCreateDirectories = true
         panel.prompt = "Export Here"
         panel.message = "Choose a folder — \(plan.summary(for: mode))"
+        // Only when images will be written: an export of movies alone has no choice to make.
+        let writesImages = !plan.images.isEmpty || !plan.frameSequences.isEmpty
+        if writesImages { panel.addImageFormatChooser() }
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            browser.startExport(scope, mode: mode, to: url)
+            browser.startExport(scope, mode: mode,
+                                format: writesImages ? DTImageExportFormat.saved : .jpeg,
+                                to: url)
         }
     }
 
@@ -1132,7 +1145,7 @@ struct DTProjectBrowserView: View {
                     if browser.frameCount(for: entry) != nil {
                         Button("Export This Frame…") { exportCurrentFrame(entry) }
                             .buttonStyle(DashboardGhostButtonStyle())
-                            .help("Write frame \(detailFrameIndex + 1) to disk at full size.")
+                            .help("Write frame \(detailFrameIndex + 1) to disk.")
                     }
                 }
 
