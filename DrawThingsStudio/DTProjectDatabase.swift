@@ -364,17 +364,43 @@ final class DTProjectDatabase: @unchecked Sendable {
         var dbPtr: OpaquePointer?
         let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX
 
-        if sqlite3_open_v2(fileURL.path, &dbPtr, flags, nil) == SQLITE_OK {
+        // `sqlite3_open_v2` opens lazily: it succeeds even when the first query
+        // cannot run. The case that matters is a WAL-mode project copied without
+        // its `-wal`/`-shm` files — a read-only connection may not create them, so
+        // every query fails with SQLITE_CANTOPEN and the browser showed a silent
+        // "0 images". Probe with a real read before trusting the connection.
+        if sqlite3_open_v2(fileURL.path, &dbPtr, flags, nil) == SQLITE_OK,
+           Self.canRead(dbPtr) {
             self.db = dbPtr
             return
         }
+        sqlite3_close(dbPtr)
+        dbPtr = nil
 
-        // Fallback: immutable=1 URI for read-only/external/non-APFS media
+        // Fallback: immutable=1 URI for read-only/external/non-APFS media, and for
+        // WAL projects whose sidecar files are missing. Reached only when the
+        // normal open cannot read, so there is no readable WAL for it to ignore.
         let escaped = fileURL.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? fileURL.path
         let uri = "file://\(escaped)?immutable=1"
         let uriFlags = flags | SQLITE_OPEN_URI
-        guard sqlite3_open_v2(uri, &dbPtr, uriFlags, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_open_v2(uri, &dbPtr, uriFlags, nil) == SQLITE_OK, Self.canRead(dbPtr) else {
+            // Returning nil lets the browser say "Could not open database" instead
+            // of listing an empty project.
+            sqlite3_close(dbPtr)
+            return nil
+        }
         self.db = dbPtr
+    }
+
+    /// Whether a query can actually run on this connection. Reading the schema
+    /// forces SQLite to open the file and, in WAL mode, the `-wal`/`-shm` pair.
+    private static func canRead(_ db: OpaquePointer?) -> Bool {
+        guard let db else { return false }
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM sqlite_master", -1, &stmt, nil) == SQLITE_OK
+        else { return false }
+        return sqlite3_step(stmt) == SQLITE_ROW
     }
 
     deinit {
