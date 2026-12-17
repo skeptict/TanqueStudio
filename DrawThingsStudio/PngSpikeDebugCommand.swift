@@ -12,8 +12,6 @@
 //    • size: PNG pixels vs the tensor's dims vs the row's recorded generation size
 //    • vs Draw Things' own stored preview JPEG: the PNG scaled down to the preview's
 //      size, mean/max absolute difference per channel (0–255)
-//    • vs TS's older in-tree decoder (`DTTensorDecoder.decodeBlob`, unused since the
-//      v2 rewrite): does it decode at all, and how far is it from the new PNG
 //
 
 #if DEBUG
@@ -152,18 +150,6 @@ nonisolated enum PngSpikeRun {
             out.append("vs DT preview: none stored")
         }
 
-        // The older in-tree decoder.
-        if let raw = PngExporter.rawColumns(projectURL: projectURL, key: info.key) {
-            let t0 = CFAbsoluteTimeGetCurrent()
-            let old = DTTensorDecoder.decodeBlob(raw.data, typeCol: raw.type, datatype: raw.datatype, dim: raw.dim)
-            let dt = CFAbsoluteTimeGetCurrent() - t0
-            if let old, let cg = old.cgImage(forProposedRect: nil, context: nil, hints: nil),
-               let a = rgba(png, png.width, png.height), let b = rgba(cg, png.width, png.height) {
-                out.append(String(format: "old DTTensorDecoder: %d×%d in %.3fs; vs new PNG: ", cg.width, cg.height, dt) + diff(a, b))
-            } else {
-                out.append(String(format: "old DTTensorDecoder: returned nil (%.3fs)", dt))
-            }
-        }
         return out
     }
 

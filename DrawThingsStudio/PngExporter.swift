@@ -215,25 +215,6 @@ nonisolated enum PngExporter {
         return ids.isEmpty && legacyTensorId > 0 ? [legacyTensorId] : ids
     }
 
-    /// The raw `tensors` columns for one key, for comparing decoders.
-    static func rawColumns(projectURL: URL, key: String)
-        -> (type: Int64, datatype: Int64, dim: Data, data: Data)?
-    {
-        guard let db = try? openReadOnly(projectURL) else { return nil }
-        defer { sqlite3_close(db) }
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "SELECT type, datatype, dim, data FROM tensors WHERE name = ?",
-                                 -1, &stmt, nil) == SQLITE_OK else { return nil }
-        defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, key, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
-        guard sqlite3_step(stmt) == SQLITE_ROW,
-              let dimPtr = sqlite3_column_blob(stmt, 2), let dataPtr = sqlite3_column_blob(stmt, 3)
-        else { return nil }
-        return (sqlite3_column_int64(stmt, 0), sqlite3_column_int64(stmt, 1),
-                Data(bytes: dimPtr, count: Int(sqlite3_column_bytes(stmt, 2))),
-                Data(bytes: dataPtr, count: Int(sqlite3_column_bytes(stmt, 3))))
-    }
-
     private static func writePNG(_ image: CGImage, to url: URL) throws {
         guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
         else { throw ExportError.pngWriteFailed(url) }
