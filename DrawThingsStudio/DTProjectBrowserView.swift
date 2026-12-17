@@ -30,6 +30,9 @@ struct DTProjectBrowserView: View {
     /// Folder rows the user has collapsed in the Projects sidebar. Session-only —
     /// matches the same in-memory collapse pattern used by StoryFlowVariablesPanel.
     @State private var collapsedFolders: Set<UUID> = []
+    /// Projects waiting on the "Draw Things is running" note before the folder picker.
+    @State private var projectsAwaitingDTNote: [DTProjectInfo]?
+    @FocusState private var projectListFocused: Bool
 
     // Two loaders rather than one: hovering the grid must not evict the clip the
     // detail column is playing, and vice versa. Only one cell is hovered at a
@@ -112,6 +115,29 @@ struct DTProjectBrowserView: View {
                     chooseFolderAndExportSeries(mode, representative: entry)
                 }
             )
+        }
+        .sheet(isPresented: Binding(
+            get: { browser.projectExportRun != nil },
+            set: { _ in }
+        )) {
+            if let run = browser.projectExportRun {
+                DTProjectExportSheet(run: run,
+                                     onCancel: { browser.cancelProjectExport() },
+                                     onDone: { browser.dismissProjectExport() })
+                    .interactiveDismissDisabled()
+            }
+        }
+        .alert("Draw Things is running", isPresented: Binding(
+            get: { projectsAwaitingDTNote != nil },
+            set: { if !$0 { projectsAwaitingDTNote = nil } }
+        ), presenting: projectsAwaitingDTNote) { projects in
+            Button("Cancel", role: .cancel) { projectsAwaitingDTNote = nil }
+            Button("Continue") {
+                projectsAwaitingDTNote = nil
+                chooseFolderAndExportProjects(projects)
+            }
+        } message: { _ in
+            Text("For the cleanest copies, quit Draw Things first so nothing is being written while the export runs. You can continue anyway — the originals are only read, never changed.")
         }
         .sheet(item: $bulkExportScope) { wrapper in
             let scope = wrapper.scope
@@ -221,6 +247,14 @@ struct DTProjectBrowserView: View {
     private var projectListColumn: some View {
         VStack(spacing: 0) {
             StoryFlowPanelHeader(title: "Projects") {
+                Button { beginProjectExport() } label: {
+                    Text(exportableProjects.count > 1 ? "Export \(exportableProjects.count)…" : "Export…")
+                        .font(TanqueDS.Font.monoSemiBold(11))
+                        .foregroundStyle(exportableProjects.isEmpty ? DashboardDS.muted : DashboardDS.brass)
+                }
+                .buttonStyle(.plain)
+                .disabled(exportableProjects.isEmpty || browser.projectExportRun != nil)
+                .help("Export compacted copies of the selected projects (⌘-click or ⇧-click to select several, ⌘A for all)")
                 Button { browser.addFolder() } label: {
                     Image(systemName: "folder.badge.plus")
                 }
@@ -254,9 +288,66 @@ struct DTProjectBrowserView: View {
                     }
                     .padding(6)
                 }
+                .focusable()
+                .focusEffectDisabled()
+                .focused($projectListFocused)
+                .background {
+                    // ⌘A only while the list has focus, so it never steals Select All
+                    // from the search field or the grid.
+                    if projectListFocused {
+                        Button("") { browser.selectAllProjects(visibleOrder: visibleProjectOrder) }
+                            .keyboardShortcut("a", modifiers: .command)
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                    }
+                }
             }
         }
         .background(DashboardDS.surf1)
+    }
+
+    /// The project rows in the order they are drawn, without collapsed folders.
+    private var visibleProjectOrder: [DTProjectInfo] {
+        guard browser.folders.count > 1 else { return browser.projects }
+        return browser.folders
+            .filter { !collapsedFolders.contains($0.id) }
+            .flatMap { browser.projectsByFolder[$0.label] ?? [] }
+    }
+
+    /// What Export… would act on: the selection, or the open project when nothing
+    /// else has been picked.
+    private var exportableProjects: [DTProjectInfo] {
+        if browser.selectedProjectIDs.isEmpty {
+            return browser.selectedProject.map { [$0] } ?? []
+        }
+        return browser.projects.filter { browser.selectedProjectIDs.contains($0.id) }
+    }
+
+    private func beginProjectExport(_ projects: [DTProjectInfo]? = nil) {
+        let projects = projects ?? exportableProjects
+        guard !projects.isEmpty, browser.projectExportRun == nil else { return }
+        let dtRunning = !NSRunningApplication
+            .runningApplications(withBundleIdentifier: "com.liuliu.draw-things").isEmpty
+        if dtRunning {
+            projectsAwaitingDTNote = projects
+        } else {
+            chooseFolderAndExportProjects(projects)
+        }
+    }
+
+    private func chooseFolderAndExportProjects(_ projects: [DTProjectInfo]) {
+        let folderName = DTProjectExporter.exportFolderName()
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Export Here"
+        panel.message = "Choose where to export \(projects.count) project\(projects.count == 1 ? "" : "s"). A new folder named “\(folderName)” will be created inside it."
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            browser.startProjectExport(projects, into: url)
+        }
     }
 
     private func folderSection(_ folder: DTBookmarkedFolder) -> some View {
@@ -316,12 +407,15 @@ struct DTProjectBrowserView: View {
     }
 
     private func projectRow(_ project: DTProjectInfo) -> some View {
-        let isSelected = browser.selectedProject == project
+        let isOpen = browser.selectedProject == project
+        let isSelected = browser.selectedProjectIDs.isEmpty
+            ? isOpen
+            : browser.selectedProjectIDs.contains(project.id)
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.name)
                     .font(TanqueDS.Font.mono(12))
-                    .foregroundStyle(isSelected ? DashboardDS.brass : DashboardDS.text)
+                    .foregroundStyle(isOpen ? DashboardDS.brass : DashboardDS.text)
                     .lineLimit(1)
                 Text(DTProjectBrowserViewModel.formatFileSize(project.fileSize))
                     .font(TanqueDS.Font.mono(10))
@@ -335,9 +429,31 @@ struct DTProjectBrowserView: View {
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
         .onTapGesture {
-            browser.selectProject(project)
-            // Picking a project means browsing it: the arrow keys go to its grid.
-            gridFocused = true
+            let flags = NSEvent.modifierFlags
+            let command = flags.contains(.command)
+            let shift = flags.contains(.shift)
+            browser.clickProject(project, command: command, shift: shift,
+                                 visibleOrder: visibleProjectOrder)
+            if command || shift {
+                // Building a selection: ⌘A should go to this list.
+                projectListFocused = true
+            } else {
+                // Picking a project means browsing it: the arrow keys go to its grid.
+                gridFocused = true
+            }
+        }
+        .contextMenu {
+            // Like Finder: right-clicking outside the selection acts on that row alone.
+            let targets = isSelected ? exportableProjects : [project]
+            Button(targets.count > 1 ? "Export \(targets.count) Projects…" : "Export…") {
+                beginProjectExport(targets)
+            }
+            .disabled(browser.projectExportRun != nil)
+            Divider()
+            Button("Select All Projects") {
+                browser.selectAllProjects(visibleOrder: visibleProjectOrder)
+                projectListFocused = true
+            }
         }
     }
 
