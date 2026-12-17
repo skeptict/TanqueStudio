@@ -336,6 +336,7 @@ final class DTProjectBrowserViewModel {
 
         projects = allProjects.sorted { $0.modifiedDate > $1.modifiedDate }
         projectsByFolder = Dictionary(grouping: projects, by: \.folderName)
+        selectedProjectIDs.formIntersection(projects.map(\.id))
     }
 
     // MARK: - Entry Loading
@@ -421,6 +422,119 @@ final class DTProjectBrowserViewModel {
     func loadMore() {
         guard !isLoading, hasMoreEntries else { return }
         loadNextPage()
+    }
+
+    // MARK: - Project Selection & Export
+
+    /// Projects picked for export. Separate from `selectedProject`, which is the one
+    /// open in the grid: ⌘-click adds to this set without opening anything.
+    var selectedProjectIDs: Set<URL> = []
+    private var projectSelectionAnchor: URL?
+
+    /// Finder-style click handling. `visibleOrder` is the list as drawn (collapsed
+    /// folders left out), which is what a shift-click range means.
+    func clickProject(_ project: DTProjectInfo, command: Bool, shift: Bool, visibleOrder: [DTProjectInfo]) {
+        if shift, let anchor = projectSelectionAnchor,
+           let a = visibleOrder.firstIndex(where: { $0.id == anchor }),
+           let b = visibleOrder.firstIndex(where: { $0.id == project.id }) {
+            let range = Set(visibleOrder[min(a, b)...max(a, b)].map(\.id))
+            selectedProjectIDs = command ? selectedProjectIDs.union(range) : range
+            return
+        }
+        if command {
+            // The open project counts as selected until the user says otherwise.
+            if selectedProjectIDs.isEmpty, let open = selectedProject { selectedProjectIDs = [open.id] }
+            if selectedProjectIDs.contains(project.id) { selectedProjectIDs.remove(project.id) }
+            else { selectedProjectIDs.insert(project.id) }
+            projectSelectionAnchor = project.id
+            return
+        }
+        selectedProjectIDs = [project.id]
+        projectSelectionAnchor = project.id
+        if selectedProject != project { selectProject(project) }
+    }
+
+    func selectAllProjects(visibleOrder: [DTProjectInfo]) {
+        selectedProjectIDs = Set(visibleOrder.map(\.id))
+    }
+
+    /// Selected projects in list order.
+    func projectsForExport(visibleOrder: [DTProjectInfo]) -> [DTProjectInfo] {
+        visibleOrder.filter { selectedProjectIDs.contains($0.id) }
+    }
+
+    struct ProjectExportRun {
+        let folder: URL
+        let total: Int
+        var index = 0
+        var currentName = ""
+        var results: [DTProjectExportResult] = []
+        var finished = false
+        var cancelRequested = false
+    }
+
+    var projectExportRun: ProjectExportRun?
+    private nonisolated(unsafe) var projectExportTask: Task<Void, Never>?
+    /// The folder the user picked, held open for the run and its summary.
+    private var projectExportScope: URL?
+
+    /// Creates `DT-export-YYYY-MM-DD` (or `… (2)`) inside `parent` and copies each
+    /// project there, one at a time, off the main actor.
+    func startProjectExport(_ projects: [DTProjectInfo], into parent: URL) {
+        guard projectExportRun == nil, !projects.isEmpty else { return }
+        if parent.startAccessingSecurityScopedResource() { projectExportScope = parent }
+
+        let folder = DTProjectExporter.uniqueURL(named: DTProjectExporter.exportFolderName(), in: parent)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        } catch {
+            exportSummary = "Could not create \(folder.lastPathComponent): \(error.localizedDescription)"
+            endProjectExportAccess()
+            return
+        }
+
+        projectExportRun = ProjectExportRun(folder: folder, total: projects.count)
+        projectExportTask = Task {
+            for (i, project) in projects.enumerated() {
+                if Task.isCancelled {
+                    for rest in projects[i...] {
+                        var r = DTProjectExportResult(projectName: rest.name,
+                                                      originalBytes: DTProjectExporter.fileSize(rest.url)
+                                                        + DTProjectExporter.fileSize(URL(fileURLWithPath: rest.url.path + "-wal")))
+                        r.error = "Cancelled — not exported"
+                        self.projectExportRun?.results.append(r)
+                    }
+                    break
+                }
+                self.projectExportRun?.index = i + 1
+                self.projectExportRun?.currentName = project.name
+                // Detached work is not cancelled with this task, so Cancel lets the
+                // current file finish rather than leaving half a database behind.
+                let source = project.url
+                let result = await Task.detached(priority: .userInitiated) {
+                    DTProjectExporter.export(source: source, into: folder)
+                }.value
+                self.projectExportRun?.results.append(result)
+            }
+            self.projectExportRun?.finished = true
+        }
+    }
+
+    func cancelProjectExport() {
+        projectExportRun?.cancelRequested = true
+        projectExportTask?.cancel()
+    }
+
+    /// Closes the summary and drops the folder grant.
+    func dismissProjectExport() {
+        projectExportRun = nil
+        projectExportTask = nil
+        endProjectExportAccess()
+    }
+
+    private func endProjectExportAccess() {
+        projectExportScope?.stopAccessingSecurityScopedResource()
+        projectExportScope = nil
     }
 
     // MARK: - Selection & Bulk Export
