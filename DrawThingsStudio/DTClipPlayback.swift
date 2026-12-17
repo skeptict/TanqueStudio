@@ -188,7 +188,7 @@ enum DTSeriesExportMode: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .coverFrame: return "Cover frame only"
-        case .allFrames:  return "All frames (JPEG)"
+        case .allFrames:  return "All frames as images"
         case .movie:      return "Movie (.mp4)"
         }
     }
@@ -199,7 +199,7 @@ enum DTSeriesExportMode: String, CaseIterable, Identifiable {
     var bulkTitle: String {
         switch self {
         case .coverFrame: return "One image per cell"
-        case .allFrames:  return "Every frame as JPEG"
+        case .allFrames:  return "Every frame as an image"
         case .movie:      return "Movies for clips, images for stills"
         }
     }
