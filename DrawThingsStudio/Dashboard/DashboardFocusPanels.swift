@@ -1257,6 +1257,29 @@ struct LoRAsSection: View {
 struct Img2ImgMoodboardSection: View {
     @Bindable var vm: GenerateViewModel
     @State private var isDropTargeted = false
+    @State private var showsPattern = false
+    @State private var patternState = PatternSourceState.shared
+
+    /// Shown while a pattern is the source: patterns hold their geometry and take on
+    /// a material only in a narrow window, so say where that is and whether we moved it.
+    private var patternStrengthNote: some View {
+        let inWindow = PatternStrength.window.contains(vm.config.strength)
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text((patternState.strengthBefore.map { String(format: "Set to %.2f for a pattern (was %.2f). ", PatternStrength.suggested, $0) } ?? "")
+                 + (inWindow ? "Patterns work best at 0.85\u{2013}0.90." : "Outside 0.85\u{2013}0.90: lower copies the pattern, higher loses it."))
+                .font(TanqueDS.Font.mono(10))
+                .foregroundStyle(inWindow ? DashboardDS.muted : DashboardDS.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            if let before = patternState.strengthBefore {
+                Spacer(minLength: 0)
+                Button("Revert") {
+                    vm.config.strength = before
+                    patternState.strengthBefore = nil
+                }
+                .buttonStyle(.plain).foregroundStyle(DashboardDS.brass).font(TanqueDS.Font.mono(10))
+            }
+        }
+    }
 
     /// A small arrow that moves Strength by one hundredth, clamped to 0…1.
     private func strengthNudge(_ direction: Double, symbol: String, help: String) -> some View {
@@ -1301,6 +1324,12 @@ struct Img2ImgMoodboardSection: View {
             HStack(spacing: 10) {
                 Button("Choose\u{2026}") { chooseSourceImage() }
                     .buttonStyle(.plain).foregroundStyle(DashboardDS.brass).font(TanqueDS.Font.mono(11))
+                Button("Pattern\u{2026}") { showsPattern = true }
+                    .buttonStyle(.plain).foregroundStyle(DashboardDS.brass).font(TanqueDS.Font.mono(11))
+                    .help("Draw a geometric star pattern at the canvas size and use it as the source.")
+                    .popover(isPresented: $showsPattern, arrowEdge: .leading) {
+                        PatternSourcePopover(vm: vm) { showsPattern = false }
+                    }
                 if vm.sourceImage != nil {
                     Button("Remove") { vm.sourceImage = nil }
                         .buttonStyle(.plain).foregroundStyle(DashboardDS.muted2).font(TanqueDS.Font.mono(11))
@@ -1321,6 +1350,9 @@ struct Img2ImgMoodboardSection: View {
                     get: { vm.config.strength },
                     set: { vm.config.strength = ($0 * 100).rounded() / 100 }
                 ), in: 0...1, step: 0.01).tint(DashboardDS.brass)
+                if let source = vm.sourceImage, source === patternState.appliedImage {
+                    patternStrengthNote
+                }
             }
 
             // Inpainting group (parity Batch B). These apply to the mask painted
