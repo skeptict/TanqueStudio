@@ -63,13 +63,38 @@ final class ScoreFitterTests: XCTestCase {
         XCTAssertEqual(mixed.right[9], 0.5, accuracy: 1e-6)
     }
 
-    func testMixClamps() {
-        let mixed = ScoreFitter.mix(score: constant(0.9, count: 10), drawThings: constant(-0.9, count: 10), level: 1)
-        XCTAssertEqual(mixed.left[0], 0, accuracy: 1e-6)
-        let loud = ScoreFitter.mix(score: constant(0.9, count: 10), drawThings: constant(0.9, count: 10), level: 1)
-        XCTAssertEqual(loud.left.max(), 1)
+    func testMixScalesDownInsteadOfClipping() {
+        let cancel = ScoreFitter.mix(score: constant(0.9, count: 10), drawThings: constant(-0.9, count: 10), level: 1)
+        XCTAssertEqual(cancel.left[0], 0, accuracy: 1e-6)
+        // 0.9 + 0.9 = 1.8 everywhere: scaled to fit, not flattened at 1 with the shape lost.
+        var score = constant(0.9, count: 10)
+        score.left[5] = 0.45
+        let loud = ScoreFitter.mix(score: score, drawThings: constant(0.9, count: 10), level: 1)
+        XCTAssertEqual(loud.left.max()!, 1, accuracy: 1e-6)
+        XCTAssertEqual(loud.left[5], 1.35 / 1.8, accuracy: 1e-6, "relative levels survive")
         let low = ScoreFitter.mix(score: constant(-0.9, count: 10), drawThings: constant(-0.9, count: 10), level: 1)
-        XCTAssertEqual(low.right.min(), -1)
+        XCTAssertEqual(low.right.min()!, -1, accuracy: 1e-6)
+    }
+
+    func testMatchGainBringsDrawThingsToTheScoreLoudness() {
+        let gain = ScoreFitter.matchGain(score: constant(0.1, count: 100), drawThings: constant(0.02, count: 100))
+        XCTAssertEqual(gain, 5, accuracy: 1e-4)
+        // Louder Draw Things audio is brought down, too.
+        XCTAssertEqual(ScoreFitter.matchGain(score: constant(0.1, count: 100), drawThings: constant(0.4, count: 100)),
+                       0.25, accuracy: 1e-4)
+    }
+
+    func testMatchGainIsCappedAndLeavesSilenceAlone() {
+        XCTAssertEqual(ScoreFitter.matchGain(score: constant(0.5, count: 100), drawThings: constant(0.002, count: 100)),
+                       ScoreFitter.maxMatchGain)
+        XCTAssertEqual(ScoreFitter.matchGain(score: constant(0.5, count: 100), drawThings: constant(0.0005, count: 100)), 1)
+        XCTAssertEqual(ScoreFitter.matchGain(score: constant(0, count: 100), drawThings: constant(0.2, count: 100)), 1)
+    }
+
+    func testMatchGainMeasuresOnlyTheSharedLength() {
+        var dt = constant(0.02, count: 200)
+        for i in 100..<200 { dt.left[i] = 0.9; dt.right[i] = 0.9 }   // past the score's end
+        XCTAssertEqual(ScoreFitter.matchGain(score: constant(0.1, count: 100), drawThings: dt), 5, accuracy: 1e-4)
     }
 
     func testMixKeepsTheScoreLengthWhateverDrawThingsLengthIs() {

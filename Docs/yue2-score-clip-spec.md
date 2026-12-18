@@ -273,7 +273,12 @@ and verified against it first.
    - Plain **Export Series…** still writes the clip with its own audio.
    - This clip's own audio is quiet (RMS 0.021 against the loop's ~0.10), so at 40% it sits about 21 dB under the loop.
      That is the case phase 1 flagged for level-matching.
-   Not yet listened to by Ned.
+   - **Level-matched 2026-12-18 (Ned):** before the slider applies, `ScoreFitter.matchGain` scales Draw Things'
+     audio to the score's RMS (over their shared length; boost capped at +20 dB; a track under RMS 0.001 is left
+     alone), so **100% = as loud as the score** and 40% ≈ 8 dB under it on every clip. The mix now scales the whole
+     sum down when it peaks past ±1 instead of clamping. The record gains `drawThingsMatchGain`. Checked in the app
+     on a 175-frame clip (own audio RMS 0.013): match gain 7.81, fitted 3.13 = 0.4 × 7.81, clip 8.1 dB under the
+     loop (before: ~21 dB), peak 0.91. Tests 795 / 8 / 0.
 4. **Later, not scoped:**
    - **Clips timed to the music:** offer a frame count that makes a clip exactly N bars of
      the chosen loop (at 112 bpm a bar is 2.14 s, about 54 frames at LTX's 25 fps), snapped

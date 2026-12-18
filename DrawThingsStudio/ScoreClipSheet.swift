@@ -154,10 +154,9 @@ final class ScoreClipModel: Identifiable {
 
     private func yue2Soundtrack() -> ScoredSoundtrack? {
         guard hasScore, let score = yue2.excerpt() else { return nil }
-        let level = drawThings == nil ? 0 : Float(drawThingsLevel)
-        let mixed = ScoreFitter.mix(score: score, drawThings: drawThings, level: level)
+        let (mixed, levels) = mixDrawThings(under: score)
         var record = yue2.record
-        if drawThings != nil { record["drawThingsLevel"] = Double(level) }
+        record.merge(levels) { _, new in new }
         return ScoredSoundtrack(audio: ScoreFitter.track(mixed), label: label, record: record)
     }
 
@@ -167,8 +166,7 @@ final class ScoreClipModel: Identifiable {
         let source = part.source
         let loop = ScoreFitter.Stereo(mono: LoopScoreSource.render(
             document: document, source: source, duration: duration, startBar: startBar))
-        let level = drawThings == nil ? 0 : Float(drawThingsLevel)
-        let mixed = ScoreFitter.mix(score: loop, drawThings: drawThings, level: level)
+        let (mixed, levels) = mixDrawThings(under: loop)
 
         var record: [String: Any] = [:]
         let loopRecord = LoopScoreSource.Record(document: document, source: source, startBar: startBar)
@@ -176,9 +174,21 @@ final class ScoreClipModel: Identifiable {
            let object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] {
             record = object
         }
-        if drawThings != nil { record["drawThingsLevel"] = Double(level) }
+        record.merge(levels) { _, new in new }
 
         return ScoredSoundtrack(audio: ScoreFitter.track(mixed), label: label, record: record)
+    }
+
+    /// The score with Draw Things' audio mixed under it at the slider's level,
+    /// after matching its loudness to the score (so 100% = as loud as the score),
+    /// plus the record entries saying so. No Draw Things audio: the score alone.
+    private func mixDrawThings(under score: ScoreFitter.Stereo) -> (ScoreFitter.Stereo, [String: Any]) {
+        guard let drawThings else { return (score, [:]) }
+        let level = Float(drawThingsLevel)
+        guard level > 0 else { return (score, ["drawThingsLevel": 0.0]) }
+        let gain = ScoreFitter.matchGain(score: score, drawThings: drawThings)
+        let mixed = ScoreFitter.mix(score: score, drawThings: drawThings, level: level * gain)
+        return (mixed, ["drawThingsLevel": Double(level), "drawThingsMatchGain": Double(gain)])
     }
 
     /// What the export will say it did, e.g. "loop dusk loop 04 (chain, 68 bpm,
@@ -438,7 +448,7 @@ struct ScoreClipSheet: View {
                         .frame(width: 40, alignment: .trailing)
                 }
                 Text(model.drawThingsLevel > 0
-                     ? "Mixed under the score."
+                     ? "Mixed under the score; 100% is as loud as the score."
                      : "At 0% the score replaces the clip’s own audio.")
                     .font(TanqueDS.Font.mono(10.5))
                     .foregroundStyle(DashboardDS.muted2)

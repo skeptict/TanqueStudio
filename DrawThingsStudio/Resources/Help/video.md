@@ -44,7 +44,7 @@ The right-click menu also has **Reveal in Finder** and **Delete Series**, which 
   - **Cancel Job** (or the sheet's **Cancel**) cancels the job in YuE2. **Close, Keep Job** closes the sheet and leaves it running; its score turns up under **Use an existing score…** when it's done. Tanque Studio never deletes YuE2 jobs or songs.
   - YuE2's model weights are licensed **CC BY-NC 4.0**: scores are for non-commercial use only.
 
-Both sources share the rest of the sheet. When the clip has its own Draw Things audio (LTX), the **Draw Things audio** slider mixes it under the score; at 0% the score replaces it. **▶ Preview** plays exactly what will be exported. The finished movie's metadata records the source — the loop itself, or the YuE2 job, seed, style and excerpt — and the export message says which soundtrack it got.
+Both sources share the rest of the sheet. When the clip has its own Draw Things audio (LTX), the **Draw Things audio** slider mixes it under the score; at 0% the score replaces it. The clip's audio is first matched to the score's loudness, so 100% means as loud as the score and 40% sits clearly underneath, however quietly Draw Things rendered it. **▶ Preview** plays exactly what will be exported. The finished movie's metadata records the source — the loop itself, or the YuE2 job, seed, style and excerpt — and the export message says which soundtrack it got.
 
 ## Memory note
 

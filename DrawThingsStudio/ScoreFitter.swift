@@ -167,18 +167,60 @@ nonisolated enum ScoreFitter {
     /// The score, plus Draw Things' audio at `level` (0…1).
     ///
     /// At 0 the score simply replaces the clip's audio. Above 0 the two are
-    /// summed, Draw Things' side scaled by `level`, then clamped to ±1. The
-    /// result is always the score's length, which is the clip's: Draw Things'
-    /// track is cut or padded with silence to fit (LTX's runs a few ms short).
+    /// summed with Draw Things' side scaled by `level` (callers level-match it
+    /// first, see `matchGain`). If the sum peaks past ±1, the whole mix is scaled
+    /// down to fit rather than clipped. The result is always the score's length,
+    /// which is the clip's: Draw Things' track is cut or padded with silence to
+    /// fit (LTX's runs a few ms short).
     static func mix(score: Stereo, drawThings: Stereo?, level: Float) -> Stereo {
         guard let drawThings, level > 0 else { return score }
         var out = score
         let n = min(score.count, drawThings.count)
-        for i in 0..<n {
-            out.left[i] = max(-1, min(1, out.left[i] + drawThings.left[i] * level))
-            out.right[i] = max(-1, min(1, out.right[i] + drawThings.right[i] * level))
+        var peak: Float = 0
+        for i in 0..<score.count {
+            if i < n {
+                out.left[i] += drawThings.left[i] * level
+                out.right[i] += drawThings.right[i] * level
+            }
+            peak = max(peak, abs(out.left[i]), abs(out.right[i]))
+        }
+        if peak > 1 {
+            let scale = 1 / peak
+            for i in 0..<out.count {
+                out.left[i] *= scale
+                out.right[i] *= scale
+            }
         }
         return out
+    }
+
+    /// Below this RMS a track is treated as silence and never boosted: matching
+    /// it would only raise its noise floor.
+    static let silenceRMS: Float = 0.001
+    /// The most `matchGain` will boost Draw Things' audio: +20 dB.
+    static let maxMatchGain: Float = 10
+
+    /// The gain that brings Draw Things' audio to the score's loudness (RMS over
+    /// the length they share), so the slider means the same thing on every clip:
+    /// 100% is as loud as the score, whatever level Draw Things rendered at.
+    /// Measured 2026-12-18: an LTX clip at RMS 0.021 under a loop at 0.10 sat
+    /// ~21 dB down at 40% without this. Boost is capped at `maxMatchGain`; a
+    /// near-silent clip (or score) gets 1.
+    static func matchGain(score: Stereo, drawThings: Stereo) -> Float {
+        let n = min(score.count, drawThings.count)
+        let scoreRMS = rms(score, count: n), drawThingsRMS = rms(drawThings, count: n)
+        guard scoreRMS >= silenceRMS, drawThingsRMS >= silenceRMS else { return 1 }
+        return min(scoreRMS / drawThingsRMS, maxMatchGain)
+    }
+
+    /// RMS over both channels of the first `count` frames.
+    static func rms(_ stereo: Stereo, count: Int) -> Float {
+        guard count > 0 else { return 0 }
+        var sum: Double = 0
+        for i in 0..<count {
+            sum += Double(stereo.left[i] * stereo.left[i]) + Double(stereo.right[i] * stereo.right[i])
+        }
+        return Float((sum / Double(2 * count)).squareRoot())
     }
 
     // MARK: — Encode
