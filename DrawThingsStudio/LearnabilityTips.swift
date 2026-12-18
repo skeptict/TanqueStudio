@@ -11,6 +11,16 @@
 import SwiftUI
 import TipKit
 
+/// Arrow keys move through the Style Browser's grid and its preview sheet —
+/// shown inline above the grid (a popover tip there covers the filters).
+/// Invalidated the first time an arrow key is used there.
+struct StyleBrowserKeysTip: Tip {
+    var title: Text { Text("Browse with the keyboard") }
+    var message: Text? { Text("Use the arrow keys to move between styles and Return to open one large. There, the arrow keys keep flipping through the styles and Esc goes back to the grid.") }
+    var image: Image? { Image(systemName: "keyboard") }
+    var options: [any TipOption] { [Tip.MaxDisplayCount(1)] }
+}
+
 /// ⌥-drag pans in Paint / Crop / Color Draw — anchored on the canvas's
 /// shared edit-mode surface (`ZoomableEditSurface` in GenerateView.swift).
 struct OptionDragPanTip: Tip {

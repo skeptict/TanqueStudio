@@ -32,10 +32,14 @@ struct StoryFlowApprovalSheet: View {
             header
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("LIVE TEXT")
-                    .font(TanqueDS.Font.mono(9.5))
-                    .tracking(0.8)
-                    .foregroundStyle(DashboardDS.muted)
+                HStack(spacing: 4) {
+                    Text("LIVE TEXT")
+                        .font(TanqueDS.Font.mono(9.5))
+                        .tracking(0.8)
+                        .foregroundStyle(DashboardDS.muted)
+                    Spacer()
+                    TextBoxActions(text: $text, tint: DashboardDS.brass)
+                }
 
                 TextEditor(text: $text)
                     .font(TanqueDS.Font.mono(12))

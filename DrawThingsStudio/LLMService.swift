@@ -7,12 +7,17 @@ enum LLMProvider: String, CaseIterable, Codable {
     case ollama   = "ollama"
     case lmStudio = "lmStudio"
     case jan      = "jan"
+    /// Inco AI's Splash (github.com/incoai/splash): OpenAI-compatible on
+    /// `/v1/chat/completions` and `/v1/models`, auth off unless started with
+    /// `--api-key` (then Bearer). Binds 127.0.0.1 only unless `--host 0.0.0.0`.
+    case splash   = "splash"
 
     var displayName: String {
         switch self {
         case .ollama:   return "Ollama"
         case .lmStudio: return "LM Studio"
         case .jan:      return "Jan"
+        case .splash:   return "Splash"
         }
     }
 
@@ -21,6 +26,8 @@ enum LLMProvider: String, CaseIterable, Codable {
         case .ollama:   return "http://localhost:11434"
         case .lmStudio: return "http://localhost:1234"
         case .jan:      return "http://localhost:1337"
+        // 127.0.0.1, not localhost: Splash listens on IPv4 only, and its docs use this form.
+        case .splash:   return "http://127.0.0.1:8000"
         }
     }
 }
@@ -85,6 +92,12 @@ struct LLMService {
     /// In that case we test reachability via the root URL and return [] so the
     /// user can still enter model names manually. When an API key is provided
     /// Jan's /v1/models returns a proper model list.
+    /// How long a model-list fetch waits. It doubles as the reachability check behind
+    /// the MODEL row's status dot, and with URLSession's 60 s default an unreachable
+    /// LAN host left that dot grey for a minute (TCP gives up at 75 s). A server that
+    /// is up answers this in well under a second.
+    static let modelListTimeout: TimeInterval = 10
+
     static func fetchModels(baseURL: String, provider: LLMProvider, apiKey: String = "") async throws -> [String] {
         if provider == .jan {
             if apiKey.isEmpty {
@@ -92,7 +105,7 @@ struct LLMService {
                 let rootString = normalizedURL(baseURL, path: "", provider: provider)
                     .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                 guard let url = URL(string: rootString) else { throw LLMError.invalidURL }
-                _ = try await URLSession.shared.data(from: url)
+                _ = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: modelListTimeout))
                 return []
             } else {
                 // Key provided — try /v1/models with auth first, then without auth
@@ -101,7 +114,7 @@ struct LLMService {
                 guard let url = URL(string: urlString) else { throw LLMError.invalidURL }
 
                 // Attempt with Bearer auth
-                var authRequest = URLRequest(url: url)
+                var authRequest = URLRequest(url: url, timeoutInterval: modelListTimeout)
                 authRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
                 if let (data, resp) = try? await URLSession.shared.data(for: authRequest),
                    let code = (resp as? HTTPURLResponse)?.statusCode,
@@ -113,7 +126,7 @@ struct LLMService {
                 }
 
                 // Attempt without auth (some Jan configs serve model list unauthenticated)
-                if let (data, resp) = try? await URLSession.shared.data(from: url),
+                if let (data, resp) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: modelListTimeout)),
                    let code = (resp as? HTTPURLResponse)?.statusCode,
                    (200..<300).contains(code),
                    let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -128,7 +141,7 @@ struct LLMService {
 
         let urlString = normalizedURL(baseURL, path: "v1/models", provider: provider)
         guard let url = URL(string: urlString) else { throw LLMError.invalidURL }
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, timeoutInterval: modelListTimeout)
         if !apiKey.isEmpty {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         }
@@ -243,6 +256,10 @@ extension Notification.Name {
     static let tanqueNavigateToSettings = Notification.Name("tanqueStudio.navigateToSettings")
     /// Posted after a successful Settings → Test Connection so views can refresh DT inventory.
     static let tanqueDTConnectionVerified = Notification.Name("tanqueStudio.dtConnectionVerified")
+    /// Posted when a server preset is applied, so views drop the old server's inventory and reload.
+    static let tanqueDTServerChanged = Notification.Name("tanqueStudio.dtServerChanged")
+    /// Posted when an LLM preset is applied, so model pickers refetch from the new endpoint.
+    static let tanqueLLMServerChanged = Notification.Name("tanqueStudio.llmServerChanged")
     /// Posted when the LLM Operations folder changes so the Assist tab reloads operations.
     static let tanqueLLMOperationsFolderChanged = Notification.Name("tanqueStudio.llmOperationsFolderChanged")
 }

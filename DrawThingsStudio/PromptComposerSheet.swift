@@ -299,6 +299,7 @@ struct PromptComposerSheet: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .tanqueTextActions($vm.composition.proseDraft, tint: DashboardDS.brass)
 
             HStack(spacing: 8) {
                 Button(vm.composition.proseDraft.isEmpty ? "Write Prose" : "Rewrite") { writeProse() }

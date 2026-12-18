@@ -19,8 +19,23 @@ final class ScreenTransitionTests: XCTestCase {
         XCTAssertEqual(ScreenTransitionStyle.direction(from: .projects, to: .settings), .forward)
     }
 
+    /// The Style Browser sits between Project Browser and Labs, as in the top bar.
+    func testStyleBrowserSitsBetweenProjectsAndLabs() {
+        XCTAssertEqual(ScreenTransitionStyle.direction(from: .projects, to: .styleBrowser), .forward)
+        XCTAssertEqual(ScreenTransitionStyle.direction(from: .styleBrowser, to: .labs), .forward)
+        XCTAssertEqual(ScreenTransitionStyle.direction(from: .labs, to: .styleBrowser), .back)
+        XCTAssertEqual(ScreenTransitionStyle.direction(from: .styleBrowser, to: .focus), .back)
+    }
+
+    /// Palettes sits after the Style Browser and before Labs, as in the top bar.
+    func testPalettesSitsBetweenStyleBrowserAndLabs() {
+        XCTAssertEqual(ScreenTransitionStyle.direction(from: .styleBrowser, to: .palettes), .forward)
+        XCTAssertEqual(ScreenTransitionStyle.direction(from: .palettes, to: .labs), .forward)
+        XCTAssertEqual(ScreenTransitionStyle.direction(from: .labs, to: .palettes), .back)
+    }
+
     func testTheDashboardComesFirst() {
-        for mode in [DashboardMode.focus, .projects, .labs, .settings] {
+        for mode in [DashboardMode.focus, .projects, .styleBrowser, .palettes, .labs, .settings] {
             XCTAssertEqual(ScreenTransitionStyle.direction(from: .dashboard, to: mode), .forward)
             XCTAssertEqual(ScreenTransitionStyle.direction(from: mode, to: .dashboard), .back)
         }

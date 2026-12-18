@@ -64,10 +64,11 @@ enum RenderQueueExpander {
         axes: [AxisInput],
         basePrompt: String,
         baseConfigJSON: String,
-        baseSourceImageID: String? = nil
+        baseSourceImageID: String? = nil,
+        baseNegativePrompt: String = ""
     ) -> [ExpandedJob] {
         plan(axes: axes, basePrompt: basePrompt, baseConfigJSON: baseConfigJSON,
-             baseSourceImageID: baseSourceImageID).jobs
+             baseSourceImageID: baseSourceImageID, baseNegativePrompt: baseNegativePrompt).jobs
     }
 
     /// As `expand`, but also reports what the user should know before pressing
@@ -77,7 +78,8 @@ enum RenderQueueExpander {
         axes: [AxisInput],
         basePrompt: String,
         baseConfigJSON: String,
-        baseSourceImageID: String? = nil
+        baseSourceImageID: String? = nil,
+        baseNegativePrompt: String = ""
     ) -> ExpansionPlan {
         let active = axes.filter { !$0.values.isEmpty }
         let (combinations, warnings) = combos(active)
@@ -87,6 +89,11 @@ enum RenderQueueExpander {
             var config = DrawThingsGenerationConfig()
             if let dict = jsonDict(baseConfigJSON) {
                 StoryFlowEngine.mergeDict(dict, into: &config)
+            }
+            // The base negative box beats the config JSON's own negative, and a
+            // Negative Prompt axis beats both. Empty means "leave the config's".
+            if !baseNegativePrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                config.negativePrompt = baseNegativePrompt
             }
             var prompt = basePrompt
             var sourceImageID = baseSourceImageID
@@ -117,6 +124,37 @@ enum RenderQueueExpander {
         // Once per plan however many jobs it covers. Warns rather than blocks, as everywhere.
         let tilingWarning = tilesKrea ? [DrawThingsGenerationConfig.tiledDecodingCrashWarningForConfigs] : []
         return ExpansionPlan(jobs: jobs, warnings: warnings + tilingWarning)
+    }
+
+    // MARK: - Breakdown
+
+    /// How the job count comes about, e.g. `Prompt 3 × Steps 2 = 6 jobs`, with
+    /// paired axes shown as one factor: `(Source Image ⇄ Prompt) 3 × Seed 2 = 6 jobs`.
+    ///
+    /// The total alone (on the Expand button) can't tell you whether two axes
+    /// crossed or paired; this line can. `nil` with fewer than two active axes,
+    /// where there is nothing to explain.
+    static func breakdown(axes: [AxisInput]) -> String? {
+        let active = axes.filter { !$0.values.isEmpty }
+        guard active.count >= 2 else { return nil }
+
+        let paired = active.filter { $0.mode == .pair }
+        let pairLength = paired.map(\.values.count).min() ?? 0
+        var factors: [(label: String, count: Int)] = []
+        var insertedPaired = false
+        for axis in active {
+            if axis.mode == .pair, paired.count > 1 {
+                guard !insertedPaired else { continue }
+                insertedPaired = true
+                let names = paired.map(\.kind.displayName).joined(separator: " ⇄ ")
+                factors.append(("(\(names))", pairLength))
+            } else {
+                factors.append((axis.kind.displayName, axis.values.count))
+            }
+        }
+        let total = factors.reduce(1) { $0 * $1.count }
+        let product = factors.map { "\($0.label) \($0.count)" }.joined(separator: " × ")
+        return "\(product) = \(total) job\(total == 1 ? "" : "s")"
     }
 
     // MARK: - Combining axes

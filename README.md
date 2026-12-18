@@ -22,9 +22,9 @@ The app opens on a **Dashboard** home screen rather than dropping straight into 
 - **System card** — live Draw Things connection, LLM Assist status, storage used
 - **Quick Start** — preset prompts/models that jump straight into a fresh session
 - **Recent Generations** strip and **Projects** / **Labs** mini-lists
-- A persistent top nav (**Project Browser** · **Labs** · **Settings**) reachable from every screen, not just from the Dashboard
+- A persistent top nav (**Generate** · **Project Browser** · **Style Browser** · **Palettes** · **Labs** · **Settings**) reachable from every screen, not just from the Dashboard. A small dot beside **Generate** or **Style Browser** means work is still running there — an Assist request, or a style batch
 
-Opening a session (or clicking any image) enters a **Focus Room**: a full-bleed canvas + filmstrip below it, with all generation controls tucked into a single collapsible drawer on the right (Prompt, Assist, Model, Parameters, LoRAs, img2img & Moodboard, Actions) instead of stacked side panels. The feature set is the same one detailed below — same `GenerateViewModel`, same gRPC transport — just delivered through the drawer instead of dedicated left/right panels.
+Opening a session (or clicking any image) enters a **Focus Room**: a full-bleed canvas + filmstrip below it, with all generation controls tucked into a single collapsible drawer on the right (Prompt, Assist, then Model, LoRAs, Canvas Size, Parameters, Hires Fix and Tiling in the order Draw Things' own settings sidebar uses, then img2img & Moodboard and Actions) instead of stacked side panels. The feature set is the same one detailed below — same `GenerateViewModel`, same gRPC transport — just delivered through the drawer instead of dedicated left/right panels.
 
 ---
 
@@ -104,6 +104,35 @@ Browse Draw Things project databases directly from the app.
 
 ---
 
+### Style Browser
+
+A library of 414 art-style prompts across ten traditions (Photography, 3D Render, Anime, Painting, Drawing, Comics, Cover Art, Cartoon, Digital Painting, Design), shown as a grid of preview cards rendered with *your* subject — a native take on [clio-style-preview](https://github.com/lumenastrum/clio-style-preview), whose web gallery uses a single fixed subject.
+
+- A **set** is one subject, rendered with a snapshot of the Generate session's model and settings and one shared seed, so the previews compare like for like. New subject or new settings → new set; old sets stay browsable
+- Describe the subject only — no "photo of" or "oil painting of". Every style brings its own medium
+- Its own section in the top bar, beside Generate and Project Browser, and a tile on the Dashboard
+- Render one card, a filtered section, or the whole library; pause, resume, or cancel; a style that fails never stops the rest. A batch keeps running when you go to another section, and the top bar shows a dot beside **Style Browser** while it renders or sits paused
+- Each preview is a PNG with its prompt and config embedded in Draw Things' own format. Dragging it onto Draw Things' canvas brings in the image only; to load its settings too, open it in Draw Things with **Select From Files**. Copy the style or the full prompt, re-render, or **Send to Generate** to carry the prompt, model, size and seed to the Focus Room
+- Previews live in the app's own Application Support folder — they never appear in Recent Generations or the filmstrip
+- Star styles into **Favorites** or your own named **collections**, then filter the grid to one and render just that
+- **Keyboard**: the arrow keys move a highlight across the grid and Return or Space opens it; in a preview, ← and → (or ‹ ›) flip through the grid's styles in its order and filters, stopping at the ends. Text fields keep their arrow keys
+- **Your own styles**: add a style (name, category, style paragraph), edit any style, hide bundled ones, and filter to **Mine** or **Hidden**. Your changes live in `user-styles.json`, kept apart from the bundled library, which is never written. **Revert to original** undoes one edit; **Restore default styles** undoes them all. A card whose paragraph changed since it was rendered says so
+
+---
+
+### Palettes
+
+Sanzo Wada's *A Dictionary of Color Combinations* — 159 colours in 348 palettes of two, three or four — as a grid of swatch strips, plus palettes of your own.
+
+- Filter by colour count, swatch book (Wada's six) and colour name; hover a card for its colour names
+- Click a colour for its name, book and **HEX / RGB / CMYK / LAB**, each with Copy. CMYK is the book's own print value; LAB is CIE L\*a\*b\* (D50)
+- **Send to…** draws the palette as colour blocks and puts it on Generate's **moodboard** (a square reference image) or **img2img source** (Generate's own size; it appears in the img2img & Moodboard section, not on the main canvas). Pick **Bands Across** (side by side, as the palette page shows them) or **Bands Stacked** (one above the other); the layout steers an img2img render
+- **Star** palettes: starred ones come first, and **Starred only** shows just them
+- **Your own palettes**: 2–6 colours, each set with RGB, HSB or LAB sliders or a hex code; or **Copy to edit** any Wada palette. Saved in `palettes.json` in Application Support; filter to **Mine**
+- **Extract Palette** from an image — in Generate's Actions, the filmstrip's right-click menu, the Project Browser's detail panel and the Library's detail panel. Finds the image's 2–6 main colours (k-means in LAB) and the closest Wada palette, then opens the colours in the editor or jumps to that palette
+
+---
+
 ### StoryFlow (Labs)
 
 A visual workflow editor for authoring Draw Things automation without hand-writing JSON.
@@ -146,18 +175,6 @@ Batch rendering across a matrix of prompts, models, LoRAs, and settings — the 
 - Run, pause between jobs, and resume; a job that fails (unknown model, a server hiccup) never aborts the ones after it
 - Every job's config and prompt are captured as a full standalone snapshot, so a row stays reproducible even after the axes that produced it change
 
-### Style Browser (Labs)
-
-A library of 414 art-style prompts across ten traditions (Photography, 3D Render, Anime, Painting, Drawing, Comics, Cover Art, Cartoon, Digital Painting, Design), shown as a grid of preview cards rendered with *your* subject — a native take on [clio-style-preview](https://github.com/lumenastrum/clio-style-preview), whose web gallery uses a single fixed subject.
-
-- A **set** is one subject, rendered with a snapshot of the Generate session's model and settings and one shared seed, so the previews compare like for like. New subject or new settings → new set; old sets stay browsable
-- Describe the subject only — no "photo of" or "oil painting of". Every style brings its own medium
-- Render one card, a filtered section, or the whole library; pause, resume, or cancel; a style that fails never stops the rest. A batch keeps running if you leave Labs
-- Each preview is a PNG with its prompt and config embedded in Draw Things' own format. Dragging it onto Draw Things' canvas brings in the image only; to load its settings too, open it in Draw Things with **Select From Files**. Copy the style or the full prompt, re-render, or **Send to Generate** to carry the prompt, model, size and seed to the Focus Room
-- Previews live in the app's own Application Support folder — they never appear in Recent Generations or the filmstrip
-- Star styles into **Favorites** or your own named **collections**, then filter the grid to one and render just that
-
----
 
 ### Settings
 
@@ -220,8 +237,8 @@ DrawThingsStudio/
 │   └── AppSettings.swift              # @Observable settings singleton (UserDefaults)
 │
 ├── Dashboard (default navigation as of v0.9.25)
-│   ├── DashboardRootView.swift        # WindowGroup root: mode switch (dashboard/focus/projects/labs/settings)
-│   ├── DashboardTopBar.swift          # Wordmark, breadcrumb, persistent Project Browser/Labs/Settings nav
+│   ├── DashboardRootView.swift        # WindowGroup root: mode switch (dashboard/focus/projects/styleBrowser/labs/settings)
+│   ├── DashboardTopBar.swift          # Wordmark, breadcrumb, persistent nav with a running-work dot
 │   ├── DashboardHomeView.swift        # Continue/System/Quick Start/Recent Generations/Projects+Labs cards
 │   ├── FocusRoomView.swift            # Full-bleed canvas + filmstrip; Paint/Crop/Color-Draw edit modes, scrubber
 │   ├── DashboardFocusPanels.swift     # Focus Room's accordion drawer (Prompt/Assist/Model/Parameters/LoRAs/img2img/Actions)
@@ -230,6 +247,7 @@ DrawThingsStudio/
 │
 ├── Generate (business logic; the UI lives in the Dashboard/Focus Room above)
 │   ├── GenerateViewModel.swift        # @MainActor @Observable ViewModel — the app's single Generate session
+│   ├── AssistController.swift         # Assist's state and running request, root-owned so a run outlives Generate
 │   ├── ConfigPickerSheet.swift        # "Saved Configs" sheet: bundled community presets + imported custom_configs.json
 │   ├── GalleryStripView.swift         # Resizable gallery column
 │   └── ImageStorageManager.swift      # Writes PNG + thumbnail, creates TSImage
@@ -238,6 +256,27 @@ DrawThingsStudio/
 │   ├── DTProjectDatabase.swift        # SQLite + FlatBuffer reader
 │   ├── DTProjectBrowserView.swift     # 3-column HSplitView browser
 │   └── DTProjectBrowserViewModel.swift
+│
+├── Style Browser
+│   ├── Resources/StyleLibrary/clio-styles.json  # Upstream styles.json, unmodified (414 styles)
+│   ├── StyleLibrary.swift             # Library loading, sections, prompt template, filenames
+│   ├── StyleLibraryOverlay.swift      # Your added, edited and hidden styles over the bundled library
+│   ├── StyleGridNavigation.swift      # Arrow-key moves through the grid and the preview sheet
+│   ├── StyleBrowserStore.swift        # Sets on disk: set.json, images/, thumbs/
+│   ├── StyleBrowserController.swift   # Sequential per-style renders, pause/resume/cancel
+│   ├── StyleBrowserView.swift         # Set bar, filters, card grid, detail sheet
+│   └── StyleEditorSheet.swift         # Add or edit a style
+│
+├── Palettes
+│   ├── Resources/Palettes/wada-colors.json  # mattdesl/dictionary-of-colour-combinations colors.json, unmodified
+│   ├── PaletteModels.swift            # Palette types, Wada loader, colour maths (hex/HSB/CMYK/LAB)
+│   ├── PaletteBrowserController.swift # Filters, stars, your palettes
+│   ├── PaletteBrowserView.swift       # Grid, colour panel, Send to
+│   ├── PaletteEditorSheet.swift       # Make or edit a palette with sliders
+│   ├── PaletteStore.swift             # palettes.json
+│   ├── PaletteImage.swift             # A palette drawn as colour blocks
+│   ├── PaletteExtractor.swift         # k-means extraction, nearest Wada palette
+│   └── PaletteExtractSheet.swift      # Extract Palette from an image
 │
 ├── StoryFlow (Labs)
 │   ├── StoryFlowEngine.swift          # Accumulator engine: config + prompt, Loop/EndLoop, canvas ops
@@ -266,13 +305,6 @@ DrawThingsStudio/
 │   ├── RenderQueueExpander.swift      # Pure matrix → job-list expansion (axes × base config/prompt)
 │   ├── RenderQueueController.swift    # Runs pending jobs, one direct render call per job
 │   └── RenderQueueView.swift          # Base config, axis editor, job list (prune/reorder/pause/run)
-│
-├── Style Browser (Labs)
-│   ├── Resources/StyleLibrary/clio-styles.json  # Upstream styles.json, unmodified (414 styles)
-│   ├── StyleLibrary.swift             # Library loading, sections, prompt template, filenames
-│   ├── StyleBrowserStore.swift        # Sets on disk: set.json, images/, thumbs/
-│   ├── StyleBrowserController.swift   # Sequential per-style renders, pause/resume/cancel
-│   └── StyleBrowserView.swift         # Set bar, filters, card grid, detail sheet
 │
 ├── Settings
 │   └── SettingsView.swift
@@ -320,6 +352,12 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 
 ### Completed
 
+- [x] **Save Source leaves unchanged files alone** — 0.9.55. Cast & Staging's Save Source skips a file whose JSON on disk already matches what it would write, so the hand formatting of the file you didn't edit survives. Guarded by a test that hand-formats `configs.json`, saves a cast edit, and checks the file byte for byte
+- [x] **In-app updates (Sparkle)** — 0.9.54. Tanque Studio checks for a newer GitHub release on launch and from **Check for Updates…** under About, shows the release notes, then downloads, installs and relaunches on the user's OK. The appcast is signed and hosted with each GitHub release, and the updater works inside the app sandbox. Settings → Updates controls automatic checks and downloads. The first real update from GitHub happens with 0.9.55
+- [x] **Assist keeps running in the background** — 0.9.54. An Assist operation started in Generate keeps running when you leave Generate or collapse the Assist section, and its result or error is waiting when you come back. Its state lives in a root-owned controller, with a Stop button and a running dot beside Generate in the top bar
+- [x] **Style Browser as a main section** — 0.9.54. Out of Labs and into the top bar beside Generate and Project Browser, with its own breadcrumb, Dashboard tile, Help topic and place in the screen-transition order. A batch keeps running across sections
+- [x] **Your own styles in the Style Browser** — 0.9.54. Add, edit and remove styles (name, style paragraph, category), stored as an overlay on top of the bundled clio-style-preview library, which stays byte for byte as shipped. Revert one edited style, or restore all the defaults; your styles are badged and filterable. Old rendered sets keep loading because bundled styles keep their name as their ID
+- [x] **Arrow keys in the Style Browser** — 0.9.54. Move a highlight across the grid with the arrow keys and open it with Return or Space; in the preview sheet, ← and → flip to the previous and next style in the grid's order and filters, stopping at the ends, with small ‹ › buttons too. Text fields keep their arrow keys
 - [x] **README screenshots** — Dashboard, Focus Room, DT Project Browser, and Render Queue, captured against a real project and a real video series so the shots show grouped clips and a populated job list rather than empty states. Unblocked by granting Screen Recording permission to Claude, the app hosting this project's coding sessions — the demo GIF is the one piece still open, see Backlog
 - [x] **StoryFlow 260723 Phase 3 — native execution** — `concat`, `wildcard` and `sweep` (stateful loop/once/shuffle/random trackers), `size`, `frames`, `negPrompt`, `adaptSize`, `moodboardWeights`, `moodboardRemove`, `inpaintTools`, `framesDialog`, and a human-in-the-loop `approve` sheet all run in-app with no DT script. Adopts the `concat` accumulator semantics, which retires the export re-emit hack
 - [x] **StoryFlow 260723 Phase 2** — the 34-entry instruction schema table, a generic step card that renders any entry, and the exit criterion: a Tanque Studio-authored project run in Draw Things' own pipeline
@@ -392,11 +430,14 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 - [x] **Cast & Staging (Labs) — authoring a two-phase project without hand-writing JSON** — a cast table and a staging panel over a project folder's `bible.json` + `configs.json`, emitting the StoryFlow project and its Draw Things instruction array from them. The design decision underneath it is that the bible stays canonical and the emitted `.json` stays a build artifact: there is no editor for the emitted project, because hand-editing it is the only way this format's two silent failures get in. Validation ports every check into the panel, and a failure blocks emission rather than warning, since each one produces a finished, plausible-looking, wrong set of renders. The Python generator stays as the headless path and the fixture writer, pinned to the Swift emitter by a test that compares the emitted files **byte for byte** — a structural comparison would pass while the two disagreed on key order inside a wildcard's value string, and that string is the artifact
 - [x] **Video handling — the general pass** — closes out the item. The two open scoping questions (a wider look at series outside the DT Project Browser; whether "expandable in place" from spec §7 is still wanted) were reviewed and dropped — the concerns they were tracking are already addressed by the clip playback, detail scrubber, and grouped browser cells shipped earlier. The one concretely-scoped piece — `VideoAssembler.swift`, the frame scrubber, the Export Frames/Export Video/Delete Series menu items, and `numFrames`'s clamping — is done: exported movies now embed the same DT-compatible metadata JSON a still PNG carries (the plumbing existed, neither call site was passing it); GenerateView's and FocusRoomView's near-identical scrubbers are now one shared `SeriesScrubberView`; "Export Video" is "Export Movie" everywhere, matching the DT Project Browser's existing vocabulary, and "Delete Series" states its frame count consistently; StoryFlow's word-count-derived frame count is capped at 257, Draw Things' own UI ceiling, while Generate's free-form field and JSON-paste path stay deliberately uncapped
 
+- [x] **Palettes** — unreleased. A top-bar section after Style Browser for Sanzo Wada's 348 colour combinations (bundled from mattdesl/dictionary-of-colour-combinations, MIT): filters, colour values with Copy, Send to Generate's moodboard or canvas as a colour-block image, stars, palettes of your own with RGB/HSB/LAB sliders, and Extract Palette from an image with the closest Wada match by LAB distance
+
 ### Upcoming
 
-- [ ] **Score this clip** — give a clip a soundtrack from a TanqueLoops loop (first) or a YuE2 song (second), mixed with or replacing Draw Things' own audio. Spec: `Docs/yue2-score-clip-spec.md`. Phase 0 is next: add the published `TanqueLoopsCore` package and the loop source
-- [ ] **Pattern source (TanquePatterns)** — queued after Score this clip phase 0. Generate a geometric pattern (TanquePatterns2's parametric star and hexagon engine, as a pinned package) at the canvas size and use it as Generate's source image. Tested 2026-11-04 on Krea 2 Turbo with one seed: Draw Things turns the pattern into convincing inlay or carved wood at strength **0.85–0.9**; it returns the pattern almost unchanged at 0.7, and the geometry is gone by 0.95. The pattern's colours steer the material: grey lines on white at 0.9 gave white marble with lapis and brass on the same grid, while gold on black forced a dark image whatever the prompt said. So it needs ground and line colour controls and a default strength around 0.85–0.9, and no ControlNet. TanquePatterns2 first needs a licence and a version tag
-- [ ] **Cast & Staging: preserve the source files' own formatting on save** — `bible.json` and `configs.json` are hand-authored documents carrying long `_schema` prose blocks, and writing them back through a structured serializer normalizes their whitespace: blank lines between blocks go, inline objects expand. Content, keys and key order are byte-identical either way (asserted by `testSavingAnUntouchedDocumentChangesNothing`) — only the hand-alignment changes, about 22 cosmetic lines on `configs.json`. Emitting a project doesn't touch the source files at all; this only bites on **Save Source**. Fixing it means editing the source text in place rather than re-emitting the document
+- [ ] **Score this clip** — give a clip a soundtrack from a TanqueLoops loop (first) or a YuE2 song (second), mixed with or replacing Draw Things' own audio. Spec: `Docs/yue2-score-clip-spec.md`. Phases 0–2 are built on the `feature/score-this-clip` branch but not merged: the TanqueLoops loop source (phase 0), the Score sheet with `ScoreFitter` and scored movie export (phase 1), and the YuE2 source with live progress and takes filed per clip (phase 2). Next: bring the branch up to date with `main`, then listen to a scored export of each kind before merging
+- [ ] **Custom Style Browser categories** — follow-up to your own styles (shipped in 0.9.54): your own categories alongside the bundled ten. The overlay file already has room for a category list, so this needs no migration
+- [ ] **Pattern source (TanquePatterns)** — queued after Score this clip. Generate a geometric pattern (TanquePatterns2's parametric star and hexagon engine, as a pinned package) at the canvas size and use it as Generate's source image. Tested 2026-11-04 on Krea 2 Turbo with one seed: Draw Things turns the pattern into convincing inlay or carved wood at strength **0.85–0.9**; it returns the pattern almost unchanged at 0.7, and the geometry is gone by 0.95. The pattern's colours steer the material: grey lines on white at 0.9 gave white marble with lapis and brass on the same grid, while gold on black forced a dark image whatever the prompt said. So it needs ground and line colour controls and a default strength around 0.85–0.9, and no ControlNet. TanquePatterns2 first needs a licence and a version tag
+- [ ] **Cast & Staging: keep the formatting inside an edited source file** — since 0.9.55, **Save Source** leaves a file whose content didn't change exactly as it was, so a cast-only edit no longer touches `configs.json`. A file you did edit is still rewritten through the structured serializer, which normalizes its whitespace (blank lines between blocks go, inline objects expand); content, keys and key order are unchanged. Fixing that means editing the source text in place rather than re-emitting the document
 
 **Dropped, not deferred**: promptInstruction's "replace mode" toggle. StoryFlow already has a standalone **Clear Prompt** instruction (`WorkflowStepType.clearPrompt`), and Story Studio's own compiler already uses exactly this composition — a Clear Prompt step immediately before a scene's prompt — to reset rather than append. A toggle would just be a second way to do what two existing instructions already do. One real caveat carried forward: Clear Prompt runs correctly in TanqueStudio's own engine but is silently dropped on export to DT's actual pipeline format (`StoryFlowProjectCodec.swift:350` — DT only clears its accumulator as a side effect of an empty-prompt render), so a TS-authored "replace" sequence won't round-trip its clearing behavior back into DT's own scripting tool. Pre-existing limitation, unaffected by this decision either way.
 
@@ -405,8 +446,13 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 - [ ] **README demo GIF** — a short GIF of one real workflow end to end. The four stills (Dashboard, Focus Room, DT Project Browser, Render Queue) are done — Screen Recording permission was granted to Claude 2026-08-01, `screencapture` works fine now
 - [ ] StoryFlow: native `interrogate` execution — needs `LLMService` extended with a multimodal call (Ollama's `images` field or an OpenAI-compatible `image_url` content part) plus making `interrogate` authorable (currently deliberately excluded from the instruction schema). Separable second piece after `enhance` ships
 - [ ] StoryFlow: remaining Vision-framework ops — `maskBody` (no single Vision API covers per-body-part segmentation), `depthExtract`/`depthCanvas`/`depthToCanvas` (fidelity risk vs. DT's own depth model), `poseExtract` (Vision's joint names need mapping to DT's undocumented pose JSON shape), `askZoom`/`maskAsk` (actually gated on the same multimodal-LLM gap as `interrogate`, not Vision-framework work)
-- [ ] Gallery collections / organization
+- [ ] **Style Browser: Reveal in Finder** on a rendered card's right-click menu. Reveals the full-size render, not its thumbnail. Renders live inside the app's own container (`~/Library/Containers/…/Application Support`), so Finder opens a deep Library folder; and a render renamed or moved there leaves a blank card, since the set records each file by relative path
+- [ ] **Labs → Library** — an image library over folders of images (Draw Things output first, any images after): projects, metadata search, and AI tagging against a lexicon you edit. Replaces the old "Gallery collections / organization" item. Plan: `Docs/library-plan.md`
 - [ ] Soft-edged inpaint brush (mask transport is binary today)
+- [ ] **Palettes: palette into prompt** — append the palette's colour names to the Generate prompt
+- [ ] **Palettes: export the colour-block image** — save the image Send to already draws (for img2img or an edit model elsewhere) as a PNG
+- [ ] **Palettes: layout pages** — use a palette for page backgrounds and lettering
+- [ ] **Generate's right sidebar** — redesign it to match Draw Things' own right sidebar layout more closely (Ned's ask, 2026-12-12)
 
 ---
 
@@ -423,6 +469,8 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 - [dtm](https://github.com/kcjerrell/dtm) by KC Jerrell — FlatBuffer schemas and database parsing approach that informed the DT Project Browser; its clip playback design (decode once, blit one frame per display tick, index derived from elapsed time); and its `.mp4` export, which is where the audio-tensor layout, the AAC and BT.709 choices, and embedding the generation config in the exported file all come from. dtm reaches those through `ffmpeg` and Tanque Studio uses AVFoundation, so no code is shared — what was borrowed is the knowledge of what to do
 - The Style Browser's library of 414 style prompts was compiled by u/Dear-Spend-2865 and is used with credit as requested
 - [clio-style-preview](https://github.com/lumenastrum/clio-style-preview) by lumenastrum (MIT) — the curated `styles.json`, its prompt template, and the idea of a style gallery rendered from it
+- [dictionary-of-colour-combinations](https://github.com/mattdesl/dictionary-of-colour-combinations) by Matt DesLauriers (MIT) — the colours and palettes of Sanzo Wada's *A Dictionary of Color Combinations* behind the Palette Browser, bundled from commit `c142bd0bc804`
+- **Third-party licenses** — the license text and NOTICE file of every bundled package and resource are in [`THIRD_PARTY_NOTICES.txt`](DrawThingsStudio/Resources/THIRD_PARTY_NOTICES.txt) (generated by `Scripts/make_notices.py`) and in the app under Tanque Studio → Acknowledgements… and Settings → About
 
 ## License
 

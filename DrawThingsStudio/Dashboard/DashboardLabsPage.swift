@@ -13,10 +13,10 @@ struct DashboardLabsPage: View {
     /// Switch the app to the Focus Room. Story Studio calls this immediately
     /// after populating `generateVM`.
     let onNavigateToGenerate: () -> Void
+    /// Opens the Style Browser on a new set with this subject (Writing Desk).
+    var onSendToStyleBrowser: (String) -> Void = { _ in }
     /// Owned by DashboardRootView: this page is rebuilt every time Labs is
-    /// entered, and a style batch has to outlive that.
-    let styleBrowser: StyleBrowserController
-    /// Root-owned for the same reason.
+    /// entered, and a running queue has to outlive that.
     let renderQueue: RenderQueueController
     /// Held by DashboardRootView so Labs reopens on the tab it was left on —
     /// this page itself is rebuilt on every visit.
@@ -30,7 +30,15 @@ struct DashboardLabsPage: View {
         case castStaging = "Cast & Staging"
         case storyStudio = "Story Studio"
         case renderQueue = "Render Queue"
-        case styleBrowser = "Style Browser"
+        case library = "Library"
+        case writingDesk = "Writing Desk"
+
+        /// The tabs to offer. Writing Desk is built on `RealityView`, which
+        /// needs macOS 15, so it is left out on macOS 14.
+        static var available: [LabsTab] {
+            if #available(macOS 15, *) { return allCases }
+            return allCases.filter { $0 != .writingDesk }
+        }
     }
 
     var body: some View {
@@ -73,10 +81,17 @@ struct DashboardLabsPage: View {
                                     onNavigateToGenerate: onNavigateToGenerate)
                 case .renderQueue:
                     RenderQueueView(controller: renderQueue)
-                case .styleBrowser:
-                    StyleBrowserView(controller: styleBrowser,
-                                     generateVM: generateVM,
-                                     onNavigateToGenerate: onNavigateToGenerate)
+                case .library:
+                    LibraryView(generateVM: generateVM, onNavigateToGenerate: onNavigateToGenerate)
+                case .writingDesk:
+                    if #available(macOS 15, *) {
+                        WritingDeskView(
+                            onSendToGenerate: { prompt in
+                                generateVM.prompt = prompt
+                                onNavigateToGenerate()
+                            },
+                            onSendToStyleBrowser: onSendToStyleBrowser)
+                    }
                 }
             }
         }
@@ -85,7 +100,7 @@ struct DashboardLabsPage: View {
 
     private var pillTabs: some View {
         HStack(spacing: 2) {
-            ForEach(LabsTab.allCases, id: \.self) { tab in
+            ForEach(LabsTab.available, id: \.self) { tab in
                 let active = tab == selectedTab
                 // Padding and fill live inside the label: applied to the Button
                 // itself they sat outside its hit area, so only the text responded.

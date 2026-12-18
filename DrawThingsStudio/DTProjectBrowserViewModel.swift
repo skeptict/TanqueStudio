@@ -102,6 +102,33 @@ final class DTProjectBrowserViewModel {
         }.value
     }
 
+    /// Writes one row to a file the user named, in `format`, and says what happened.
+    ///
+    /// `url` already carries the right extension: the save panel sets it from the
+    /// format. JPEG is the stored preview byte for byte, PNG the full-size image.
+    func exportFrame(rowid: Int64, label: String, format: DTImageExportFormat, to url: URL) async -> String {
+        guard let projectURL = selectedProject?.url else { return "No project is open." }
+        let tally = await Task.detached(priority: .userInitiated) { () -> ExportTally in
+            guard let db = DTProjectDatabase(fileURL: projectURL) else {
+                return ExportTally(error: Self.cannotOpenDatabase)
+            }
+            guard let entry = db.fetchEntries(rowids: [rowid])[rowid] else {
+                return ExportTally(skipped: 1)
+            }
+            var tally = ExportTally()
+            Self.writeImage(entry, db: db, format: format,
+                            to: url.deletingPathExtension(), tally: &tally)
+            return tally
+        }.value
+
+        if let error = tally.error { return error }
+        if tally.images == 0 { return "Could not write \(label) to \(url.lastPathComponent)." }
+        if tally.previewFallbacks > 0 {
+            return "Wrote \(label) to \(url.lastPathComponent) from Draw Things' stored preview — the project has no full-size data for it."
+        }
+        return "Wrote \(label) to \(url.lastPathComponent)."
+    }
+
     /// The rowid of one frame of a clip, or of the still itself.
     ///
     /// Clamped rather than trapping: the scrubber's index and the loaded frame list
@@ -333,6 +360,7 @@ final class DTProjectBrowserViewModel {
 
         projects = allProjects.sorted { $0.modifiedDate > $1.modifiedDate }
         projectsByFolder = Dictionary(grouping: projects, by: \.folderName)
+        selectedProjectIDs.formIntersection(projects.map(\.id))
     }
 
     // MARK: - Entry Loading
@@ -418,6 +446,119 @@ final class DTProjectBrowserViewModel {
     func loadMore() {
         guard !isLoading, hasMoreEntries else { return }
         loadNextPage()
+    }
+
+    // MARK: - Project Selection & Export
+
+    /// Projects picked for export. Separate from `selectedProject`, which is the one
+    /// open in the grid: ⌘-click adds to this set without opening anything.
+    var selectedProjectIDs: Set<URL> = []
+    private var projectSelectionAnchor: URL?
+
+    /// Finder-style click handling. `visibleOrder` is the list as drawn (collapsed
+    /// folders left out), which is what a shift-click range means.
+    func clickProject(_ project: DTProjectInfo, command: Bool, shift: Bool, visibleOrder: [DTProjectInfo]) {
+        if shift, let anchor = projectSelectionAnchor,
+           let a = visibleOrder.firstIndex(where: { $0.id == anchor }),
+           let b = visibleOrder.firstIndex(where: { $0.id == project.id }) {
+            let range = Set(visibleOrder[min(a, b)...max(a, b)].map(\.id))
+            selectedProjectIDs = command ? selectedProjectIDs.union(range) : range
+            return
+        }
+        if command {
+            // The open project counts as selected until the user says otherwise.
+            if selectedProjectIDs.isEmpty, let open = selectedProject { selectedProjectIDs = [open.id] }
+            if selectedProjectIDs.contains(project.id) { selectedProjectIDs.remove(project.id) }
+            else { selectedProjectIDs.insert(project.id) }
+            projectSelectionAnchor = project.id
+            return
+        }
+        selectedProjectIDs = [project.id]
+        projectSelectionAnchor = project.id
+        if selectedProject != project { selectProject(project) }
+    }
+
+    func selectAllProjects(visibleOrder: [DTProjectInfo]) {
+        selectedProjectIDs = Set(visibleOrder.map(\.id))
+    }
+
+    /// Selected projects in list order.
+    func projectsForExport(visibleOrder: [DTProjectInfo]) -> [DTProjectInfo] {
+        visibleOrder.filter { selectedProjectIDs.contains($0.id) }
+    }
+
+    struct ProjectExportRun {
+        let folder: URL
+        let total: Int
+        var index = 0
+        var currentName = ""
+        var results: [DTProjectExportResult] = []
+        var finished = false
+        var cancelRequested = false
+    }
+
+    var projectExportRun: ProjectExportRun?
+    private nonisolated(unsafe) var projectExportTask: Task<Void, Never>?
+    /// The folder the user picked, held open for the run and its summary.
+    private var projectExportScope: URL?
+
+    /// Creates `DT-export-YYYY-MM-DD` (or `… (2)`) inside `parent` and copies each
+    /// project there, one at a time, off the main actor.
+    func startProjectExport(_ projects: [DTProjectInfo], into parent: URL) {
+        guard projectExportRun == nil, !projects.isEmpty else { return }
+        if parent.startAccessingSecurityScopedResource() { projectExportScope = parent }
+
+        let folder = DTProjectExporter.uniqueURL(named: DTProjectExporter.exportFolderName(), in: parent)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        } catch {
+            exportSummary = "Could not create \(folder.lastPathComponent): \(error.localizedDescription)"
+            endProjectExportAccess()
+            return
+        }
+
+        projectExportRun = ProjectExportRun(folder: folder, total: projects.count)
+        projectExportTask = Task {
+            for (i, project) in projects.enumerated() {
+                if Task.isCancelled {
+                    for rest in projects[i...] {
+                        var r = DTProjectExportResult(projectName: rest.name,
+                                                      originalBytes: DTProjectExporter.fileSize(rest.url)
+                                                        + DTProjectExporter.fileSize(URL(fileURLWithPath: rest.url.path + "-wal")))
+                        r.error = "Cancelled — not exported"
+                        self.projectExportRun?.results.append(r)
+                    }
+                    break
+                }
+                self.projectExportRun?.index = i + 1
+                self.projectExportRun?.currentName = project.name
+                // Detached work is not cancelled with this task, so Cancel lets the
+                // current file finish rather than leaving half a database behind.
+                let source = project.url
+                let result = await Task.detached(priority: .userInitiated) {
+                    DTProjectExporter.export(source: source, into: folder)
+                }.value
+                self.projectExportRun?.results.append(result)
+            }
+            self.projectExportRun?.finished = true
+        }
+    }
+
+    func cancelProjectExport() {
+        projectExportRun?.cancelRequested = true
+        projectExportTask?.cancel()
+    }
+
+    /// Closes the summary and drops the folder grant.
+    func dismissProjectExport() {
+        projectExportRun = nil
+        projectExportTask = nil
+        endProjectExportAccess()
+    }
+
+    private func endProjectExportAccess() {
+        projectExportScope?.stopAccessingSecurityScopedResource()
+        projectExportScope = nil
     }
 
     // MARK: - Selection & Bulk Export
@@ -572,7 +713,8 @@ final class DTProjectBrowserViewModel {
 
     /// Writes the project to `folder` in the shape `mode` describes. `.selected`
     /// exports the checked cells; `.all` exports every cell in the project.
-    func startExport(_ scope: ExportScope, mode: DTSeriesExportMode, to folder: URL) {
+    func startExport(_ scope: ExportScope, mode: DTSeriesExportMode,
+                     format: DTImageExportFormat = .jpeg, to folder: URL) {
         guard let project = selectedProject, !isExporting else { return }
         let url = project.url
         let baseName = project.name.replacingOccurrences(of: ".sqlite3", with: "")
@@ -590,28 +732,20 @@ final class DTProjectBrowserViewModel {
         exportSummary = nil
 
         exportTask = Task {
-            let result = await Task.detached(priority: .userInitiated) { () -> (images: Int, movies: Int, silent: Int, skipped: Int, error: String?) in
+            let result = await Task.detached(priority: .userInitiated) { () -> ExportTally in
                 guard let db = DTProjectDatabase(fileURL: url) else {
-                    return (0, 0, 0, 0, "Could not open database. The drive may have been ejected or the file may be corrupted.")
+                    return ExportTally(error: Self.cannotOpenDatabase)
                 }
-                var images = 0, movies = 0, silent = 0, skipped = 0
+                var tally = ExportTally()
 
-                // Stills and clip cover frames — one stored JPEG each, byte for byte.
+                // Stills and clip cover frames — one file each.
                 let stillEntries = db.fetchEntries(rowids: plan.images)
                 for rowid in plan.images {
                     if Task.isCancelled { break }
-                    guard let entry = stillEntries[rowid],
-                          let data = db.fetchThumbnailJPEGData(previewId: entry.previewId) else {
-                        skipped += 1
-                        continue
-                    }
-                    let filename = "\(baseName)_\(entry.id)_seed\(entry.seed).jpg"
-                    do {
-                        try data.write(to: folder.appendingPathComponent(filename))
-                        images += 1
-                    } catch {
-                        skipped += 1
-                    }
+                    guard let entry = stillEntries[rowid] else { tally.skipped += 1; continue }
+                    Self.writeImage(entry, db: db, format: format,
+                                    to: folder.appendingPathComponent("\(baseName)_\(entry.id)_seed\(entry.seed)"),
+                                    tally: &tally)
                 }
 
                 // Clips, as whole movies or as numbered frame sequences.
@@ -620,37 +754,69 @@ final class DTProjectBrowserViewModel {
                     if mode == .movie {
                         let result = await Self.writeMovie(db: db, clip: clip,
                                                            baseName: baseName, to: folder)
-                        skipped += result.skipped
+                        tally.skipped += result.skipped
                         if result.ok {
-                            movies += 1
-                            if result.silent { silent += 1 }
+                            tally.movies += 1
+                            if result.silent { tally.silent += 1 }
                         }
                         // One clip failing does not abandon the rest of the project.
                     } else {
                         let entries = db.fetchEntries(rowids: clip.rowids)
                         for (index, rowid) in clip.rowids.enumerated() {
                             if Task.isCancelled { break }
-                            guard let frame = entries[rowid],
-                                  let data = db.fetchThumbnailJPEGData(previewId: frame.previewId) else {
-                                skipped += 1
-                                continue
-                            }
-                            let filename = String(format: "%@_%lld_%04d.jpg",
-                                                  baseName, clip.representativeRowid, index)
-                            do {
-                                try data.write(to: folder.appendingPathComponent(filename))
-                                images += 1
-                            } catch {
-                                skipped += 1
-                            }
+                            guard let frame = entries[rowid] else { tally.skipped += 1; continue }
+                            let stem = String(format: "%@_%lld_%04d", baseName, clip.representativeRowid, index)
+                            Self.writeImage(frame, db: db, format: format,
+                                            to: folder.appendingPathComponent(stem), tally: &tally)
                         }
                     }
                 }
-                return (images, movies, silent, skipped, nil)
+                return tally
             }.value
 
             self.isExporting = false
             self.exportSummary = Self.summarise(result, cancelled: Task.isCancelled)
+        }
+    }
+
+    /// What one export wrote, counted as it goes.
+    nonisolated struct ExportTally: Sendable, Equatable {
+        var images = 0
+        var movies = 0
+        var silent = 0
+        var skipped = 0
+        /// Full-size PNGs that fell back to Draw Things' stored preview.
+        var previewFallbacks = 0
+        var error: String?
+    }
+
+    nonisolated static let cannotOpenDatabase =
+        "Could not open database. The drive may have been ejected or the file may be corrupted."
+
+    /// Writes one image to `stem` plus the format's extension, and counts it.
+    ///
+    /// JPEG copies Draw Things' stored preview byte for byte, as every export did
+    /// before. PNG decodes the full-resolution image from the project.
+    nonisolated static func writeImage(_ entry: DTGenerationEntry,
+                                       db: DTProjectDatabase,
+                                       format: DTImageExportFormat,
+                                       to stem: URL,
+                                       tally: inout ExportTally) {
+        let url = stem.appendingPathExtension(format.fileExtension)
+        switch format {
+        case .jpeg:
+            guard let data = db.fetchThumbnailJPEGData(previewId: entry.previewId),
+                  (try? data.write(to: url)) != nil else {
+                tally.skipped += 1
+                return
+            }
+            tally.images += 1
+        case .png:
+            switch DTFullSizeImage.writePNG(entry, from: db, to: url) {
+            case .fullSize: tally.images += 1
+            case .preview:  tally.images += 1; tally.previewFallbacks += 1
+            case .failed:   tally.skipped += 1
+            }
         }
     }
 
@@ -659,8 +825,7 @@ final class DTProjectBrowserViewModel {
     /// Counts movies and images separately, and says when a movie came out silent —
     /// Draw Things generates a soundtrack per clip, so silence means we could not read
     /// one, which is worth saying rather than letting it be discovered in a player.
-    nonisolated static func summarise(_ r: (images: Int, movies: Int, silent: Int, skipped: Int, error: String?),
-                                      cancelled: Bool) -> String {
+    nonisolated static func summarise(_ r: ExportTally, cancelled: Bool) -> String {
         if let error = r.error { return error }
 
         var parts: [String] = []
@@ -679,8 +844,13 @@ final class DTProjectBrowserViewModel {
 
         let what = parts.isEmpty ? "nothing" : parts.joined(separator: " and ")
         let prefix = cancelled ? "Export cancelled — wrote" : "Exported"
-        let skipped = r.skipped > 0 ? "; \(r.skipped) skipped (no stored preview)" : ""
-        return "\(prefix) \(what)\(skipped)."
+        let skipped = r.skipped > 0 ? "; \(r.skipped) skipped (nothing readable)" : ""
+        // A full-size export that had to settle for the smaller stored preview says
+        // so: the file is fine, but it is not what was asked for.
+        let previews = r.previewFallbacks > 0
+            ? " \(r.previewFallbacks) had no full-size data in the project and \(r.previewFallbacks == 1 ? "was" : "were") written from Draw Things' smaller stored preview."
+            : ""
+        return "\(prefix) \(what)\(skipped).\(previews)"
     }
 
     func cancelExport() {
@@ -695,6 +865,7 @@ final class DTProjectBrowserViewModel {
     /// by rowid, in clip order, the same way `deleteSeries` reaches them.
     func exportSeries(_ mode: DTSeriesExportMode,
                       representative entry: DTGenerationEntry,
+                      format: DTImageExportFormat = .jpeg,
                       to folder: URL) {
         guard let project = selectedProject, !isExporting else { return }
         let url = project.url
@@ -716,40 +887,33 @@ final class DTProjectBrowserViewModel {
                                   audioId: audioId)
 
         exportTask = Task {
-            let result = await Task.detached(priority: .userInitiated) { () -> (images: Int, movies: Int, silent: Int, skipped: Int, error: String?) in
+            let result = await Task.detached(priority: .userInitiated) { () -> ExportTally in
                 guard let db = DTProjectDatabase(fileURL: url) else {
-                    return (0, 0, 0, 0, "Could not open database. The drive may have been ejected or the file may be corrupted.")
+                    return ExportTally(error: Self.cannotOpenDatabase)
                 }
 
                 // Movies go through the same writer Export All uses, so audio, naming
                 // and failure handling cannot drift between the two paths.
                 if mode == .movie {
                     let r = await Self.writeMovie(db: db, clip: clip, baseName: baseName, to: folder)
-                    return (0, r.ok ? 1 : 0, r.silent ? 1 : 0, r.skipped, r.error)
+                    return ExportTally(movies: r.ok ? 1 : 0, silent: r.silent ? 1 : 0,
+                                       skipped: r.skipped, error: r.error)
                 }
 
                 let entries = db.fetchEntries(rowids: rowids)
-                var written = 0, skipped = 0
+                var tally = ExportTally()
                 for (index, rowid) in rowids.enumerated() {
                     if Task.isCancelled { break }
-                    guard let frame = entries[rowid],
-                          let data = db.fetchThumbnailJPEGData(previewId: frame.previewId) else {
-                        skipped += 1
-                        continue
-                    }
+                    guard let frame = entries[rowid] else { tally.skipped += 1; continue }
                     // A single frame keeps the seed-bearing name the grid export uses;
                     // a series is numbered so the order survives sorting.
-                    let filename = mode == .coverFrame
-                        ? "\(baseName)_\(frame.id)_seed\(frame.seed).jpg"
-                        : String(format: "%@_%lld_%04d.jpg", baseName, coverRowid, index)
-                    do {
-                        try data.write(to: folder.appendingPathComponent(filename))
-                        written += 1
-                    } catch {
-                        skipped += 1
-                    }
+                    let stem = mode == .coverFrame
+                        ? "\(baseName)_\(frame.id)_seed\(frame.seed)"
+                        : String(format: "%@_%lld_%04d", baseName, coverRowid, index)
+                    Self.writeImage(frame, db: db, format: format,
+                                    to: folder.appendingPathComponent(stem), tally: &tally)
                 }
-                return (written, 0, 0, skipped, nil)
+                return tally
             }.value
 
             self.isExporting = false

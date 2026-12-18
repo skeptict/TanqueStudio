@@ -85,6 +85,7 @@ struct StoryLabeledTextEditor<Accessory: View>: View {
                     .foregroundStyle(TanqueDS.Color.textSecondary)
                 Spacer()
                 accessory()
+                TextBoxActions(text: $text)
             }
             TextEditor(text: $text)
                 .font(TanqueDS.Font.body)
@@ -151,6 +152,10 @@ struct StoryProjectInfoEditor: View {
             Text("The art style leads every assembled scene prompt.")
                 .font(TanqueDS.Font.bodySmall)
                 .foregroundStyle(TanqueDS.Color.textSecondary)
+
+            Rectangle().fill(TanqueDS.Color.surfaceBorder).frame(height: 1)
+
+            BookFormatEditor(project: project)
 
             Rectangle().fill(TanqueDS.Color.surfaceBorder).frame(height: 1)
 
@@ -258,23 +263,51 @@ struct StoryUseSavedConfigMenu: View {
 
     var body: some View {
         Menu {
+            // Generate's lists sit beside the saved `#config` variables, so a look
+            // tuned in Generate, or a Draw Things preset, can be queued as it is.
+            if let current = DTConfigImporter.currentGenerateJSON() {
+                Button("Current Generate settings") { apply(current) }
+                Divider()
+            }
+
             let configs = StoryFlowStorage.shared.loadVariables()
                 .filter { $0.type == .config && $0.configJSON != nil }
                 .sorted { $0.name < $1.name }
-            if configs.isEmpty {
-                Text("No saved configs yet")
-            } else {
-                ForEach(configs) { variable in
-                    Button(variable.name) { apply(variable.configJSON!) }
+            Section("Saved configs") {
+                if configs.isEmpty {
+                    Text("No saved configs yet")
+                } else {
+                    ForEach(configs) { variable in
+                        Button(variable.name) { apply(variable.configJSON!) }
+                    }
+                }
+            }
+
+            Section("From Generate") {
+                let custom = DTConfigImporter.customRawFromBookmark()
+                if custom.isEmpty {
+                    Text("Your Draw Things configs: pick custom_configs.json in Generate\u{2019}s Saved Configs")
+                } else {
+                    Menu("Your Draw Things configs") {
+                        ForEach(custom) { config in
+                            Button(config.name) { apply(config.json) }
+                        }
+                    }
+                }
+                Menu("Draw Things presets") {
+                    ForEach(DTConfigImporter.builtInRaw) { config in
+                        Button(config.name) { apply(config.json) }
+                    }
                 }
             }
         } label: {
-            Text("Use a saved config…")
+            Text("Use a saved config\u{2026}")
                 .font(TanqueDS.Font.bodySmall)
                 .foregroundStyle(TanqueDS.Color.brass)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
+        .help("Copies a config in: the Saved configs from StoryFlow, Generate\u{2019}s current settings, or a Draw Things config. Editing the source later doesn\u{2019}t change it here.")
     }
 }
 
@@ -287,6 +320,7 @@ struct StoryChapterEditor: View {
 
     @Environment(\.modelContext) private var modelContext
     @State private var showingExport = false
+    @State private var importSummary: String?
 
     var body: some View {
         StoryEditorPage(icon: "book.closed", title: "Chapter") {
@@ -325,12 +359,50 @@ struct StoryChapterEditor: View {
                 .disabled(chapter.scenes.isEmpty)
                 .accessibilityLabel("Export Contact Sheet")
             }
+
+            Button {
+                chooseImagesAsScenes()
+            } label: {
+                Label("Add Images as Scenes…", systemImage: "photo.on.rectangle.angled")
+                    .font(TanqueDS.Font.bodyMedium)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(TanqueDS.Color.brass)
+            .accessibilityLabel("Add Images as Scenes")
+            Text("Each image becomes a scene, in filename order, with its embedded prompt and the image as its approved take.")
+                .font(TanqueDS.Font.bodySmall)
+                .foregroundStyle(TanqueDS.Color.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let importSummary {
+                Text(importSummary)
+                    .font(TanqueDS.Font.bodySmall)
+                    .foregroundStyle(TanqueDS.Color.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .sheet(isPresented: $showingExport) {
             StoryExportSheet(
                 scenes: chapter.sortedScenes,
                 title: chapter.title.isEmpty ? "Chapter" : chapter.title
             )
+        }
+    }
+}
+
+extension StoryChapterEditor {
+    fileprivate func chooseImagesAsScenes() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.png, .jpeg]
+        panel.prompt = "Add as Scenes"
+        panel.message = "Choose images. Each becomes a scene in \(chapter.title.isEmpty ? "this chapter" : chapter.title), in filename order."
+        panel.begin { response in
+            guard response == .OK else { return }
+            let result = PageImageImporter.addImagesAsScenes(panel.urls, to: chapter, context: modelContext)
+            var text = "Added \(result.added) scene(s)."
+            if !result.skipped.isEmpty { text += " Skipped: \(result.skipped.joined(separator: ", "))." }
+            importSummary = text
         }
     }
 }

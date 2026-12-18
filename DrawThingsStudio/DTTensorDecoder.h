@@ -2,7 +2,7 @@
 //  DTTensorDecoder.h
 //  DrawThingsStudio
 //
-//  Objective-C interface for decoding Draw Things NNC tensor blobs into NSImage.
+//  Objective-C interface for decoding Draw Things NNC tensor blobs (clip audio).
 //  The implementation (DTTensorDecoder.mm) calls the fpzip C++ library.
 //
 
@@ -28,21 +28,8 @@ BOOL DTAppendPixelBufferSafely(AVAssetWriterInputPixelBufferAdaptor *adaptor,
 }
 #endif
 
-/// Decodes a raw tensor BLOB from the Draw Things project database `tensors` table
-/// into a full-resolution NSImage suitable for PNG export.
+/// Decodes clip audio from the Draw Things project database `tensors` table.
 @interface DTTensorDecoder : NSObject
-
-/// Decode a tensor BLOB.
-///
-/// @param data     The raw `data` column from the `tensors` table.
-/// @param typeCol  The `type` column (int64): upper 32 bits = codec ID, lower 32 = tensor type.
-/// @param datatype The `datatype` column (int64): lower 32 bits = CCV element type (CCV_16F = 0x20000, CCV_32F = 0x04000).
-/// @param dim      The `dim` column (raw bytes): 12 × little-endian Int32 shape array.
-/// @return         An NSImage at full resolution, or nil if decoding fails.
-+ (nullable NSImage *)decodeBlob:(NSData *)data
-                         typeCol:(int64_t)typeCol
-                        datatype:(int64_t)datatype
-                             dim:(NSData *)dim;
 
 /// Decode a Float32 tensor BLOB to raw samples, with no image interpretation.
 ///

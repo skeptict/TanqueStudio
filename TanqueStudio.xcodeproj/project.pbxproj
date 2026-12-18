@@ -11,6 +11,7 @@
 		FD02A0072F900001003E0C4C /* PromptFragments in Resources */ = {isa = PBXBuildFile; fileRef = FD02B0072F900001003E0C4C /* PromptFragments */; };
 		FDAE38B52F280DF30010FC04 /* DrawThingsClient in Frameworks */ = {isa = PBXBuildFile; productRef = FD31E3F02F1A0000003E0C4C /* DrawThingsClient */; };
 		FDC0DE000000000000000013 /* TanqueLoopsCore in Frameworks */ = {isa = PBXBuildFile; productRef = FDC0DE000000000000000012 /* TanqueLoopsCore */; };
+		FE5A7C032F90000100AA0001 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = FE5A7C022F90000100AA0001 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -96,6 +97,7 @@
 			files = (
 				FDAE38B52F280DF30010FC04 /* DrawThingsClient in Frameworks */,
 				FDC0DE000000000000000013 /* TanqueLoopsCore in Frameworks */,
+				FE5A7C032F90000100AA0001 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -169,6 +171,7 @@
 			packageProductDependencies = (
 				FD31E3F02F1A0000003E0C4C /* DrawThingsClient */,
 				FDC0DE000000000000000012 /* TanqueLoopsCore */,
+				FE5A7C022F90000100AA0001 /* Sparkle */,
 			);
 			productName = "Tanque Studio";
 			productReference = FD31E3D82F184A4D003E0C4C /* Tanque Studio.app */;
@@ -255,6 +258,7 @@
 			packageReferences = (
 				FD31E3EF2F1A0000003E0C4C /* XCRemoteSwiftPackageReference "DT-gRPC-Swift-Client" */,
 				FDC0DE000000000000000011 /* XCRemoteSwiftPackageReference "TanqueLoopsCore" */,
+				FE5A7C012F90000100AA0001 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = FD31E3D92F184A4D003E0C4C /* Products */;
@@ -465,7 +469,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 44;
+				CURRENT_PROJECT_VERSION = 56;
 				DEVELOPMENT_TEAM = AKR62MZF3K;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -479,8 +483,9 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.51;
+				MARKETING_VERSION = 0.9.63;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudio;
+				SPARKLE_FEED_URL = "https://github.com/skeptict/TanqueStudio/releases/latest/download/appcast.xml";
 				PRODUCT_NAME = "Tanque Studio";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
@@ -507,7 +512,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 44;
+				CURRENT_PROJECT_VERSION = 56;
 				DEVELOPMENT_TEAM = "";
 				"DEVELOPMENT_TEAM[sdk=macosx*]" = AKR62MZF3K;
 				ENABLE_APP_SANDBOX = YES;
@@ -522,8 +527,9 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.51;
+				MARKETING_VERSION = 0.9.63;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudio;
+				SPARKLE_FEED_URL = "https://github.com/skeptict/TanqueStudio/releases/latest/download/appcast.xml";
 				PRODUCT_NAME = "Tanque Studio";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = YES;
@@ -541,10 +547,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 44;
+				CURRENT_PROJECT_VERSION = 56;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.9.51;
+				MARKETING_VERSION = 0.9.63;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudioUITests;
 				PRODUCT_NAME = TanqueStudioUITests;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -561,10 +567,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 44;
+				CURRENT_PROJECT_VERSION = 56;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.9.51;
+				MARKETING_VERSION = 0.9.63;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudioUITests;
 				PRODUCT_NAME = TanqueStudioUITests;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -582,10 +588,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 44;
+				CURRENT_PROJECT_VERSION = 56;
 				DEVELOPMENT_TEAM = AKR62MZF3K;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.9.51;
+				MARKETING_VERSION = 0.9.63;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudioTests;
 				PRODUCT_NAME = TanqueStudioTests;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -605,11 +611,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 44;
+				CURRENT_PROJECT_VERSION = 56;
 				DEVELOPMENT_TEAM = "";
 				"DEVELOPMENT_TEAM[sdk=macosx*]" = AKR62MZF3K;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.9.51;
+				MARKETING_VERSION = 0.9.63;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudioTests;
 				PRODUCT_NAME = TanqueStudioTests;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -682,6 +688,14 @@
 				version = 1.0.0;
 			};
 		};
+		FE5A7C012F90000100AA0001 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -694,6 +708,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = FDC0DE000000000000000011 /* XCRemoteSwiftPackageReference "TanqueLoopsCore" */;
 			productName = TanqueLoopsCore;
+		};
+		FE5A7C022F90000100AA0001 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FE5A7C012F90000100AA0001 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -1176,13 +1176,37 @@ final class GenerateViewModel {
         return DTConfigClipboard.divergentFields(config: config, from: meta)
     }
 
-    func loadAssets() {
+    /// A server preset was applied. Drop the old server's inventory before reloading:
+    /// `loadAssets()` deliberately keeps the previous list when a fetch fails, which
+    /// after a switch would show one server's models while talking to another.
+    func serverDidChange() {
+        models = []
+        loras = []
+        lastConnectionSucceeded = false
+        loadAssets(announcingResult: true)
+    }
+
+    /// What to say once the probe after a server switch lands. Without it a dead
+    /// server just leaves the badge on "offline", which reads the same as "not
+    /// checked yet". `nil` when the result is a shared-secret or timeout warning
+    /// that `loadAssets` reports itself.
+    static func serverSwitchMessage(serverName: String, reached: Bool, address: String) -> String {
+        reached ? "Connected to \(serverName)"
+                : "Couldn't reach \(serverName) at \(address) — is Draw Things running with its gRPC server on?"
+    }
+
+    /// - Parameter announcingResult: toast whether the server answered; set after a
+    ///   server-preset switch, where the user is waiting to know.
+    func loadAssets(announcingResult: Bool = false) {
         // Cancel any in-flight (possibly stuck) fetch so the refresh button always
         // works — a hung previous attempt must never permanently block a retry.
         loadAssetsTask?.cancel()
         isLoadingAssets = true
+        let settings = AppSettings.shared
+        let serverName = settings.activeDTServerPreset?.name ?? settings.dtHost
+        let address = "\(settings.dtHost):\(settings.dtPort)"
         loadAssetsTask = Task {
-            let client = AppSettings.shared.createDrawThingsClient()
+            let client = settings.createDrawThingsClient()
             do {
                 let fetchedModels = try await client.fetchModels()
                 let fetchedLoRAs  = try await client.fetchLoRAs()
@@ -1198,6 +1222,8 @@ final class GenerateViewModel {
                 self.lastConnectionSucceeded = !secretMissing
                 if secretMissing {
                     self.transientWarning = "Draw Things requires a shared secret that's missing or incorrect (Settings → Draw Things)."
+                } else if announcingResult {
+                    self.transientWarning = Self.serverSwitchMessage(serverName: serverName, reached: true, address: address)
                 }
                 self.isLoadingAssets = false
             } catch {
@@ -1206,7 +1232,9 @@ final class GenerateViewModel {
                 // because one refresh failed; just record the failed probe.
                 self.lastConnectionCheck = Date()
                 self.lastConnectionSucceeded = false
-                if case DrawThingsError.timeout = error {
+                if announcingResult {
+                    self.transientWarning = Self.serverSwitchMessage(serverName: serverName, reached: false, address: address)
+                } else if case DrawThingsError.timeout = error {
                     self.transientWarning = "Draw Things didn't respond in time — check the connection in Settings."
                 }
                 self.isLoadingAssets = false
@@ -1269,6 +1297,24 @@ final class GenerateViewModel {
         if let meta = currentMetadata {
             if let p = meta.prompt, !p.isEmpty { prompt = p }
             if let np = meta.negativePrompt, !np.isEmpty { negativePrompt = np }
+        }
+        selectedRightTab = .metadata
+    }
+
+    /// Labs → Library's "Load into Generate": the image goes on the canvas as an import
+    /// (like a drop) and, unlike a drop, its settings are applied as well, because
+    /// reproducing or riffing on an archived render is what the button is for.
+    /// `applyMetadataToConfig` is a refresh, not a merge, so nothing from the previous
+    /// config rides along.
+    func loadLibraryImage(_ image: NSImage, metadata: PNGMetadata?) {
+        clearSeriesSelection()
+        generatedImage = image
+        currentImageSource = .imported
+        currentMetadata = metadata
+        if let meta = metadata {
+            if let p = meta.prompt, !p.isEmpty { prompt = p }
+            if let np = meta.negativePrompt, !np.isEmpty { negativePrompt = np }
+            if meta.hasConfig { applyMetadataToConfig(meta) }
         }
         selectedRightTab = .metadata
     }

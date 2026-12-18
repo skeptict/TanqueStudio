@@ -30,6 +30,9 @@ struct DTProjectBrowserView: View {
     /// Folder rows the user has collapsed in the Projects sidebar. Session-only —
     /// matches the same in-memory collapse pattern used by StoryFlowVariablesPanel.
     @State private var collapsedFolders: Set<UUID> = []
+    /// Projects waiting on the "Draw Things is running" note before the folder picker.
+    @State private var projectsAwaitingDTNote: [DTProjectInfo]?
+    @FocusState private var projectListFocused: Bool
 
     // Two loaders rather than one: hovering the grid must not evict the clip the
     // detail column is playing, and vice versa. Only one cell is hovered at a
@@ -44,6 +47,24 @@ struct DTProjectBrowserView: View {
     /// scrubber was parked rather than from wherever the wall clock had got to.
     @State private var detailStartedAt = Date()
     @State private var audio = DTClipAudioPlayer()
+
+    /// The large view over the grid column: the selection, fitted to all the
+    /// space that column has. Opened by a click, Return or Space; Escape (or
+    /// Grid) goes back. The grid stays laid out underneath, so the arrow keys
+    /// keep scrolling the selection into view and closing lands where you were.
+    @State private var largeViewOpen = false
+    /// The full-size picture for the large view. Keyed by row so a load that
+    /// finishes late never shows over the next selection.
+    @State private var largeImage: (rowid: Int64, image: NSImage)?
+    /// A row Draw Things stored no preview for, so the large view says so
+    /// instead of spinning forever.
+    @State private var largeImageMissing: Int64?
+    @FocusState private var gridFocused: Bool
+    @FocusState private var largeViewFocused: Bool
+    @State private var gridWidth: CGFloat = 0
+    private static let cardMinimumWidth: CGFloat = 120
+    private static let cardMaximumWidth: CGFloat = 160
+    private static let cardSpacing: CGFloat = 8
 
     private let multiSelectTip = CmdClickMultiSelectTip()
 
@@ -94,6 +115,29 @@ struct DTProjectBrowserView: View {
                     chooseFolderAndExportSeries(mode, representative: entry)
                 }
             )
+        }
+        .sheet(isPresented: Binding(
+            get: { browser.projectExportRun != nil },
+            set: { _ in }
+        )) {
+            if let run = browser.projectExportRun {
+                DTProjectExportSheet(run: run,
+                                     onCancel: { browser.cancelProjectExport() },
+                                     onDone: { browser.dismissProjectExport() })
+                    .interactiveDismissDisabled()
+            }
+        }
+        .alert("Draw Things is running", isPresented: Binding(
+            get: { projectsAwaitingDTNote != nil },
+            set: { if !$0 { projectsAwaitingDTNote = nil } }
+        ), presenting: projectsAwaitingDTNote) { projects in
+            Button("Cancel", role: .cancel) { projectsAwaitingDTNote = nil }
+            Button("Continue") {
+                projectsAwaitingDTNote = nil
+                chooseFolderAndExportProjects(projects)
+            }
+        } message: { _ in
+            Text("For the cleanest copies, quit Draw Things first so nothing is being written while the export runs. You can continue anyway — the originals are only read, never changed.")
         }
         .sheet(item: $bulkExportScope) { wrapper in
             let scope = wrapper.scope
@@ -174,9 +218,27 @@ struct DTProjectBrowserView: View {
             projectListColumn
                 .frame(minWidth: 200, idealWidth: 240, maxWidth: 300)
             thumbnailGridColumn
+                // Covered by the large view: out of reach of clicks, Tab and VoiceOver.
+                .disabled(largeViewOpen)
+                .accessibilityHidden(largeViewOpen)
+                .overlay {
+                    if largeViewOpen, let entry = browser.selectedEntry {
+                        largeView(entry)
+                    }
+                }
                 .frame(minWidth: 300, idealWidth: 500)
             detailColumn
                 .frame(minWidth: 280, idealWidth: 340)
+        }
+        // Once, on arriving: the arrow keys browse renders, not whatever had focus.
+        .onAppear { gridFocused = true }
+        .onChange(of: browser.selectedProject) { _, _ in
+            largeViewOpen = false
+            largeImage = nil
+        }
+        // Deleted, or the project emptied: nothing left to show large.
+        .onChange(of: browser.selectedEntry?.id) { _, id in
+            if id == nil { largeViewOpen = false }
         }
     }
 
@@ -185,6 +247,14 @@ struct DTProjectBrowserView: View {
     private var projectListColumn: some View {
         VStack(spacing: 0) {
             StoryFlowPanelHeader(title: "Projects") {
+                Button { beginProjectExport() } label: {
+                    Text(exportableProjects.count > 1 ? "Export \(exportableProjects.count)…" : "Export…")
+                        .font(TanqueDS.Font.monoSemiBold(11))
+                        .foregroundStyle(exportableProjects.isEmpty ? DashboardDS.muted : DashboardDS.brass)
+                }
+                .buttonStyle(.plain)
+                .disabled(exportableProjects.isEmpty || browser.projectExportRun != nil)
+                .help("Export compacted copies of the selected projects (⌘-click or ⇧-click to select several, ⌘A for all)")
                 Button { browser.addFolder() } label: {
                     Image(systemName: "folder.badge.plus")
                 }
@@ -218,9 +288,66 @@ struct DTProjectBrowserView: View {
                     }
                     .padding(6)
                 }
+                .focusable()
+                .focusEffectDisabled()
+                .focused($projectListFocused)
+                .background {
+                    // ⌘A only while the list has focus, so it never steals Select All
+                    // from the search field or the grid.
+                    if projectListFocused {
+                        Button("") { browser.selectAllProjects(visibleOrder: visibleProjectOrder) }
+                            .keyboardShortcut("a", modifiers: .command)
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                    }
+                }
             }
         }
         .background(DashboardDS.surf1)
+    }
+
+    /// The project rows in the order they are drawn, without collapsed folders.
+    private var visibleProjectOrder: [DTProjectInfo] {
+        guard browser.folders.count > 1 else { return browser.projects }
+        return browser.folders
+            .filter { !collapsedFolders.contains($0.id) }
+            .flatMap { browser.projectsByFolder[$0.label] ?? [] }
+    }
+
+    /// What Export… would act on: the selection, or the open project when nothing
+    /// else has been picked.
+    private var exportableProjects: [DTProjectInfo] {
+        if browser.selectedProjectIDs.isEmpty {
+            return browser.selectedProject.map { [$0] } ?? []
+        }
+        return browser.projects.filter { browser.selectedProjectIDs.contains($0.id) }
+    }
+
+    private func beginProjectExport(_ projects: [DTProjectInfo]? = nil) {
+        let projects = projects ?? exportableProjects
+        guard !projects.isEmpty, browser.projectExportRun == nil else { return }
+        let dtRunning = !NSRunningApplication
+            .runningApplications(withBundleIdentifier: "com.liuliu.draw-things").isEmpty
+        if dtRunning {
+            projectsAwaitingDTNote = projects
+        } else {
+            chooseFolderAndExportProjects(projects)
+        }
+    }
+
+    private func chooseFolderAndExportProjects(_ projects: [DTProjectInfo]) {
+        let folderName = DTProjectExporter.exportFolderName()
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Export Here"
+        panel.message = "Choose where to export \(projects.count) project\(projects.count == 1 ? "" : "s"). A new folder named “\(folderName)” will be created inside it."
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            browser.startProjectExport(projects, into: url)
+        }
     }
 
     private func folderSection(_ folder: DTBookmarkedFolder) -> some View {
@@ -280,12 +407,15 @@ struct DTProjectBrowserView: View {
     }
 
     private func projectRow(_ project: DTProjectInfo) -> some View {
-        let isSelected = browser.selectedProject == project
+        let isOpen = browser.selectedProject == project
+        let isSelected = browser.selectedProjectIDs.isEmpty
+            ? isOpen
+            : browser.selectedProjectIDs.contains(project.id)
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(project.name)
                     .font(TanqueDS.Font.mono(12))
-                    .foregroundStyle(isSelected ? DashboardDS.brass : DashboardDS.text)
+                    .foregroundStyle(isOpen ? DashboardDS.brass : DashboardDS.text)
                     .lineLimit(1)
                 Text(DTProjectBrowserViewModel.formatFileSize(project.fileSize))
                     .font(TanqueDS.Font.mono(10))
@@ -298,7 +428,33 @@ struct DTProjectBrowserView: View {
         .background(isSelected ? DashboardDS.brassSubtle : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
-        .onTapGesture { browser.selectProject(project) }
+        .onTapGesture {
+            let flags = NSEvent.modifierFlags
+            let command = flags.contains(.command)
+            let shift = flags.contains(.shift)
+            browser.clickProject(project, command: command, shift: shift,
+                                 visibleOrder: visibleProjectOrder)
+            if command || shift {
+                // Building a selection: ⌘A should go to this list.
+                projectListFocused = true
+            } else {
+                // Picking a project means browsing it: the arrow keys go to its grid.
+                gridFocused = true
+            }
+        }
+        .contextMenu {
+            // Like Finder: right-clicking outside the selection acts on that row alone.
+            let targets = isSelected ? exportableProjects : [project]
+            Button(targets.count > 1 ? "Export \(targets.count) Projects…" : "Export…") {
+                beginProjectExport(targets)
+            }
+            .disabled(browser.projectExportRun != nil)
+            Divider()
+            Button("Select All Projects") {
+                browser.selectAllProjects(visibleOrder: visibleProjectOrder)
+                projectListFocused = true
+            }
+        }
     }
 
     // MARK: - Center: Thumbnail Grid
@@ -311,6 +467,9 @@ struct DTProjectBrowserView: View {
                     .foregroundStyle(DashboardDS.muted)
                 TextField("Search prompts…", text: $browser.searchText)
                     .storyFlowFieldChrome()
+                    // Return or Escape hands the arrow keys back to the grid.
+                    .onSubmit { gridFocused = true }
+                    .onExitCommand { gridFocused = true }
                 if !browser.searchText.isEmpty {
                     Button { browser.searchText = "" } label: {
                         Image(systemName: "xmark.circle.fill")
@@ -419,8 +578,9 @@ struct DTProjectBrowserView: View {
     private var thumbnailScroll: some View {
         // Snapshot once per body pass — filteredEntries filters on every access.
         let entries = browser.filteredEntries
-        return ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 160), spacing: 8)], spacing: 8) {
+        return ScrollViewReader { proxy in
+        ScrollView {
+            LazyVGrid(columns: gridColumns, spacing: Self.cardSpacing) {
                 ForEach(entries) { entry in
                     Group {
                         if entry.id == entries.first?.id {
@@ -436,7 +596,17 @@ struct DTProjectBrowserView: View {
                     .onAppear {
                         if entry.id == entries.last?.id { browser.loadMore() }
                     }
+                    .id(entry.id)
                 }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
+            // The grid takes the arrow keys only while it has focus, so the search
+            // field keeps them while you type.
+            .focusable()
+            .focused($gridFocused)
+            .focusEffectDisabled()
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return, .space]) { press in
+                handleBrowseKey(press.key, entries: entries)
             }
             .padding(12)
 
@@ -460,6 +630,170 @@ struct DTProjectBrowserView: View {
                 .padding(.bottom, 16)
                 .disabled(browser.isLoading)
             }
+        }
+        // Keep the selection in view as the arrow keys (or the large view) move it,
+        // and fetch the next page on reaching the end of this one.
+        .onChange(of: browser.selectedEntry?.id) { _, id in
+            guard let id else { return }
+            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+            if id == entries.last?.id, browser.hasMoreEntries { browser.loadMore() }
+        }
+        // Back from the large view: the grid may have reflowed (the window was
+        // resized meanwhile), so bring the selection into view again.
+        .onChange(of: largeViewOpen) { _, open in
+            guard !open, let id = browser.selectedEntry?.id else { return }
+            proxy.scrollTo(id)
+        }
+        }
+    }
+
+    /// Exactly as many columns as an adaptive grid would choose, but counted here
+    /// so Up and Down know what's directly above and below.
+    private var gridColumns: [GridItem] {
+        guard gridWidth > 0 else {
+            return [GridItem(.adaptive(minimum: Self.cardMinimumWidth, maximum: Self.cardMaximumWidth),
+                             spacing: Self.cardSpacing)]
+        }
+        return Array(repeating: GridItem(.flexible(maximum: Self.cardMaximumWidth), spacing: Self.cardSpacing),
+                     count: gridColumnCount)
+    }
+
+    private var gridColumnCount: Int {
+        StyleGridNavigation.columnCount(forWidth: gridWidth, minimumCardWidth: Self.cardMinimumWidth,
+                                        spacing: Self.cardSpacing)
+    }
+
+    /// The arrow keys, in the grid and in the large view alike: move the selection
+    /// (↑ and ↓ by a grid row), stopping at the ends. Return or Space in the grid
+    /// opens the selection large.
+    private func handleBrowseKey(_ key: KeyEquivalent, entries: [DTGenerationEntry]) -> KeyPress.Result {
+        let move: StyleGridNavigation.Move
+        switch key {
+        case .leftArrow: move = .left
+        case .rightArrow: move = .right
+        case .upArrow: move = .up
+        case .downArrow: move = .down
+        default:
+            guard !largeViewOpen, let selected = browser.selectedEntry,
+                  entries.contains(where: { $0.id == selected.id }) else { return .ignored }
+            largeViewOpen = true
+            return .handled
+        }
+        let target = StyleGridNavigation.move(move, from: browser.selectedEntry?.id,
+                                              in: entries.map(\.id), columns: gridColumnCount)
+        if let target, target != browser.selectedEntry?.id {
+            browser.selectedEntry = entries.first { $0.id == target }
+        }
+        // Handled at the ends too: stopping there is the answer, not a beep.
+        return .handled
+    }
+
+    private func closeLargeView() {
+        largeViewOpen = false
+        // Next turn: the grid is still disabled under the large view in this one,
+        // and a disabled view can't take focus.
+        Task { @MainActor in gridFocused = true }
+    }
+
+    // MARK: - Large view (over the grid column)
+
+    private func largeView(_ entry: DTGenerationEntry) -> some View {
+        let entries = browser.filteredEntries
+        let index = entries.firstIndex { $0.id == entry.id }
+        let total = browser.searchText.isEmpty ? max(browser.entryCount, entries.count) : entries.count
+        let frameCount = browser.frameCount(for: entry)
+        let shown = (largeImage?.rowid == entry.id ? largeImage?.image : nil) ?? entry.thumbnail
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button(action: closeLargeView) {
+                    Label("Grid", systemImage: "square.grid.2x2")
+                }
+                .buttonStyle(DashboardGhostButtonStyle())
+                .fixedSize()
+                .keyboardShortcut(.cancelAction)
+                .help("Back to the grid (Esc)")
+                Spacer()
+                largePageButton("chevron.left", help: "Previous (←)",
+                                enabled: (index ?? 0) > 0) {
+                    _ = handleBrowseKey(.leftArrow, entries: entries)
+                }
+                if let index {
+                    Text(verbatim: "\(index + 1) of \(total)")
+                        .font(TanqueDS.Font.mono(10.5))
+                        .foregroundStyle(DashboardDS.muted)
+                        .monospacedDigit()
+                }
+                largePageButton("chevron.right", help: "Next (→)",
+                                enabled: index.map { $0 < entries.count - 1 } ?? false) {
+                    _ = handleBrowseKey(.rightArrow, entries: entries)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(DashboardDS.surf2)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(DashboardDS.border).frame(height: 1)
+            }
+
+            Group {
+                if let frameCount {
+                    clipViewer(entry, frameCount: frameCount, fill: true)
+                } else if let shown {
+                    // The half-size thumbnail stands in until the full picture decodes.
+                    ZoomableImageView(image: shown, resetKey: entry.id)
+                        .help("Pinch to zoom, drag to pan once zoomed, double-click to reset.")
+                } else if largeImageMissing == entry.id {
+                    VStack(spacing: 8) {
+                        Image(systemName: "photo")
+                            .font(.system(size: 28))
+                            .foregroundStyle(DashboardDS.muted)
+                        Text("Draw Things stored no preview for this render.")
+                            .font(TanqueDS.Font.bodySmall)
+                            .foregroundStyle(DashboardDS.muted2)
+                    }
+                } else {
+                    ProgressView().tint(DashboardDS.brass)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(DashboardDS.bg)
+        .focusable()
+        .focused($largeViewFocused)
+        .focusEffectDisabled()
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+            handleBrowseKey(press.key, entries: entries)
+        }
+        .onAppear { largeViewFocused = true }
+        .task(id: entry.id) { await loadLargeImage(entry) }
+    }
+
+    private func largePageButton(_ symbol: String, help: String, enabled: Bool,
+                                 action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+        }
+        .buttonStyle(.storyFlowHeaderIcon)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .help(help)
+    }
+
+    /// Decodes the full-size picture for a still (a clip plays its own frames).
+    private func loadLargeImage(_ entry: DTGenerationEntry) async {
+        guard browser.frameCount(for: entry) == nil, largeImage?.rowid != entry.id else { return }
+        // A held arrow key runs ahead of the decoder: wait a beat, and decode only
+        // where it stops.
+        try? await Task.sleep(for: .milliseconds(80))
+        guard !Task.isCancelled else { return }
+        let full = await browser.fullImage(rowid: entry.id)
+        guard !Task.isCancelled else { return }
+        if let full {
+            largeImage = (entry.id, full)
+        } else {
+            largeImageMissing = entry.id
         }
     }
 
@@ -557,13 +891,15 @@ struct DTProjectBrowserView: View {
                     }
                 }
                 .help(frameCount.map {
-                    "Video render — \($0) frames. Hover to play; click to open it in the panel; ⌘-click to select for export."
-                } ?? "Click to inspect · ⌘-click to select for export")
+                    "Video render — \($0) frames. Hover to play; click to open it large; ⌘-click to select for export."
+                } ?? "Click to view large · arrow keys browse · ⌘-click to select for export")
                 .onTapGesture {
                     if NSEvent.modifierFlags.contains(.command) {
                         browser.toggleEntrySelection(entry)
+                        gridFocused = true
                     } else {
                         browser.selectedEntry = entry
+                        largeViewOpen = true
                     }
                 }
 
@@ -636,17 +972,22 @@ struct DTProjectBrowserView: View {
         panel.message = mode == .movie
             ? "Choose a folder for the assembled movie"
             : "Choose a folder for the exported frames"
+        // A movie is assembled from frames, never saved as images: no choice to make.
+        if mode != .movie { panel.addImageFormatChooser() }
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            browser.exportSeries(mode, representative: entry, to: url)
+            browser.exportSeries(mode, representative: entry,
+                                 format: mode == .movie ? .jpeg : DTImageExportFormat.saved,
+                                 to: url)
         }
     }
 
-    /// Writes the frame currently under the scrubber, at full size.
+    /// Writes the frame currently under the scrubber.
     ///
     /// A save panel rather than the folder picker the other exports use — this
     /// writes exactly one file, so naming it is the point. The default name carries
     /// the frame number because "which frame was that" is the thing you lose.
+    /// The format chooser keeps the name's extension in step with the format.
     private func exportCurrentFrame(_ entry: DTGenerationEntry) {
         let index = detailFrameIndex
         let rowid = browser.rowid(for: entry, frameIndex: index)
@@ -654,22 +995,25 @@ struct DTProjectBrowserView: View {
 
         let panel = NSSavePanel()
         panel.canCreateDirectories = true
-        panel.nameFieldStringValue = "\(base)-frame-\(String(format: "%04d", index + 1)).jpg"
-        panel.allowedContentTypes = [.jpeg]
-        panel.message = "Save frame \(index + 1) at full size"
+        let initial = DTImageExportFormat.saved
+        panel.allowedContentTypes = [initial == .png ? .png : .jpeg]
+        panel.nameFieldStringValue = "\(base)-frame-\(String(format: "%04d", index + 1)).\(initial.fileExtension)"
+        panel.message = "Save frame \(index + 1)"
+        // Switching format keeps whatever name is in the field and swaps only the
+        // extension. (Not used for the first name: an untouched panel reports
+        // "Untitled", which would read as a name the user typed.)
+        panel.addImageFormatChooser { format in
+            let stem = (panel.nameFieldStringValue as NSString).deletingPathExtension
+            panel.allowedContentTypes = [format == .png ? .png : .jpeg]
+            panel.nameFieldStringValue = "\(stem).\(format.fileExtension)"
+        }
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
+            let format = DTImageExportFormat.saved
             Task {
-                guard let data = await browser.fullImageData(rowid: rowid) else {
-                    browser.exportSummary = "Could not read frame \(index + 1) from the database."
-                    return
-                }
-                do {
-                    try data.write(to: url)
-                    browser.exportSummary = "Wrote frame \(index + 1) to \(url.lastPathComponent)."
-                } catch {
-                    browser.exportSummary = "Could not write \(url.lastPathComponent): \(error.localizedDescription)"
-                }
+                browser.exportSummary = await browser.exportFrame(rowid: rowid,
+                                                                  label: "frame \(index + 1)",
+                                                                  format: format, to: url)
             }
         }
     }
@@ -694,9 +1038,14 @@ struct DTProjectBrowserView: View {
         panel.canCreateDirectories = true
         panel.prompt = "Export Here"
         panel.message = "Choose a folder — \(plan.summary(for: mode))"
+        // Only when images will be written: an export of movies alone has no choice to make.
+        let writesImages = !plan.images.isEmpty || !plan.frameSequences.isEmpty
+        if writesImages { panel.addImageFormatChooser() }
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            browser.startExport(scope, mode: mode, to: url)
+            browser.startExport(scope, mode: mode,
+                                format: writesImages ? DTImageExportFormat.saved : .jpeg,
+                                to: url)
         }
     }
 
@@ -734,7 +1083,11 @@ struct DTProjectBrowserView: View {
     private func entryDetail(_ entry: DTGenerationEntry) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let frameCount = browser.frameCount(for: entry) {
+                // While the large view is open the picture (or clip) is there, so
+                // nothing plays twice; this column keeps the actions and metadata.
+                if largeViewOpen {
+                    EmptyView()
+                } else if let frameCount = browser.frameCount(for: entry) {
                     clipViewer(entry, frameCount: frameCount)
                 } else if let img = entry.thumbnail {
                     Image(nsImage: img)
@@ -766,6 +1119,16 @@ struct DTProjectBrowserView: View {
                         .buttonStyle(DashboardGhostButtonStyle())
                     }
 
+                    // The full picture once decoded, else the thumbnail: colours
+                    // survive the downscale either way.
+                    if let image = (largeImage?.rowid == entry.id ? largeImage?.image : nil) ?? entry.thumbnail {
+                        Button("Extract Palette") {
+                            NotificationCenter.default.post(name: .tanqueExtractPalette, object: image)
+                        }
+                        .buttonStyle(DashboardGhostButtonStyle())
+                        .help("Find this image's main colours and the closest Wada palette")
+                    }
+
                     // Own row, not squeezed into the HStack above — three items
                     // there wrapped "Copy Prompt"/"Copy Config" into a vertical
                     // stack of single letters at this panel's width.
@@ -782,7 +1145,7 @@ struct DTProjectBrowserView: View {
                     if browser.frameCount(for: entry) != nil {
                         Button("Export This Frame…") { exportCurrentFrame(entry) }
                             .buttonStyle(DashboardGhostButtonStyle())
-                            .help("Write frame \(detailFrameIndex + 1) to disk at full size.")
+                            .help("Write frame \(detailFrameIndex + 1) to disk.")
                     }
                 }
 
@@ -797,7 +1160,7 @@ struct DTProjectBrowserView: View {
                     metadataRow("Model", value: entry.model.isEmpty ? "Unknown" : entry.model)
                     metadataRow("Size", value: "\(entry.width) × \(entry.height)")
                     metadataRow("Steps", value: "\(entry.steps)")
-                    metadataRow("CFG", value: String(format: "%.1f", entry.guidanceScale))
+                    metadataRow("Text Guidance", value: String(format: "%.1f", entry.guidanceScale))
                     metadataRow("Seed", value: "\(entry.seed)")
                     metadataRow("Sampler", value: entry.sampler)
                     if !entry.seedMode.isEmpty {
@@ -823,7 +1186,7 @@ struct DTProjectBrowserView: View {
 
     /// The clip surface: frames, play/pause, scrubber. Shows the cover thumbnail
     /// until every frame has decoded, so playback never starts mid-clip.
-    private func clipViewer(_ entry: DTGenerationEntry, frameCount: Int) -> some View {
+    private func clipViewer(_ entry: DTGenerationEntry, frameCount: Int, fill: Bool = false) -> some View {
         let fps = browser.framesPerSecond(for: entry) ?? 25
         let ready = detailLoader.clipKey == entry.id && !detailLoader.frames.isEmpty
         let aspect = entry.height > 0 ? CGFloat(entry.width) / CGFloat(entry.height) : 1
@@ -847,7 +1210,8 @@ struct DTProjectBrowserView: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .frame(maxWidth: .infinity)
+            // In the large view the clip takes all the height there is, too.
+            .frame(maxWidth: .infinity, maxHeight: fill ? .infinity : nil)
             .overlay {
                 if detailLoader.isLoading {
                     ProgressView()

@@ -12,7 +12,7 @@ import SwiftUI
 
 /// Section heading on paper. `tanqueSectionLabel()` uses the dark palette's muted
 /// grey, which is near-invisible here.
-private struct SettingsSectionLabel: ViewModifier {
+struct SettingsSectionLabel: ViewModifier {
     func body(content: Content) -> some View {
         content
             .font(TanqueDS.Font.sectionLabel)
@@ -22,7 +22,7 @@ private struct SettingsSectionLabel: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func settingsSectionLabel() -> some View { modifier(SettingsSectionLabel()) }
 }
 
@@ -60,8 +60,17 @@ struct SettingsView: View {
     @State private var yue2Status: YuE2TestStatus = .idle
     @State private var yue2TestTask: Task<Void, Never>?
     @State private var revealSharedSecret = false
+    @State private var newPresetName = ""
+    @State private var newLLMPresetName = ""
     @State private var connectionTestTask: Task<Void, Never>?
     @State private var llmTestTask: Task<Void, Never>?
+    @State private var showAcknowledgements = false
+    @ObservedObject private var updater = AppUpdater.shared
+
+    private var updatesLastCheckedText: String {
+        guard let date = updater.lastUpdateCheckDate else { return "Not checked yet" }
+        return "Last checked \(date.formatted(date: .abbreviated, time: .shortened))"
+    }
 
     enum ConnectionStatus { case idle, testing, success, secretRequired, failure }
 
@@ -207,6 +216,9 @@ struct SettingsView: View {
                         .strokeBorder(DashboardDS.border, lineWidth: 1))
                 }
 
+                // MARK: Draw Things Server Presets
+                serverPresetsSection
+
                 // MARK: LLM Assist
                 VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
                     Text("LLM ASSIST").settingsSectionLabel()
@@ -262,7 +274,7 @@ struct SettingsView: View {
                             .textFieldStyle(.plain)
                             .font(TanqueDS.Font.body)
                             .foregroundStyle(DashboardDS.text)
-                            .help("Sent as a Bearer token. Required by Jan and by Msty Nexus, which issues its own local tokens.")
+                            .help("Sent as a Bearer token. Required by Jan, by Msty Nexus (which issues its own local tokens), and by Splash when it was started with --api-key.")
                             .padding(.horizontal, TanqueDS.Spacing.md)
                             .padding(.vertical, TanqueDS.Spacing.sm)
                             .background(DashboardDS.surf1)
@@ -312,6 +324,9 @@ struct SettingsView: View {
                     .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
                         .strokeBorder(DashboardDS.border, lineWidth: 1))
                 }
+
+                // MARK: LLM Presets
+                llmPresetsSection
 
                 // MARK: Audio
                 VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
@@ -552,6 +567,60 @@ struct SettingsView: View {
                         .strokeBorder(DashboardDS.border, lineWidth: 1))
                 }
 
+                // MARK: Updates
+                VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
+                    Text("UPDATES").settingsSectionLabel()
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("Check for updates automatically")
+                                .font(TanqueDS.Font.body)
+                                .foregroundStyle(DashboardDS.muted2)
+                            Spacer()
+                            Toggle("", isOn: $updater.automaticallyChecksForUpdates)
+                                .labelsHidden()
+                                .toggleStyle(.dashboardCheckbox)
+                        }
+                        .padding(.horizontal, TanqueDS.Spacing.md)
+                        .padding(.vertical, TanqueDS.Spacing.sm)
+                        .background(DashboardDS.surf1)
+
+                        Rectangle().fill(DashboardDS.border).frame(height: 1)
+
+                        HStack {
+                            Text("Download and install updates automatically")
+                                .font(TanqueDS.Font.body)
+                                .foregroundStyle(DashboardDS.muted2)
+                            Spacer()
+                            Toggle("", isOn: $updater.automaticallyDownloadsUpdates)
+                                .labelsHidden()
+                                .toggleStyle(.dashboardCheckbox)
+                        }
+                        .disabled(!updater.automaticallyChecksForUpdates)
+                        .opacity(updater.automaticallyChecksForUpdates ? 1 : 0.5)
+                        .padding(.horizontal, TanqueDS.Spacing.md)
+                        .padding(.vertical, TanqueDS.Spacing.sm)
+                        .background(DashboardDS.surf1)
+
+                        Rectangle().fill(DashboardDS.border).frame(height: 1)
+
+                        HStack {
+                            Text(updatesLastCheckedText)
+                                .font(TanqueDS.Font.bodySmall)
+                                .foregroundStyle(DashboardDS.muted)
+                            Spacer()
+                            Button("Check Now") { updater.checkForUpdates() }
+                                .buttonStyle(SettingsButtonStyle())
+                                .disabled(!updater.canCheckForUpdates)
+                        }
+                        .padding(.horizontal, TanqueDS.Spacing.md)
+                        .padding(.vertical, TanqueDS.Spacing.sm)
+                        .background(DashboardDS.surf1)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
+                        .strokeBorder(DashboardDS.border, lineWidth: 1))
+                }
+
                 // MARK: Diagnostics
                 // RequestLogger has always written this file and has always had an
                 // openLog() — it just had no caller anywhere, so the log was
@@ -587,6 +656,40 @@ struct SettingsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
                     .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
                         .strokeBorder(DashboardDS.border, lineWidth: 1))
+                }
+
+                // MARK: About
+                VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
+                    Text("ABOUT").settingsSectionLabel()
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("Third-party licenses")
+                                .font(TanqueDS.Font.body)
+                                .foregroundStyle(DashboardDS.muted2)
+                            Spacer()
+                            Button("View\u{2026}") { showAcknowledgements = true }
+                                .buttonStyle(SettingsButtonStyle())
+                        }
+                        .padding(.horizontal, TanqueDS.Spacing.md)
+                        .padding(.vertical, TanqueDS.Spacing.sm)
+                        .background(DashboardDS.surf1)
+
+                        Rectangle().fill(DashboardDS.border).frame(height: 1)
+
+                        Text("Tanque Studio is MIT licensed. It is built on Sparkle, gRPC Swift, Draw Things' gRPC client and other open-source projects, whose licenses and notices are listed here.")
+                            .font(TanqueDS.Font.bodySmall)
+                            .foregroundStyle(DashboardDS.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, TanqueDS.Spacing.md)
+                            .padding(.vertical, TanqueDS.Spacing.sm)
+                            .background(DashboardDS.surf1)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
+                        .strokeBorder(DashboardDS.border, lineWidth: 1))
+                    .sheet(isPresented: $showAcknowledgements) {
+                        AcknowledgementsView()
+                    }
                 }
 
                 // MARK: Appearance
@@ -652,6 +755,220 @@ struct SettingsView: View {
         // background does not reach it. Everything inside the column is correct,
         // and the Dashboard page — the surface people actually use — is unaffected.
         .environment(\.colorScheme, .light)
+    }
+
+    // MARK: - Server presets
+
+    private var serverPresetsSection: some View {
+        VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
+            Text("SERVER PRESETS").settingsSectionLabel()
+            VStack(spacing: 0) {
+                let activeID = settings.activeDTServerPreset?.id
+                ForEach(settings.dtServerPresets) { preset in
+                    HStack(spacing: TanqueDS.Spacing.sm) {
+                        Image(systemName: preset.id == activeID ? "checkmark.circle.fill" : "circle")
+                            .font(.caption)
+                            .foregroundStyle(preset.id == activeID ? DashboardDS.green : DashboardDS.muted)
+                            .help(preset.id == activeID ? "In use" : "Not in use")
+                        VStack(alignment: .leading, spacing: 2) {
+                            TextField("Name", text: presetNameBinding(for: preset.id))
+                                .textFieldStyle(.plain)
+                                .font(TanqueDS.Font.bodyMedium)
+                                .foregroundStyle(DashboardDS.text)
+                            Text(preset.address)
+                                .font(TanqueDS.Font.bodySmall)
+                                .foregroundStyle(DashboardDS.muted2)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        if !preset.sharedSecret.isEmpty {
+                            Image(systemName: "key.fill")
+                                .font(.caption2)
+                                .foregroundStyle(DashboardDS.muted)
+                                .help("Has a shared secret")
+                        }
+                        Spacer()
+                        Button(preset.id == activeID ? "Reconnect" : "Use") { settings.applyDTServerPreset(preset) }
+                            .buttonStyle(SettingsButtonStyle())
+                            .font(TanqueDS.Font.body)
+                            .help(preset.id == activeID
+                                  ? "Reconnect to \(preset.address) and reload its models"
+                                  : "Connect to \(preset.address)")
+                        Button {
+                            settings.dtServerPresets.removeAll { $0.id == preset.id }
+                        } label: {
+                            Image(systemName: "trash").font(.caption)
+                                .foregroundStyle(DashboardDS.muted2)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Delete this preset")
+                    }
+                    .padding(.horizontal, TanqueDS.Spacing.md)
+                    .padding(.vertical, TanqueDS.Spacing.sm)
+                    .background(DashboardDS.surf1)
+                    Rectangle().fill(DashboardDS.border).frame(height: 1)
+                }
+
+                HStack(spacing: TanqueDS.Spacing.xs) {
+                    TextField("Preset name, e.g. DT+ cloud", text: $newPresetName)
+                        .textFieldStyle(.plain)
+                        .font(TanqueDS.Font.body)
+                        .foregroundStyle(DashboardDS.text)
+                        .onSubmit(saveCurrentAsPreset)
+                    Button(action: saveCurrentAsPreset) {
+                        Label("Save as Preset", systemImage: "plus")
+                            .font(TanqueDS.Font.body)
+                    }
+                    .buttonStyle(SettingsButtonStyle())
+                    .disabled(newPresetName.trimmingCharacters(in: .whitespaces).isEmpty
+                              || settings.dtHost.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .help("Save the host, port and shared secret above as a preset. Reusing a name updates that preset.")
+                }
+                .padding(.horizontal, TanqueDS.Spacing.md)
+                .padding(.vertical, TanqueDS.Spacing.sm)
+                .background(DashboardDS.surf1)
+
+                Text("Switch servers from the connection status in the top bar. To change a preset, edit the fields above and save under the same name.")
+                    .font(TanqueDS.Font.bodySmall)
+                    .foregroundStyle(DashboardDS.muted)
+                    .padding(.horizontal, TanqueDS.Spacing.md)
+                    .padding(.bottom, TanqueDS.Spacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DashboardDS.surf1)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
+                .strokeBorder(DashboardDS.border, lineWidth: 1))
+        }
+    }
+
+    /// Binds a preset's name by id, never by index — an index binding crashes when
+    /// the list shrinks under it (deleting a preset while its field is focused).
+    private func presetNameBinding(for id: UUID) -> Binding<String> {
+        Binding(
+            get: { settings.dtServerPresets.first { $0.id == id }?.name ?? "" },
+            set: { newValue in
+                guard let i = settings.dtServerPresets.firstIndex(where: { $0.id == id }) else { return }
+                settings.dtServerPresets[i].name = newValue
+            }
+        )
+    }
+
+    // MARK: - LLM presets
+
+    private var llmPresetsSection: some View {
+        VStack(alignment: .leading, spacing: TanqueDS.Spacing.sm) {
+            Text("LLM PRESETS").settingsSectionLabel()
+            VStack(spacing: 0) {
+                let activeID = settings.activeLLMPreset?.id
+                ForEach(settings.llmPresets) { preset in
+                    HStack(spacing: TanqueDS.Spacing.sm) {
+                        Image(systemName: preset.id == activeID ? "checkmark.circle.fill" : "circle")
+                            .font(.caption)
+                            .foregroundStyle(preset.id == activeID ? DashboardDS.green : DashboardDS.muted)
+                            .help(preset.id == activeID ? "In use" : "Not in use")
+                        VStack(alignment: .leading, spacing: 2) {
+                            TextField("Name", text: llmPresetNameBinding(for: preset.id))
+                                .textFieldStyle(.plain)
+                                .font(TanqueDS.Font.bodyMedium)
+                                .foregroundStyle(DashboardDS.text)
+                            Text(preset.summary)
+                                .font(TanqueDS.Font.bodySmall)
+                                .foregroundStyle(DashboardDS.muted2)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            if !preset.modelName.isEmpty {
+                                Text(preset.modelName)
+                                    .font(TanqueDS.Font.bodySmall)
+                                    .foregroundStyle(DashboardDS.muted)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+                        if !preset.apiKey.isEmpty {
+                            Image(systemName: "key.fill")
+                                .font(.caption2)
+                                .foregroundStyle(DashboardDS.muted)
+                                .help("Has an API key")
+                        }
+                        Spacer()
+                        Button(preset.id == activeID ? "Reload" : "Use") {
+                            settings.applyLLMPreset(preset)
+                            llmStatus = .idle
+                        }
+                        .buttonStyle(SettingsButtonStyle())
+                        .font(TanqueDS.Font.body)
+                        .help(preset.id == activeID
+                              ? "Apply this preset again, model included, and reload its models"
+                              : "Use \(preset.summary)")
+                        Button {
+                            settings.llmPresets.removeAll { $0.id == preset.id }
+                        } label: {
+                            Image(systemName: "trash").font(.caption)
+                                .foregroundStyle(DashboardDS.muted2)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Delete this preset")
+                    }
+                    .padding(.horizontal, TanqueDS.Spacing.md)
+                    .padding(.vertical, TanqueDS.Spacing.sm)
+                    .background(DashboardDS.surf1)
+                    Rectangle().fill(DashboardDS.border).frame(height: 1)
+                }
+
+                HStack(spacing: TanqueDS.Spacing.xs) {
+                    TextField("Preset name, e.g. M4 Splash", text: $newLLMPresetName)
+                        .textFieldStyle(.plain)
+                        .font(TanqueDS.Font.body)
+                        .foregroundStyle(DashboardDS.text)
+                        .onSubmit(saveCurrentLLMAsPreset)
+                    Button(action: saveCurrentLLMAsPreset) {
+                        Label("Save as Preset", systemImage: "plus")
+                            .font(TanqueDS.Font.body)
+                    }
+                    .buttonStyle(SettingsButtonStyle())
+                    .disabled(newLLMPresetName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .help("Save the provider, URL and key above, plus the model selected in Assist, as a preset. Reusing a name updates that preset.")
+                }
+                .padding(.horizontal, TanqueDS.Spacing.md)
+                .padding(.vertical, TanqueDS.Spacing.sm)
+                .background(DashboardDS.surf1)
+
+                Text(settings.llmModelName.isEmpty
+                     ? "Switch presets from the MODEL row in Assist and Compose. No model is selected yet, so a preset saved now keeps whatever model is selected when you use it."
+                     : "Switch presets from the MODEL row in Assist and Compose. Saving includes the selected model, \(settings.llmModelName).")
+                    .font(TanqueDS.Font.bodySmall)
+                    .foregroundStyle(DashboardDS.muted)
+                    .padding(.horizontal, TanqueDS.Spacing.md)
+                    .padding(.bottom, TanqueDS.Spacing.sm)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(DashboardDS.surf1)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
+                .strokeBorder(DashboardDS.border, lineWidth: 1))
+        }
+    }
+
+    /// By id, never by index — see `presetNameBinding(for:)`.
+    private func llmPresetNameBinding(for id: UUID) -> Binding<String> {
+        Binding(
+            get: { settings.llmPresets.first { $0.id == id }?.name ?? "" },
+            set: { newValue in
+                guard let i = settings.llmPresets.firstIndex(where: { $0.id == id }) else { return }
+                settings.llmPresets[i].name = newValue
+            }
+        )
+    }
+
+    private func saveCurrentLLMAsPreset() {
+        guard settings.saveCurrentLLMSettingsAsPreset(named: newLLMPresetName) != nil else { return }
+        newLLMPresetName = ""
+    }
+
+    private func saveCurrentAsPreset() {
+        guard settings.saveCurrentDTConnectionAsPreset(named: newPresetName) != nil else { return }
+        newPresetName = ""
     }
 
     private func testConnection() {

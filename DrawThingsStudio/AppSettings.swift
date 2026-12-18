@@ -72,6 +72,12 @@ final class AppSettings {
     var dtHostHistory: [String] {
         didSet { UserDefaults.standard.set(dtHostHistory, forKey: "tanqueStudio.dtHostHistory") }
     }
+
+    // MARK: - Draw Things Server Presets
+
+    var dtServerPresets: [DTServerPreset] {
+        didSet { UserDefaults.standard.set(DTServerPresets.encode(dtServerPresets), forKey: DTServerPresets.defaultsKey) }
+    }
     var llmHostHistory: [String] {
         didSet { UserDefaults.standard.set(llmHostHistory, forKey: "tanqueStudio.llmHostHistory") }
     }
@@ -136,6 +142,10 @@ final class AppSettings {
     }
     var llmAPIKey: String {
         didSet { UserDefaults.standard.set(llmAPIKey, forKey: "tanqueStudio.llmAPIKey") }
+    }
+    /// Named LLM endpoints, switched from Assist and Compose. See `LLMPreset`.
+    var llmPresets: [LLMPreset] {
+        didSet { UserDefaults.standard.set(LLMPresets.encode(llmPresets), forKey: LLMPresets.defaultsKey) }
     }
 
     // MARK: - Story Studio
@@ -203,6 +213,7 @@ final class AppSettings {
         llmBaseURL   = d.string(forKey: "tanqueStudio.llmBaseURL")   ?? ""
         llmModelName = d.string(forKey: "tanqueStudio.llmModelName") ?? ""
         llmAPIKey    = d.string(forKey: "tanqueStudio.llmAPIKey")    ?? ""
+        llmPresets   = LLMPresets.decode(d.data(forKey: LLMPresets.defaultsKey))
         selectedCollection = d.string(forKey: "tanqueStudio.selectedCollection")
         dtConfigsBookmark  = d.data(forKey: "tanqueStudio.dtConfigsBookmark")
         llmOperationsFolder         = d.string(forKey: "tanqueStudio.llmOperationsFolder") ?? ""
@@ -213,6 +224,7 @@ final class AppSettings {
         castProjectFolderBookmark   = d.data(forKey: "tanqueStudio.castProjectFolderBookmark")
         castProjectParentFolder     = d.string(forKey: "tanqueStudio.castProjectParentFolder") ?? ""
         dtHostHistory  = d.stringArray(forKey: "tanqueStudio.dtHostHistory")  ?? []
+        dtServerPresets = DTServerPresets.decode(d.data(forKey: DTServerPresets.defaultsKey))
         llmHostHistory = d.stringArray(forKey: "tanqueStudio.llmHostHistory") ?? []
         yue2HostHistory     = d.stringArray(forKey: "tanqueStudio.yue2HostHistory") ?? []
         yue2BaseURL         = d.string(forKey: "tanqueStudio.yue2BaseURL") ?? ""
@@ -311,6 +323,65 @@ extension AppSettings {
         yue2HostHistory.removeAll { $0 == h }
         yue2HostHistory.insert(h, at: 0)
         if yue2HostHistory.count > 10 { yue2HostHistory = Array(yue2HostHistory.prefix(10)) }
+    }
+}
+
+// MARK: - Server Presets
+
+extension AppSettings {
+    /// The preset the live connection fields match, or nil for a hand-entered server.
+    var activeDTServerPreset: DTServerPreset? {
+        DTServerPresets.matching(host: dtHost, port: dtPort, sharedSecret: dtSharedSecret, in: dtServerPresets)
+    }
+
+    /// Points the app at `preset` and tells views to reload the server's inventory.
+    func applyDTServerPreset(_ preset: DTServerPreset) {
+        dtHost = preset.host
+        dtPort = preset.port
+        dtSharedSecret = preset.sharedSecret
+        addDTHost(preset.host)
+        NotificationCenter.default.post(name: .tanqueDTServerChanged, object: nil)
+    }
+
+    /// Saves the current connection fields under `name` (updating a same-named preset).
+    @discardableResult
+    func saveCurrentDTConnectionAsPreset(named name: String) -> DTServerPreset? {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !dtHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let result = DTServerPresets.saving(name: name, host: dtHost, port: dtPort,
+                                            sharedSecret: dtSharedSecret, into: dtServerPresets)
+        dtServerPresets = result.presets
+        return result.saved
+    }
+}
+
+// MARK: - LLM Presets
+
+extension AppSettings {
+    /// The preset whose endpoint the live LLM settings match, or nil for a hand-entered one.
+    var activeLLMPreset: LLMPreset? {
+        LLMPresets.matching(provider: llmProvider, baseURL: llmBaseURL, apiKey: llmAPIKey, in: llmPresets)
+    }
+
+    /// Points LLM Assist at `preset` (and its model, when it names one), then tells the
+    /// model pickers to reload from the new endpoint.
+    func applyLLMPreset(_ preset: LLMPreset) {
+        llmProvider = preset.provider
+        llmBaseURL = preset.baseURL
+        llmAPIKey = preset.apiKey
+        if !preset.modelName.isEmpty { llmModelName = preset.modelName }
+        if !preset.baseURL.isEmpty { addLLMHost(preset.baseURL) }
+        NotificationCenter.default.post(name: .tanqueLLMServerChanged, object: nil)
+    }
+
+    /// Saves the current LLM settings, model included, under `name` (updating a same-named preset).
+    @discardableResult
+    func saveCurrentLLMSettingsAsPreset(named name: String) -> LLMPreset? {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let result = LLMPresets.saving(name: name, provider: llmProvider, baseURL: llmBaseURL,
+                                       apiKey: llmAPIKey, modelName: llmModelName, into: llmPresets)
+        llmPresets = result.presets
+        return result.saved
     }
 }
 

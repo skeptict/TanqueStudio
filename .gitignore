@@ -42,3 +42,6 @@ Archives/
 # lands here is scratch and must not ride along in a release.
 Projects/*
 !Projects/PodcastAuditions/
+
+# Local scratch data (never publish)
+.localc/
