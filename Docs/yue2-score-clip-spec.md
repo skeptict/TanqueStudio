@@ -261,8 +261,19 @@ and verified against it first.
    `DTProjectBrowserViewModel.writeMovie` takes the soundtrack (it replaces the clip audio, its record joins the
    metadata comment, the file is `…_scored.mp4`) and the summary names the score. Each clip's YuE2 track is
    `<prompt slug> (<project> #<cover rowid>)`. Opening the sheet pauses the detail column's playback so its
-   audio doesn't play over ▶ Preview. Tests: 791 passed / 8 skipped / 0 failed. **Not yet checked in the app**
-   (another Tanque Studio instance was running) **or listened to.**
+   audio doesn't play over ▶ Preview. Tests: 791 passed / 8 skipped / 0 failed.
+   **Checked in the app 2026-12-18** on a 294-frame clip of *zz Storyboard 03* (24 fps as Draw Things recorded it, with its own audio):
+   - Loop, Draw Things audio at 40%: the movie is 294 frames / 12.25 s with 48 kHz stereo audio of the same length;
+     the comment holds the `score` record with the loop JSON. The clip's own audio sits in the mix at a fitted gain
+     of 0.45 (asked 0.40) at lag 0. The message read "Exported 1 movie with loop dusk loop 04 (chain, 68 bpm, ×0.87
+     from bar 1) + Draw Things audio at 40%."
+   - YuE2, **Use an existing score…** picked with a real click (the piano score made for another clip), +5 s, 0%:
+     the soundtrack correlates 0.9999 with the song from 0:05 and 0.008 with the clip's own audio. This also covers
+     phase 2's "same score on a second clip".
+   - Plain **Export Series…** still writes the clip with its own audio.
+   - This clip's own audio is quiet (RMS 0.021 against the loop's ~0.10), so at 40% it sits about 21 dB under the loop.
+     That is the case phase 1 flagged for level-matching.
+   Not yet listened to by Ned.
 4. **Later, not scoped:**
    - **Clips timed to the music:** offer a frame count that makes a clip exactly N bars of
      the chosen loop (at 112 bpm a bar is 2.14 s, about 54 frames at LTX's 25 fps), snapped
