@@ -79,6 +79,8 @@ struct DashboardRootView: View {
     /// Ids of recently run commands, newest first. This session only.
     @State private var commandRecents: [String] = []
     @State private var commandBarFocus = CommandBarFocusReturn()
+    /// A DT project the ⌘K bar asked the Project Browser to open on arrival.
+    @State private var pendingDTProjectURL: URL?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -134,6 +136,7 @@ struct DashboardRootView: View {
                 CommandBarView(commands: session.commands,
                                context: session.context,
                                recents: commandRecents,
+                               fallback: librarySearchCommand,
                                onRun: runCommand,
                                onClose: { closeCommandBar(restoreFocus: true) })
                     .transition(.opacity)
@@ -209,7 +212,8 @@ struct DashboardRootView: View {
         case .focus:
             FocusRoomView(vm: generateVM, assist: assist, modelContext: modelContext, onSelectImage: selectGalleryImage)
         case .projects:
-            DTProjectBrowserView(vm: generateVM, onNavigateToGenerate: { navigate(to: .focus) })
+            DTProjectBrowserView(vm: generateVM, onNavigateToGenerate: { navigate(to: .focus) },
+                                 pendingProjectURL: $pendingDTProjectURL)
         case .styleBrowser:
             StyleBrowserView(controller: styleBrowser,
                              generateVM: generateVM,
@@ -415,7 +419,85 @@ struct DashboardRootView: View {
                                       }))
         }
 
+        // Assist operations: open Generate's Assist section on that operation.
+        // Nothing is sent to the LLM until Run is pressed there.
+        assist.loadOperationsIfNeeded()
+        for op in assist.operations {
+            list.append(StudioCommand(id: "assist.\(op.id)", title: "Assist: \(op.name)",
+                                      group: .assist, keywords: ["assist", "llm", "operation"],
+                                      symbol: "sparkle",
+                                      perform: {
+                                          navigate(to: .focus)
+                                          assist.selectedOperationID = op.id
+                                          assist.fillInput(metadataPrompt: generateVM.currentMetadata?.prompt,
+                                                           prompt: generateVM.prompt)
+                                          assist.revealRequested = true
+                                      }))
+        }
+
+        // The image on Generate's canvas.
+        if let image = generateVM.generatedImage {
+            list.append(StudioCommand(id: "img.source", title: "Use as img2img Source", group: .image,
+                                      keywords: ["image", "send", "source"], symbol: "photo.on.rectangle.angled",
+                                      perform: {
+                                          generateVM.sourceImage = image
+                                          showCommandToast("Set as img2img source")
+                                      }))
+            list.append(StudioCommand(id: "img.moodboard", title: "Add to Moodboard", group: .image,
+                                      keywords: ["image", "reference"], symbol: "rectangle.stack.badge.plus",
+                                      perform: {
+                                          generateVM.addToMoodboard(image)
+                                          showCommandToast("Added to moodboard",
+                                                           "\(generateVM.moodboardEntries.count) on the board")
+                                      }))
+            list.append(StudioCommand(id: "img.palette", title: "Extract Palette", group: .image,
+                                      keywords: ["image", "colours", "colors", "swatches"], symbol: "paintpalette",
+                                      perform: {
+                                          NotificationCenter.default.post(name: .tanqueExtractPalette, object: image)
+                                      }))
+        }
+        // The panel's config, so it doesn't need an image on the canvas.
+        list.append(StudioCommand(id: "gen.copyConfig", title: "Copy Config for Draw Things", group: .generate,
+                                  keywords: ["clipboard", "dt", "settings", "json"], symbol: "doc.on.clipboard",
+                                  perform: {
+                                      let result = DTConfigClipboard.copyPanelConfig(generateVM.config)
+                                      showCommandToast(result.message, result == .failed ? "" : "Paste into Draw Things")
+                                  }))
+        if generateVM.generatedImage != nil, let meta = generateVM.currentMetadata,
+           !generateVM.configDivergenceFromDisplayedImage.isEmpty {
+            list.append(StudioCommand(id: "img.copyImageConfig", title: "Copy Image's Config for Draw Things",
+                                      subtitle: "differs from the panel", group: .image,
+                                      keywords: ["clipboard", "dt", "settings", "json"], symbol: "doc.on.clipboard",
+                                      perform: {
+                                          let result = DTConfigClipboard.copyImageConfig(from: meta,
+                                                                                         keepingCanvasFrom: generateVM.config)
+                                          showCommandToast(result.message)
+                                      }))
+        }
+
+        // Draw Things projects, from the same bookmarked folders the Project Browser reads.
+        for project in dtProjectsVM?.projects ?? [] {
+            list.append(StudioCommand(id: "project.\(project.url.path)", title: project.name,
+                                      subtitle: project.folderName, group: .projects,
+                                      keywords: ["project", "dt", "draw things", "open"], symbol: "folder",
+                                      perform: {
+                                          pendingDTProjectURL = project.url
+                                          navigate(to: .projects)
+                                      }))
+        }
+
         return list
+    }
+
+    /// The last row when nothing matches: search the Library for the typed text.
+    private func librarySearchCommand(_ text: String) -> StudioCommand? {
+        StudioCommand(id: "library.search", title: "Search Library for \u{2018}\(text)\u{2019}",
+                      group: .library, symbol: "magnifyingglass",
+                      perform: {
+                          LibraryStore.shared.query.text = text
+                          labsTab = .library
+                          navigate(to: .labs)
+                      })
     }
 
     private func showGeneratedToast() {
