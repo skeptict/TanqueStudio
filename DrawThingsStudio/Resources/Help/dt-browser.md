@@ -35,6 +35,8 @@ Three columns: project list, thumbnail grid, and a detail column for the selecte
 
 Exports are the **stored full-size JPEGs, byte-for-byte** — no re-encoding.
 
+A video clip shows as one cell. Right-click it for **Export Series…** (a movie, its frames, or the cover frame) and **Score & Export Movie…**, which exports the movie with a soundtrack from a TanqueLoops loop or a YuE2 score, mixed with or replacing the clip's own Draw Things audio. The sheet is the same one the Focus Room uses (see *Video generations → Score this clip*); the movie is saved as `…_scored.mp4` in the folder you pick.
+
 ## Deleting
 
 Deleting a generation removes it from the Draw Things database permanently. Close Draw Things first for best results.

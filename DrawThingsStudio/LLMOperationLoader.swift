@@ -49,6 +49,15 @@ enum LLMImageSource: String, CaseIterable, Hashable {
 
 enum LLMOperationLoader {
 
+    /// One operation by its file stem: the user's copy first, so their edits
+    /// apply; the bundled copy if they deleted or renamed it.
+    static func operation(id: String) -> LLMOperation? {
+        if let operation = loadAll().first(where: { $0.id == id }) { return operation }
+        guard let url = Bundle.main.url(forResource: id, withExtension: "md",
+                                        subdirectory: "LLMOperations") else { return nil }
+        return parse(url: url, isBuiltIn: true)
+    }
+
     static func loadAll() -> [LLMOperation] {
         withOperationsFolderAccess { folder in
             seedFolderIfNeeded(folder)

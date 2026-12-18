@@ -1514,6 +1514,9 @@ struct ActionsSection: View {
     @Bindable var vm: GenerateViewModel
     let modelContext: ModelContext
     @State private var flashApplied = false
+    /// Score this clip: the sheet's model, and the series it was opened for.
+    @State private var scoreModel: ScoreClipModel?
+    @State private var scoreFrames: [TSImage] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1590,11 +1593,35 @@ struct ActionsSection: View {
                 actionButton("Export Movie\u{2026}", enabled: !vm.isExportingSeries) {
                     vm.exportSeriesMovie(vm.seriesFrames)
                 }
+                actionButton("Score & Export Movie\u{2026}", enabled: !vm.isExportingSeries) {
+                    openScoreSheet()
+                }
+                .help("Give the movie a soundtrack: a TanqueLoops loop, or a score from YuE2 Studio.")
                 if vm.isExportingSeries {
                     actionButton("Cancel Export", enabled: true, action: vm.cancelSeriesExport)
                 }
             }
         }
+        .sheet(item: $scoreModel) { model in
+            ScoreClipSheet(model: model) { soundtrack in
+                vm.exportSeriesMovie(scoreFrames, soundtrack: soundtrack)
+            }
+        }
+    }
+
+    private func openScoreSheet() {
+        let frames = GenerateViewModel.seriesOrder(vm.seriesFrames)
+        scoreFrames = frames
+        let prompt = frames.first?.configJSON
+            .flatMap { ImageStorageManager.decodeConfigJSON($0) }?.prompt ?? ""
+        // One YuE2 track per clip: the series id keeps two clips with the same
+        // prompt apart, and keeps the same clip on the same track next time.
+        let series = frames.first?.batchID.map { " (\($0.uuidString.prefix(8).lowercased()))" } ?? ""
+        scoreModel = ScoreClipModel(frameCount: frames.count,
+                                    fps: GenerateViewModel.seriesFPS(for: frames),
+                                    drawThingsAudio: ImageStorageManager.audioTrack(forSeries: frames),
+                                    clipPrompt: prompt,
+                                    trackName: GenerateViewModel.seriesSlug(for: frames) + series)
     }
 
     private func actionButton(_ title: String, enabled: Bool, action: @escaping () -> Void) -> some View {
