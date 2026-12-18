@@ -12,6 +12,8 @@
 		FDAE38B52F280DF30010FC04 /* DrawThingsClient in Frameworks */ = {isa = PBXBuildFile; productRef = FD31E3F02F1A0000003E0C4C /* DrawThingsClient */; };
 		FDC0DE000000000000000013 /* TanqueLoopsCore in Frameworks */ = {isa = PBXBuildFile; productRef = FDC0DE000000000000000012 /* TanqueLoopsCore */; };
 		FE5A7C032F90000100AA0001 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = FE5A7C022F90000100AA0001 /* Sparkle */; };
+		AB7A11E32FA0000100CC0001 /* GeometryKernel in Frameworks */ = {isa = PBXBuildFile; productRef = AB7A11E12FA0000100CC0001 /* GeometryKernel */; };
+		AB7A11E42FA0000100CC0001 /* ConstructionKit in Frameworks */ = {isa = PBXBuildFile; productRef = AB7A11E22FA0000100CC0001 /* ConstructionKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -98,6 +100,8 @@
 				FDAE38B52F280DF30010FC04 /* DrawThingsClient in Frameworks */,
 				FDC0DE000000000000000013 /* TanqueLoopsCore in Frameworks */,
 				FE5A7C032F90000100AA0001 /* Sparkle in Frameworks */,
+				AB7A11E32FA0000100CC0001 /* GeometryKernel in Frameworks */,
+				AB7A11E42FA0000100CC0001 /* ConstructionKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -172,6 +176,8 @@
 				FD31E3F02F1A0000003E0C4C /* DrawThingsClient */,
 				FDC0DE000000000000000012 /* TanqueLoopsCore */,
 				FE5A7C022F90000100AA0001 /* Sparkle */,
+				AB7A11E12FA0000100CC0001 /* GeometryKernel */,
+				AB7A11E22FA0000100CC0001 /* ConstructionKit */,
 			);
 			productName = "Tanque Studio";
 			productReference = FD31E3D82F184A4D003E0C4C /* Tanque Studio.app */;
@@ -259,6 +265,7 @@
 				FD31E3EF2F1A0000003E0C4C /* XCRemoteSwiftPackageReference "DT-gRPC-Swift-Client" */,
 				FDC0DE000000000000000011 /* XCRemoteSwiftPackageReference "TanqueLoopsCore" */,
 				FE5A7C012F90000100AA0001 /* XCRemoteSwiftPackageReference "Sparkle" */,
+				AB7A11E02FA0000100CC0001 /* XCRemoteSwiftPackageReference "TanquePatterns2" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = FD31E3D92F184A4D003E0C4C /* Products */;
@@ -696,6 +703,14 @@
 				minimumVersion = 2.10.1;
 			};
 		};
+		AB7A11E02FA0000100CC0001 /* XCRemoteSwiftPackageReference "TanquePatterns2" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/skeptict/TanquePatterns2.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.2.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -713,6 +728,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = FE5A7C012F90000100AA0001 /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
+		};
+		AB7A11E12FA0000100CC0001 /* GeometryKernel */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AB7A11E02FA0000100CC0001 /* XCRemoteSwiftPackageReference "TanquePatterns2" */;
+			productName = GeometryKernel;
+		};
+		AB7A11E22FA0000100CC0001 /* ConstructionKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AB7A11E02FA0000100CC0001 /* XCRemoteSwiftPackageReference "TanquePatterns2" */;
+			productName = ConstructionKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
