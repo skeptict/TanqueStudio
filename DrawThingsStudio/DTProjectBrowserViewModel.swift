@@ -600,6 +600,7 @@ final class DTProjectBrowserViewModel {
     nonisolated static func writeMovie(db: DTProjectDatabase,
                                        clip: ClipExportInfo,
                                        baseName: String,
+                                       soundtrack: ScoredSoundtrack? = nil,
                                        to folder: URL) async -> (ok: Bool, silent: Bool, skipped: Int, error: String?) {
         // A movie's frames are scratch: written to a temp directory, handed to the
         // assembler, then removed. Only the .mp4 lands in the folder the user chose.
@@ -635,18 +636,16 @@ final class DTProjectBrowserViewModel {
         // Draw Things generates a soundtrack per clip and every clip measured here
         // carries one. Silence is a fallback, not the intent — but a clip whose audio
         // will not decode still exports as a silent movie rather than failing.
-        var audio: VideoAssembler.Audio?
-        if let audioId = clip.audioId, audioId > 0, let track = db.fetchAudio(audioId: audioId) {
-            let rate = DTClipAudio.sampleRate(framesPerChannel: track.framesPerChannel,
-                                              clipDuration: Double(frameURLs.count) / clip.fps)
-            if let wav = DTClipAudio.wav(from: track, sampleRate: rate) {
-                audio = .init(wav: wav, channels: track.channels, sampleRate: rate)
-            }
-        }
+        // A score (Score this clip) replaces it: the sheet has already mixed Draw
+        // Things' audio in when asked, and its record joins the metadata.
+        let audio = soundtrack?.audio
+            ?? clipAudio(db: db, audioId: clip.audioId, frameCount: frameURLs.count, fps: clip.fps)
 
-        let comment = entries[clip.representativeRowid].map(movieMetadataComment(for:))
+        var comment = entries[clip.representativeRowid].map(movieMetadataComment(for:))
+        if let soundtrack { comment = ScoreFitter.comment(comment, adding: soundtrack.record) }
 
-        let output = folder.appendingPathComponent("\(baseName)_\(clip.representativeRowid).mp4")
+        let suffix = soundtrack == nil ? "" : "_scored"
+        let output = folder.appendingPathComponent("\(baseName)_\(clip.representativeRowid)\(suffix).mp4")
         do {
             try await VideoAssembler.assemble(frameURLs: frameURLs,
                                               fps: Int32(clip.fps.rounded()),
@@ -657,6 +656,40 @@ final class DTProjectBrowserViewModel {
             return (false, false, skipped, "Could not assemble the movie: \(error.localizedDescription)")
         }
         return (true, audio == nil, skipped, nil)
+    }
+
+    /// A clip's own Draw Things soundtrack as a WAV track, or nil when it has none
+    /// or it won't decode. The rate is derived from the clip's length, never assumed.
+    nonisolated static func clipAudio(db: DTProjectDatabase, audioId: Int64?,
+                                      frameCount: Int, fps: Double) -> VideoAssembler.Audio? {
+        guard let audioId, audioId > 0, fps > 0, frameCount > 0,
+              let track = db.fetchAudio(audioId: audioId) else { return nil }
+        let rate = DTClipAudio.sampleRate(framesPerChannel: track.framesPerChannel,
+                                          clipDuration: Double(frameCount) / fps)
+        guard let wav = DTClipAudio.wav(from: track, sampleRate: rate) else { return nil }
+        return .init(wav: wav, channels: track.channels, sampleRate: rate)
+    }
+
+    /// The score sheet's model for one clip: its length, its own audio (read off
+    /// the main actor) and the names its YuE2 take is filed under.
+    func scoreClipModel(for entry: DTGenerationEntry) async -> ScoreClipModel? {
+        guard let project = selectedProject, let frameCount = frameCount(for: entry) else { return nil }
+        let url = project.url
+        let fps = framesPerSecond(for: entry) ?? 25
+        let audioId = audioId(for: entry)
+        let audio = await Task.detached(priority: .userInitiated) { () -> VideoAssembler.Audio? in
+            guard let db = DTProjectDatabase(fileURL: url) else { return nil }
+            return Self.clipAudio(db: db, audioId: audioId, frameCount: frameCount, fps: fps)
+        }.value
+        let baseName = project.name.replacingOccurrences(of: ".sqlite3", with: "")
+        // One YuE2 track per clip: project and cover rowid keep two clips with the
+        // same prompt apart, and the same clip on the same track next time.
+        return ScoreClipModel(frameCount: frameCount,
+                              fps: Int32(fps.rounded()),
+                              drawThingsAudio: audio,
+                              clipPrompt: entry.prompt,
+                              trackName: GenerateViewModel.promptSlug(entry.prompt)
+                                + " (\(baseName) #\(entry.id))")
     }
 
     /// DT-compatible metadata JSON for a clip's representative frame, embedded as the
@@ -866,6 +899,7 @@ final class DTProjectBrowserViewModel {
     func exportSeries(_ mode: DTSeriesExportMode,
                       representative entry: DTGenerationEntry,
                       format: DTImageExportFormat = .jpeg,
+                      soundtrack: ScoredSoundtrack? = nil,
                       to folder: URL) {
         guard let project = selectedProject, !isExporting else { return }
         let url = project.url
@@ -895,7 +929,8 @@ final class DTProjectBrowserViewModel {
                 // Movies go through the same writer Export All uses, so audio, naming
                 // and failure handling cannot drift between the two paths.
                 if mode == .movie {
-                    let r = await Self.writeMovie(db: db, clip: clip, baseName: baseName, to: folder)
+                    let r = await Self.writeMovie(db: db, clip: clip, baseName: baseName,
+                                                  soundtrack: soundtrack, to: folder)
                     return ExportTally(movies: r.ok ? 1 : 0, silent: r.silent ? 1 : 0,
                                        skipped: r.skipped, error: r.error)
                 }
@@ -917,7 +952,14 @@ final class DTProjectBrowserViewModel {
             }.value
 
             self.isExporting = false
-            self.exportSummary = Self.summarise(result, cancelled: Task.isCancelled)
+            // A scored movie says which score it got, so a wrong soundtrack is
+            // never found later in a player.
+            if let soundtrack, result.error == nil, result.movies == 1, !Task.isCancelled {
+                self.exportSummary = "Exported 1 movie with \(soundtrack.label)."
+                    + (result.skipped > 0 ? " \(result.skipped) frames skipped (nothing readable)." : "")
+            } else {
+                self.exportSummary = Self.summarise(result, cancelled: Task.isCancelled)
+            }
         }
     }
 

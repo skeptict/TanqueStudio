@@ -256,6 +256,13 @@ and verified against it first.
    - an export *listened* to;
    - the same score put on a second clip through Use an existing score.
 3. **DT Project Browser** clip export, both sources.
+   **Built 2026-12-18** (after merging main at 0.9.63): **Score & Export Movie…** in a clip's right-click
+   menu opens the same `ScoreClipSheet`. The clip's own audio is read off the main actor for the slider;
+   `DTProjectBrowserViewModel.writeMovie` takes the soundtrack (it replaces the clip audio, its record joins the
+   metadata comment, the file is `…_scored.mp4`) and the summary names the score. Each clip's YuE2 track is
+   `<prompt slug> (<project> #<cover rowid>)`. Opening the sheet pauses the detail column's playback so its
+   audio doesn't play over ▶ Preview. Tests: 791 passed / 8 skipped / 0 failed. **Not yet checked in the app**
+   (another Tanque Studio instance was running) **or listened to.**
 4. **Later, not scoped:**
    - **Clips timed to the music:** offer a frame count that makes a clip exactly N bars of
      the chosen loop (at 112 bpm a bar is 2.14 s, about 54 frames at LTX's 25 fps), snapped

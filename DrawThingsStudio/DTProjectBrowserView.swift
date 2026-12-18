@@ -26,6 +26,9 @@ struct DTProjectBrowserView: View {
     @State private var seriesToDelete: DTGenerationEntry?
     /// The representative of a clip awaiting an export-shape choice.
     @State private var seriesToExport: DTGenerationEntry?
+    /// Score this clip: the sheet's model, and the clip it scores.
+    @State private var scoreModel: ScoreClipModel?
+    @State private var scoreEntry: DTGenerationEntry?
     @State private var bulkExportScope: BulkExportRequest?
     /// Folder rows the user has collapsed in the Projects sidebar. Session-only —
     /// matches the same in-memory collapse pattern used by StoryFlowVariablesPanel.
@@ -115,6 +118,11 @@ struct DTProjectBrowserView: View {
                     chooseFolderAndExportSeries(mode, representative: entry)
                 }
             )
+        }
+        .sheet(item: $scoreModel) { model in
+            ScoreClipSheet(model: model) { soundtrack in
+                if let entry = scoreEntry { chooseFolderAndExportScored(soundtrack, representative: entry) }
+            }
         }
         .sheet(isPresented: Binding(
             get: { browser.projectExportRun != nil },
@@ -918,6 +926,8 @@ struct DTProjectBrowserView: View {
             }
             if let frameCount {
                 Button("Export Series…") { seriesToExport = entry }
+                Button("Score & Export Movie…") { openScoreSheet(for: entry) }
+                    .disabled(browser.isExporting)
                 Divider()
                 Button(role: .destructive) {
                     seriesToDelete = entry
@@ -979,6 +989,35 @@ struct DTProjectBrowserView: View {
             browser.exportSeries(mode, representative: entry,
                                  format: mode == .movie ? .jpeg : DTImageExportFormat.saved,
                                  to: url)
+        }
+    }
+
+    /// Score this clip: a soundtrack from a TanqueLoops loop or a YuE2 score.
+    private func openScoreSheet(for entry: DTGenerationEntry) {
+        // The sheet's ▶ Preview plays the soundtrack; the clip's own audio
+        // shouldn't play over it.
+        if isDetailPlaying {
+            isDetailPlaying = false
+            audio.pause()
+        }
+        Task { @MainActor in
+            guard let model = await browser.scoreClipModel(for: entry) else { return }
+            scoreEntry = entry
+            scoreModel = model
+        }
+    }
+
+    private func chooseFolderAndExportScored(_ soundtrack: ScoredSoundtrack,
+                                             representative entry: DTGenerationEntry) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Export Here"
+        panel.message = "Choose a folder for the scored movie"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            browser.exportSeries(.movie, representative: entry, soundtrack: soundtrack, to: url)
         }
     }
 
