@@ -221,12 +221,32 @@ and verified against it first.
    - Split out and publish `skeptict/TanqueLoopsCore` (done 2026-11-04, `1.0.0`).
    - Switch TanqueLoops to it and verify the app on the phone.
    - Add the package to Tanque Studio, then
-   `LoopScoreSource` with its tests. Verified by rendering a real loop shared from the phone,
+   `LoopScoreSource` with its tests. **Built 2026-11-04:** package pinned `exactVersion 1.0.0`;
+   `LoopScoreSource` has 13 tests, and the suite gate is 568 passed / 8 skipped / 0 failed.
+   Two extras beyond this spec: any JSON that would play silence is refused (the core's lenient
+   import turns `{}` into a blank loop), and the listing reports files it refused. The WAV of
+   the built-in demo has no discontinuity at the seams: the largest sample-to-sample jump
+   within 5 ms of a seam is 0.0008, against 0.30 elsewhere. **Phase 0 done 2026-11-04:** two loops
+   AirDropped from the phone render identically to TanqueLoops' own `.m4a` export (same length,
+   lag 0, correlation 1.0000). The control, with the patch edits removed, gave 0.95. The repeated
+   WAVs, 12 s with 5 seams and 35 s of the chain, plus one starting at bar 3, were listened to
+   by Ned: "sounds right". The original criterion: rendering a real loop shared from the phone,
    repeated to a clip length, and *listening* to the WAV, so you hear any click at the seams.
 1. **Focus Room with loops.** The sheet (source picker, Loop side), `ScoreFitter`, the Draw
    Things audio slider and the export. Verified by exporting a real LTX series with a loop at
    0% and at about 40% Draw Things audio and *listening* to both. A green build doesn't count
-   here; the movie has to be opened and played.
+   here; the movie has to be opened and played. **Done 2026-11-04:**
+   - **Render:** a 49-frame LTX 2.3 clip rendered in the app with its own audio.
+   - **0% export:** Ned exported dusk loop 04 at 0% and played it: "sounds as expected".
+     - The movie is 1.96 s at 25 fps, with 48 kHz stereo audio of the same length.
+     - Its comment holds the config plus a `score` record.
+     - Its audio correlates 0.9988 at lag 0 with a direct render of the loop.
+   - **The mix:** Ned heard the Draw Things audio under the loop at 40% and at 100%. This was
+     in ▶ Preview, which plays the same soundtrack Export writes; a 40% *movie* was not exported.
+     - That clip's audio has an RMS of 0.046 against the loop's 0.117, so 40% sits about 16 dB
+       under the loop.
+     - If quieter clips get lost, level-match Draw Things' audio before the slider.
+   - **Tests:** the gate is 580 passed / 8 skipped / 0 failed.
 2. **YuE2 source.** `YuE2Client` and Settings → Audio with Test, then the YuE2 side of the sheet.
    Verified live against the local server:
    - the scores project and a track created;
@@ -236,6 +256,29 @@ and verified against it first.
    - an export *listened* to;
    - the same score put on a second clip through Use an existing score.
 3. **DT Project Browser** clip export, both sources.
+   **Built 2026-12-18** (after merging main at 0.9.63): **Score & Export Movie…** in a clip's right-click
+   menu opens the same `ScoreClipSheet`. The clip's own audio is read off the main actor for the slider;
+   `DTProjectBrowserViewModel.writeMovie` takes the soundtrack (it replaces the clip audio, its record joins the
+   metadata comment, the file is `…_scored.mp4`) and the summary names the score. Each clip's YuE2 track is
+   `<prompt slug> (<project> #<cover rowid>)`. Opening the sheet pauses the detail column's playback so its
+   audio doesn't play over ▶ Preview. Tests: 791 passed / 8 skipped / 0 failed.
+   **Checked in the app 2026-12-18** on a 294-frame clip of *zz Storyboard 03* (24 fps as Draw Things recorded it, with its own audio):
+   - Loop, Draw Things audio at 40%: the movie is 294 frames / 12.25 s with 48 kHz stereo audio of the same length;
+     the comment holds the `score` record with the loop JSON. The clip's own audio sits in the mix at a fitted gain
+     of 0.45 (asked 0.40) at lag 0. The message read "Exported 1 movie with loop dusk loop 04 (chain, 68 bpm, ×0.87
+     from bar 1) + Draw Things audio at 40%."
+   - YuE2, **Use an existing score…** picked with a real click (the piano score made for another clip), +5 s, 0%:
+     the soundtrack correlates 0.9999 with the song from 0:05 and 0.008 with the clip's own audio. This also covers
+     phase 2's "same score on a second clip".
+   - Plain **Export Series…** still writes the clip with its own audio.
+   - This clip's own audio is quiet (RMS 0.021 against the loop's ~0.10), so at 40% it sits about 21 dB under the loop.
+     That is the case phase 1 flagged for level-matching.
+   - **Level-matched 2026-12-18 (Ned):** before the slider applies, `ScoreFitter.matchGain` scales Draw Things'
+     audio to the score's RMS (over their shared length; boost capped at +20 dB; a track under RMS 0.001 is left
+     alone), so **100% = as loud as the score** and 40% ≈ 8 dB under it on every clip. The mix now scales the whole
+     sum down when it peaks past ±1 instead of clamping. The record gains `drawThingsMatchGain`. Checked in the app
+     on a 175-frame clip (own audio RMS 0.013): match gain 7.81, fitted 3.13 = 0.4 × 7.81, clip 8.1 dB under the
+     loop (before: ~21 dB), peak 0.91. Tests 795 / 8 / 0.
 4. **Later, not scoped:**
    - **Clips timed to the music:** offer a frame count that makes a clip exactly N bars of
      the chosen loop (at 112 bpm a bar is 2.14 s, about 54 frames at LTX's 25 fps), snapped

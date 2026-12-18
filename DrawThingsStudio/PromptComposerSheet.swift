@@ -382,12 +382,7 @@ struct PromptComposerSheet: View {
     /// The user's copy first, so their edits to the operation apply; the bundled
     /// copy if they deleted or renamed it.
     static func proseOperation() -> LLMOperation? {
-        if let operation = LLMOperationLoader.loadAll().first(where: { $0.id == proseOperationID }) {
-            return operation
-        }
-        guard let url = Bundle.main.url(forResource: proseOperationID, withExtension: "md",
-                                        subdirectory: "LLMOperations") else { return nil }
-        return LLMOperationLoader.parse(url: url, isBuiltIn: true)
+        LLMOperationLoader.operation(id: proseOperationID)
     }
 
     private func apply() {

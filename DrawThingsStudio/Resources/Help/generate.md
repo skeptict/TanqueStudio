@@ -53,7 +53,7 @@ The *Actions* section of the drawer works on the image on the canvas and the dra
 - **Copy CLI Command** — a `draw-things-cli` command for this prompt and settings: through Draw Things' server, with local models, or on Cloud Compute.
 - **Use as Story Studio Base…** — make these settings the base config of an existing Story Studio project, or start a new one with the canvas image as its cover.
 - **Send to Generate** — **Send All** (prompt and settings), **Send Prompt** or **Send Config** copy the canvas image's metadata into the drawer; Send All and Send Config also make it the img2img source. **Send to img2img** sets the canvas image as the img2img source; **Add to Moodboard** adds it to the moodboard.
-- With a video series selected: **Export Frames…** and **Export Movie…**.
+- With a video series selected: **Export Frames…**, **Export Movie…**, and **Score & Export Movie…** for a soundtrack from a loop or a YuE2 score (see *Video generations*).
 
 ## Status and messages
 

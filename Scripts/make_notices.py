@@ -54,6 +54,12 @@ def package_block(pin, checkouts):
     if not licenses:
         sys.exit(f"error: {name} has no license file in {directory}")
     notices = [directory / n for n in NOTICE_NAMES if (directory / n).is_file()]
+    # A top-level LICENSES/ folder (the REUSE layout) holds licences for bundled assets
+    # under any file name, e.g. TanqueLoopsCore's OFL-AtkinsonHyperlegible.txt.
+    licenses_dir = directory / "LICENSES"
+    if licenses_dir.is_dir():
+        notices += sorted(p for p in licenses_dir.iterdir()
+                          if p.is_file() and p.suffix.lower() in NESTED_EXTENSIONS)
     top_level = set(licenses + notices)
     nested = sorted(
         path for path in directory.rglob("*")

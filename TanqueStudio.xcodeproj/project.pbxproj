@@ -10,6 +10,7 @@
 		FD02A0062F900001003E0C4C /* LLMOperations in Resources */ = {isa = PBXBuildFile; fileRef = FD02B0062F900001003E0C4C /* LLMOperations */; };
 		FD02A0072F900001003E0C4C /* PromptFragments in Resources */ = {isa = PBXBuildFile; fileRef = FD02B0072F900001003E0C4C /* PromptFragments */; };
 		FDAE38B52F280DF30010FC04 /* DrawThingsClient in Frameworks */ = {isa = PBXBuildFile; productRef = FD31E3F02F1A0000003E0C4C /* DrawThingsClient */; };
+		FDC0DE000000000000000013 /* TanqueLoopsCore in Frameworks */ = {isa = PBXBuildFile; productRef = FDC0DE000000000000000012 /* TanqueLoopsCore */; };
 		FE5A7C032F90000100AA0001 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = FE5A7C022F90000100AA0001 /* Sparkle */; };
 /* End PBXBuildFile section */
 
@@ -50,6 +51,7 @@
 				"Resources/LLMOperations/05-generate-from-concept.md",
 				"Resources/LLMOperations/06-describe-image.md",
 				"Resources/LLMOperations/07-tags-to-prose.md",
+				"Resources/LLMOperations/08-clip-to-score-style.md",
 				"Resources/PromptFragments/01-subject.md",
 				"Resources/PromptFragments/02-character-details.md",
 				"Resources/PromptFragments/03-wardrobe.md",
@@ -94,6 +96,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FDAE38B52F280DF30010FC04 /* DrawThingsClient in Frameworks */,
+				FDC0DE000000000000000013 /* TanqueLoopsCore in Frameworks */,
 				FE5A7C032F90000100AA0001 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -167,6 +170,7 @@
 			name = TanqueStudio;
 			packageProductDependencies = (
 				FD31E3F02F1A0000003E0C4C /* DrawThingsClient */,
+				FDC0DE000000000000000012 /* TanqueLoopsCore */,
 				FE5A7C022F90000100AA0001 /* Sparkle */,
 			);
 			productName = "Tanque Studio";
@@ -253,6 +257,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				FD31E3EF2F1A0000003E0C4C /* XCRemoteSwiftPackageReference "DT-gRPC-Swift-Client" */,
+				FDC0DE000000000000000011 /* XCRemoteSwiftPackageReference "TanqueLoopsCore" */,
 				FE5A7C012F90000100AA0001 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -675,6 +680,14 @@
 				revision = 2e44f4f99e742709eb90cfd96ff3fe10198421c1;
 			};
 		};
+		FDC0DE000000000000000011 /* XCRemoteSwiftPackageReference "TanqueLoopsCore" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/skeptict/TanqueLoopsCore.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.0.0;
+			};
+		};
 		FE5A7C012F90000100AA0001 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/sparkle-project/Sparkle";
@@ -690,6 +703,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = FD31E3EF2F1A0000003E0C4C /* XCRemoteSwiftPackageReference "DT-gRPC-Swift-Client" */;
 			productName = DrawThingsClient;
+		};
+		FDC0DE000000000000000012 /* TanqueLoopsCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FDC0DE000000000000000011 /* XCRemoteSwiftPackageReference "TanqueLoopsCore" */;
+			productName = TanqueLoopsCore;
 		};
 		FE5A7C022F90000100AA0001 /* Sparkle */ = {
 			isa = XCSwiftPackageProductDependency;
