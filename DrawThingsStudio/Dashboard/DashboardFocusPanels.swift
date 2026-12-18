@@ -82,6 +82,9 @@ struct FocusRoomDrawer: View {
         .onChange(of: vm.pendingLLMTrigger) { _, pending in
             if pending { assistExpanded = true }
         }
+        .onChange(of: assist.revealRequested) { _, requested in
+            if requested { revealAssist() }
+        }
         // The drawer is rebuilt on every visit to Generate, collapsed. A run that
         // kept going while you were away — or its result or error — should be in
         // view when you come back, not behind a closed section.
@@ -89,7 +92,13 @@ struct FocusRoomDrawer: View {
             if assist.isProcessing || assist.resultText != nil || assist.errorText != nil {
                 assistExpanded = true
             }
+            if assist.revealRequested { revealAssist() }
         }
+    }
+
+    private func revealAssist() {
+        assistExpanded = true
+        assist.revealRequested = false
     }
 
     private func section<Content: View>(_ title: String, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {

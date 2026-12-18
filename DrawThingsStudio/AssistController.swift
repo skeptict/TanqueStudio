@@ -36,6 +36,10 @@ final class AssistController {
     /// operation changes, so each one opens on the source its author intended.
     var imageSourceOverride: LLMImageSource?
     private(set) var isProcessing = false
+    /// Set by the ⌘K bar: open the Assist section on the selected operation
+    /// without running it (the ✨ button's trigger runs the first operation).
+    /// The Generate drawer expands the section and clears this.
+    var revealRequested = false
 
     /// The input has been filled at least once. Re-entering Generate must not
     /// overwrite what the user typed with the prompt again.

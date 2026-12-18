@@ -19,6 +19,9 @@ struct DashboardTopBar: View {
     /// Sections with work running, and the tooltip saying what.
     var activity: [DashboardMode: String] = [:]
     let onNavigate: (DashboardMode) -> Void
+    /// Opens (or closes) the ⌘K command bar. The shortcut lives on the pill,
+    /// and the top bar is on every screen, so ⌘K works everywhere.
+    var onToggleCommandBar: () -> Void = {}
 
     @State private var settings = AppSettings.shared
 
@@ -51,6 +54,8 @@ struct DashboardTopBar: View {
             persistentNavView
 
             Spacer()
+
+            commandBarPill
 
             serverMenu
         }
@@ -131,6 +136,32 @@ struct DashboardTopBar: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Draw Things server: \(settings.dtHost):\(settings.dtPort) — click to switch")
+    }
+
+    private var commandBarPill: some View {
+        Button(action: onToggleCommandBar) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 10, weight: .semibold))
+                Text("Do anything…")
+                    .font(TanqueDS.Font.mono(10.5))
+                Text("⌘K")
+                    .font(TanqueDS.Font.mono(9.5))
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(DashboardDS.surf2, in: RoundedRectangle(cornerRadius: 3))
+            }
+            .foregroundStyle(DashboardDS.muted2)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(DashboardDS.bg, in: Capsule())
+            .overlay(Capsule().strokeBorder(DashboardDS.border2, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.dashboardPlain)
+        .keyboardShortcut("k", modifiers: .command)
+        .help("Command bar — run any action (⌘K)")
+        .accessibilityLabel("Command bar")
+        .accessibilityHint("Search and run any action. Shortcut Command K.")
     }
 
     private var breadcrumbView: some View {

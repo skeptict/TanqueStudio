@@ -18,6 +18,9 @@ import TipKit
 struct DTProjectBrowserView: View {
     let vm: GenerateViewModel
     let onNavigateToGenerate: () -> Void
+    /// A project to open on arrival (from the ⌘K bar), matched by URL against
+    /// this view's own project list, then cleared.
+    var pendingProjectURL: Binding<URL?> = .constant(nil)
 
     @State private var browser = DTProjectBrowserViewModel()
     @State private var entryToDelete: DTGenerationEntry?
@@ -239,7 +242,11 @@ struct DTProjectBrowserView: View {
                 .frame(minWidth: 280, idealWidth: 340)
         }
         // Once, on arriving: the arrow keys browse renders, not whatever had focus.
-        .onAppear { gridFocused = true }
+        .onAppear {
+            gridFocused = true
+            openPendingProject()
+        }
+        .onChange(of: pendingProjectURL.wrappedValue) { _, _ in openPendingProject() }
         .onChange(of: browser.selectedProject) { _, _ in
             largeViewOpen = false
             largeImage = nil
@@ -251,6 +258,17 @@ struct DTProjectBrowserView: View {
     }
 
     // MARK: - Left: Project List
+
+    /// Opens `pendingProjectURL` the way a plain click on its row would.
+    private func openPendingProject() {
+        guard let url = pendingProjectURL.wrappedValue else { return }
+        pendingProjectURL.wrappedValue = nil
+        guard let project = browser.projects.first(where: { $0.url == url }) else {
+            vm.transientWarning = "That project isn't in the Project Browser's folders."
+            return
+        }
+        browser.clickProject(project, command: false, shift: false, visibleOrder: visibleProjectOrder)
+    }
 
     private var projectListColumn: some View {
         VStack(spacing: 0) {
