@@ -74,6 +74,11 @@ struct DashboardRootView: View {
     @State private var transitionDirection: ScreenTransitionDirection = .forward
     @State private var toast: DashboardToast?
     @State private var showWelcome = !AppSettings.shared.welcomeSeen
+    /// The open ⌘K bar, or nil. Its commands are a snapshot taken on open.
+    @State private var commandBar: CommandBarSession?
+    /// Ids of recently run commands, newest first. This session only.
+    @State private var commandRecents: [String] = []
+    @State private var commandBarFocus = CommandBarFocusReturn()
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -81,7 +86,8 @@ struct DashboardRootView: View {
         VStack(spacing: 0) {
             DashboardTopBar(mode: mode, crumb: breadcrumb, isConnected: generateVM.lastConnectionSucceeded,
                             isChecking: generateVM.isLoadingAssets,
-                            activity: navActivity, onNavigate: { navigate(to: $0) })
+                            activity: navActivity, onNavigate: { navigate(to: $0) },
+                            onToggleCommandBar: toggleCommandBar)
                 // Only the screen below animates. The breadcrumb changes width with
                 // the mode, and under the screen's animation the nav labels slid
                 // sideways to follow it — which read as the transition itself.
@@ -123,6 +129,17 @@ struct DashboardRootView: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: toast?.id)
+        .overlay {
+            if let session = commandBar {
+                CommandBarView(commands: session.commands,
+                               context: session.context,
+                               recents: commandRecents,
+                               onRun: runCommand,
+                               onClose: { closeCommandBar(restoreFocus: true) })
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: commandBar?.id)
         .sheet(isPresented: $generateVM.showConfigPicker) {
             ConfigPickerSheet(vm: generateVM)
         }
@@ -288,6 +305,117 @@ struct DashboardRootView: View {
             return
         }
         generateVM.errorMessage = "Could not load image at: \(tsImage.filePath)"
+    }
+
+    // MARK: - Command bar
+
+    private func toggleCommandBar() {
+        if commandBar != nil {
+            closeCommandBar(restoreFocus: true)
+            return
+        }
+        commandBarFocus.save()
+        commandBar = CommandBarSession(
+            commands: makeCommands(),
+            context: CommandContext(mode: mode, hasCanvasImage: generateVM.generatedImage != nil))
+    }
+
+    private func closeCommandBar(restoreFocus: Bool) {
+        commandBar = nil
+        if restoreFocus { commandBarFocus.restore() } else { commandBarFocus.discard() }
+    }
+
+    private func runCommand(_ command: StudioCommand) {
+        commandRecents = CommandRanker.recording(command.id, in: commandRecents)
+        let before = mode
+        command.perform()
+        // Focus goes back where it was, unless the command took you somewhere else.
+        closeCommandBar(restoreFocus: mode == before)
+    }
+
+    private func showCommandToast(_ title: String, _ subtitle: String = "") {
+        toast = DashboardToast(title: title, subtitle: subtitle)
+        Task {
+            try? await Task.sleep(for: .seconds(3.2))
+            withAnimation { toast = nil }
+        }
+    }
+
+    private func makeCommands() -> [StudioCommand] {
+        var list: [StudioCommand] = []
+        let settings = AppSettings.shared
+
+        // Sections
+        let sections: [(DashboardMode, String, String, [String])] = [
+            (.dashboard, "Dashboard", "house", ["home", "go to"]),
+            (.focus, "Generate", "wand.and.stars", ["focus room", "canvas", "go to"]),
+            (.projects, "Project Browser", "folder", ["dt projects", "draw things", "go to"]),
+            (.styleBrowser, "Style Browser", "square.grid.3x3", ["styles", "go to"]),
+            (.palettes, "Palettes", "paintpalette", ["colours", "colors", "swatches", "go to"]),
+            (.labs, "Labs", "flask", ["go to"]),
+            (.settings, "Settings", "gearshape", ["preferences", "go to"]),
+        ]
+        for (target, title, symbol, keywords) in sections {
+            list.append(StudioCommand(id: "nav.\(title)", title: title, group: .navigate,
+                                      keywords: keywords, symbol: symbol, isChecked: mode == target,
+                                      perform: { navigate(to: target) }))
+        }
+
+        // Labs tabs
+        for tab in DashboardLabsPage.LabsTab.available {
+            list.append(StudioCommand(id: "labs.\(tab.rawValue)", title: tab.rawValue, subtitle: "Labs",
+                                      group: .labs, keywords: ["labs", "go to"], symbol: "flask",
+                                      isChecked: mode == .labs && labsTab == tab,
+                                      perform: {
+                                          labsTab = tab
+                                          navigate(to: .labs)
+                                      }))
+        }
+
+        // Draw Things server presets
+        let activeServer = settings.activeDTServerPreset
+        for preset in settings.dtServerPresets {
+            list.append(StudioCommand(id: "dt.\(preset.id)", title: preset.name, subtitle: preset.address,
+                                      group: .server, keywords: ["draw things", "dt", "dt+", "server", "switch"],
+                                      symbol: "server.rack", isChecked: preset.id == activeServer?.id,
+                                      perform: {
+                                          settings.applyDTServerPreset(preset)
+                                          showCommandToast("Switched to \(preset.name)", preset.address)
+                                      }))
+        }
+        list.append(StudioCommand(id: "dt.edit", title: "Edit Server Presets…", group: .server,
+                                  keywords: ["draw things", "dt", "server"], symbol: "slider.horizontal.3",
+                                  perform: { navigate(to: .settings) }))
+
+        // LLM presets
+        let activeLLM = settings.activeLLMPreset
+        for preset in settings.llmPresets {
+            let model = preset.modelName.isEmpty ? "" : " · \(preset.modelName)"
+            list.append(StudioCommand(id: "llm.\(preset.id)", title: preset.name,
+                                      subtitle: preset.provider.displayName + model,
+                                      group: .llm, keywords: ["llm", "assist", "model", "switch", preset.provider.displayName],
+                                      symbol: "text.bubble", isChecked: preset.id == activeLLM?.id,
+                                      perform: {
+                                          settings.applyLLMPreset(preset)
+                                          showCommandToast("Switched to \(preset.name)", "LLM preset")
+                                      }))
+        }
+
+        // Generate / Cancel
+        if generateVM.isGenerating {
+            list.append(StudioCommand(id: "gen.cancel", title: "Cancel Generation", group: .generate,
+                                      keywords: ["stop", "abort", "render"], symbol: "stop.circle",
+                                      perform: { generateVM.cancelGeneration() }))
+        } else {
+            list.append(StudioCommand(id: "gen.run", title: "Generate Image", group: .generate,
+                                      keywords: ["render", "run", "draw things"], symbol: "sparkles",
+                                      perform: {
+                                          navigate(to: .focus)
+                                          generateVM.generate(in: modelContext)
+                                      }))
+        }
+
+        return list
     }
 
     private func showGeneratedToast() {
