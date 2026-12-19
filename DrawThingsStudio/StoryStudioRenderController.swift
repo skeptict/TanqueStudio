@@ -150,7 +150,7 @@ final class StoryStudioRenderController {
                     id: UUID(),
                     filePath: url.path,
                     source: .generated,
-                    configJSON: configJSON(config: config, prompt: prompt)
+                    configJSON: Self.configJSON(config: config, prompt: prompt)
                 )
                 record.thumbnailData = ImageStorageManager.makeThumbnailData(from: image)
                 context.insert(record)
@@ -172,7 +172,9 @@ final class StoryStudioRenderController {
         try? context.save()
     }
 
-    private func configJSON(config: DrawThingsGenerationConfig, prompt: String) -> String? {
+    /// The config a variant stores, which its Send to Generate reads back
+    /// (`StorySceneRenderPanel.sentLoRAs`). Static so a test can pin the two together.
+    static func configJSON(config: DrawThingsGenerationConfig, prompt: String) -> String? {
         var dict: [String: Any] = [:]
         if !prompt.isEmpty { dict["prompt"] = prompt }
         dict["model"]          = config.model
