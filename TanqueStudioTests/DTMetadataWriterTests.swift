@@ -232,9 +232,13 @@ final class DTMetadataWriterTests: XCTestCase {
 
     // MARK: — The tanque extension object
 
-    func testTanqueObjectAbsentAtDefaultsPresentWhenDiverging() throws {
+    /// At defaults the object holds only `extras: {}`, which is always written so the
+    /// panel-vs-image warning can tell "none set" from "not recorded".
+    func testTanqueObjectAtDefaultsHoldsOnlyAnEmptyExtrasObject() throws {
         let defaults = try writtenJSON(config: DrawThingsGenerationConfig(), prompt: "p")
-        XCTAssertNil(defaults["tanque"])
+        let atDefaults = try XCTUnwrap(defaults["tanque"] as? [String: Any])
+        XCTAssertEqual(Array(atDefaults.keys), ["extras"])
+        XCTAssertEqual((atDefaults["extras"] as? [String: Any])?.isEmpty, true)
 
         var config = DrawThingsGenerationConfig()
         config.preserveOriginalAfterInpaint = false

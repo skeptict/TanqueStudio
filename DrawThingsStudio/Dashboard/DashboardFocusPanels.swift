@@ -1790,21 +1790,8 @@ struct ActionsSection: View {
 
     // Mirrors GenerateRightPanel's Send-to-Generate helpers. Dashboard's canvas
     // isn't zoomable (no canvasScale/offset state), so unlike the real panel
-    // there's no crop step — vm.generatedImage is used as-is.
-    /// What `applyMetadataToConfig` plus the LoRA copy would make the settings, on a
-    /// copy, so the recipe drawer can show the difference first. The same projection
-    /// `applyMetadataToConfig` runs; Randomize is left alone unless the image has no seed.
-    private func proposedConfig(from meta: PNGMetadata) -> RecipeState {
-        var (config, needsRandomSeed) = DrawThingsGenerationConfig.projecting(
-            metadata: meta, keepingCanvasFrom: vm.config)
-        if !meta.loras.isEmpty {
-            config.loras = meta.loras.map {
-                DrawThingsGenerationConfig.LoRAConfig(file: $0.file, weight: $0.weight, mode: $0.mode)
-            }
-        }
-        return RecipeState(config: config, randomizeSeed: needsRandomSeed || vm.randomizeSeed)
-    }
-
+    // there's no crop step — vm.generatedImage is used as-is. The settings go
+    // through the recipe drawer's change list (`RecipeState.fromImage`).
     private func missingConfigFields(_ meta: PNGMetadata) -> [String] {
         (meta.model ?? "").isEmpty ? ["model"] : []
     }
@@ -1813,10 +1800,11 @@ struct ActionsSection: View {
         guard let meta = vm.currentMetadata else { vm.transientWarning = "No metadata"; return }
         let missingConfig = missingConfigFields(meta)
         RecipeSession.shared.propose(
-            title: "Send All", proposed: proposedConfig(from: meta),
+            title: "Send All", proposed: RecipeState.fromImage(meta, current: RecipeSession.state(of: vm)),
             provenance: "From the displayed image\u{2019}s metadata", vm: vm,
             note: "The prompt and the img2img source come from the displayed image too.",
             matchesMessage: "Config already matches \u{00B7} prompt sent",
+            replacesPromptOrSource: true,
             afterApply: {
                 var missing: [String] = []
                 if let p = meta.prompt, !p.isEmpty { vm.prompt = p } else { missing.append("prompt") }
@@ -1838,10 +1826,11 @@ struct ActionsSection: View {
         guard let meta = vm.currentMetadata else { vm.transientWarning = "No metadata"; return }
         let missing = missingConfigFields(meta)
         RecipeSession.shared.propose(
-            title: "Send Config", proposed: proposedConfig(from: meta),
+            title: "Send Config", proposed: RecipeState.fromImage(meta, current: RecipeSession.state(of: vm)),
             provenance: "From the displayed image\u{2019}s metadata", vm: vm,
             note: "The prompt stays as it is; the img2img source becomes the displayed image.",
             matchesMessage: "Config already matches \u{00B7} source image set",
+            replacesPromptOrSource: true,
             afterApply: {
                 vm.sourceImage = vm.generatedImage
                 if !missing.isEmpty { vm.transientWarning = "Config sent (missing: \(missing.joined(separator: ", ")))" }

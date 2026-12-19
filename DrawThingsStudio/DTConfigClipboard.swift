@@ -113,6 +113,8 @@ enum DTConfigClipboard {
     ///
     /// Seed is skipped when the metadata has none: `projecting` would randomise it, and a fresh
     /// random number every call would read as a permanent mismatch.
+    ///
+    /// "+ Parameter" settings count too, under the same rule: see `PNGMetadata.recordsExtras`.
     static func divergentFields(config: DrawThingsGenerationConfig,
                                 from meta: PNGMetadata) -> [String] {
         var out: [String] = []
@@ -140,6 +142,15 @@ enum DTConfigClipboard {
             let a = meta.loras.map { "\($0.file)|\($0.weight)" }.sorted()
             let b = config.loras.map { "\($0.file)|\($0.weight)" }.sorted()
             check("LoRAs", a != b)
+        }
+        // "+ Parameter" settings, by the name their chips use. A value missing on either
+        // side is Draw Things' default (the catalog's, not the model-dependent one sent,
+        // which would flag every SDXL image for T5). A key the image doesn't mention
+        // counts only when the image records these settings at all.
+        for row in DTConfigKeyCatalog.extraRows {
+            let recorded = meta.extras[row.key]
+            guard recorded != nil || meta.recordsExtras else { continue }
+            check(row.label, !DTConfigExtras.same(recorded, config.extras[row.key], for: row))
         }
         return out
     }

@@ -1007,10 +1007,12 @@ struct StyleBrowserView: View {
     /// rather than rolling a new one.
     private func sendToGenerate(_ style: StyleEntry, set: StyleBrowserSet) {
         let config = set.config
-        generateVM.prompt = StyleLibrary.styledPrompt(style: style, subject: set.subject)
-        generateVM.negativePrompt = config.negativePrompt
-        generateVM.config = config
-        generateVM.randomizeSeed = false
+        RecipeSession.shared.noteSend(from: "Style Browser", vm: generateVM) {
+            generateVM.prompt = StyleLibrary.styledPrompt(style: style, subject: set.subject)
+            generateVM.negativePrompt = config.negativePrompt
+            generateVM.config = config
+            generateVM.randomizeSeed = false
+        }
         detail = nil
         onNavigateToGenerate()
     }

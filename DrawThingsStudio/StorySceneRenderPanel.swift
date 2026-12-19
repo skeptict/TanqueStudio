@@ -217,29 +217,31 @@ struct StorySceneRenderPanel: View {
             return nil
         }
 
-        if let p = string("prompt"), !p.isEmpty { generateVM.prompt = p }
-        if let n = string("negativePrompt"), !n.isEmpty { generateVM.negativePrompt = n }
-        if let w = int("width"), w > 0 { generateVM.config.width = w }
-        if let h = int("height"), h > 0 { generateVM.config.height = h }
-        if let s = int("steps"), s > 0 { generateVM.config.steps = s }
-        if let g = double("guidanceScale") { generateVM.config.guidanceScale = g }
-        if let seed = int("seed"), seed >= 0 {
-            generateVM.config.seed = seed
-            generateVM.randomizeSeed = false
-        }
-        if let sampler = string("sampler"), !sampler.isEmpty { generateVM.config.sampler = sampler }
-        if let seedMode = string("seedMode"), !seedMode.isEmpty { generateVM.config.seedMode = seedMode }
-        if let model = string("model"), !model.isEmpty { generateVM.config.model = model }
-        if let shift = double("shift") { generateVM.config.shift = shift }
-        if let strength = double("strength"), strength > 0 { generateVM.config.strength = strength }
-        if let loras = dict["loras"] as? [[String: Any]], !loras.isEmpty {
-            generateVM.config.loras = loras.compactMap { lora in
-                guard let file = lora["file"] as? String else { return nil }
-                let weight = (lora["weight"] as? Double) ?? (lora["weight"] as? Int).map(Double.init) ?? 1.0
-                return DrawThingsGenerationConfig.LoRAConfig(file: file, weight: weight, mode: "all")
+        RecipeSession.shared.noteSend(from: "Story Studio", vm: generateVM) {
+            if let p = string("prompt"), !p.isEmpty { generateVM.prompt = p }
+            if let n = string("negativePrompt"), !n.isEmpty { generateVM.negativePrompt = n }
+            if let w = int("width"), w > 0 { generateVM.config.width = w }
+            if let h = int("height"), h > 0 { generateVM.config.height = h }
+            if let s = int("steps"), s > 0 { generateVM.config.steps = s }
+            if let g = double("guidanceScale") { generateVM.config.guidanceScale = g }
+            if let seed = int("seed"), seed >= 0 {
+                generateVM.config.seed = seed
+                generateVM.randomizeSeed = false
             }
+            if let sampler = string("sampler"), !sampler.isEmpty { generateVM.config.sampler = sampler }
+            if let seedMode = string("seedMode"), !seedMode.isEmpty { generateVM.config.seedMode = seedMode }
+            if let model = string("model"), !model.isEmpty { generateVM.config.model = model }
+            if let shift = double("shift") { generateVM.config.shift = shift }
+            if let strength = double("strength"), strength > 0 { generateVM.config.strength = strength }
+            if let loras = dict["loras"] as? [[String: Any]], !loras.isEmpty {
+                generateVM.config.loras = loras.compactMap { lora in
+                    guard let file = lora["file"] as? String else { return nil }
+                    let weight = (lora["weight"] as? Double) ?? (lora["weight"] as? Int).map(Double.init) ?? 1.0
+                    return DrawThingsGenerationConfig.LoRAConfig(file: file, weight: weight, mode: "all")
+                }
+            }
+            if let image = fullImage(for: variant) { generateVM.sourceImage = image }
         }
-        if let image = fullImage(for: variant) { generateVM.sourceImage = image }
 
         onNavigateToGenerate()
     }

@@ -225,6 +225,31 @@ enum DTConfigExtras {
         return out
     }
 
+    /// Whether two values of one key are the same setting, read as `isDefault` reads them.
+    /// Nil on either side stands for Draw Things' default; numbers allow for the Float32
+    /// round trip a value makes through Draw Things.
+    static func same(_ a: DTConfigValue?, _ b: DTConfigValue?, for row: DTConfigKey) -> Bool {
+        let a = a ?? row.defaultValue, b = b ?? row.defaultValue
+        switch row.kind {
+        case .bool:
+            return (a?.boolValue ?? false) == (b?.boolValue ?? false)
+        case .int, .double:
+            guard let x = a?.doubleValue, let y = b?.doubleValue else {
+                return a?.doubleValue == b?.doubleValue
+            }
+            return abs(x - y) < 0.0001
+        case .choice:
+            return a?.stringValue?.lowercased() == b?.stringValue?.lowercased()
+        case .string:
+            func text(_ v: DTConfigValue?) -> String {
+                (v?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return text(a) == text(b)
+        case .unsupported:
+            return true
+        }
+    }
+
     /// Whether `value` is the key's Draw Things default, read the way the wire reads it:
     /// numbers by value (0 and 0.0 alike), names case-insensitively, empty text as unset.
     static func isDefault(_ value: DTConfigValue, for row: DTConfigKey) -> Bool {

@@ -12,9 +12,12 @@ final class ExtrasRoundTripTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
     }
 
-    func testNoExtrasWritesNoExtrasObject() throws {
+    /// Empty, not absent: "none set" has to read differently from an older PNG that
+    /// recorded nothing, or the panel-vs-image warning can't flag a panel extra.
+    func testNoExtrasWritesAnEmptyExtrasObject() throws {
         let json = try written(DrawThingsGenerationConfig())
-        XCTAssertNil((json["tanque"] as? [String: Any])?["extras"])
+        let extras = try XCTUnwrap((json["tanque"] as? [String: Any])?["extras"] as? [String: Any])
+        XCTAssertTrue(extras.isEmpty)
     }
 
     func testExtrasAreWrittenUnderDrawThingsKeyNames() throws {
