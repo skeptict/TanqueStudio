@@ -1398,6 +1398,16 @@ struct DTProjectBrowserView: View {
 
     // MARK: - Actions
 
+    /// The LoRAs a send installs: the entry's own, and none when it used none. Draw Things
+    /// leaves an empty LoRA list out of a row entirely, so an empty list here means "made
+    /// without LoRAs", never "not recorded". Keeping Generate's (as this used to) put a
+    /// Krea LoRA on a Moss Image config that never had one.
+    static func sentLoRAs(_ entry: DTGenerationEntry) -> [DrawThingsGenerationConfig.LoRAConfig] {
+        entry.loras.map {
+            DrawThingsGenerationConfig.LoRAConfig(file: $0.file, weight: Double($0.weight), mode: "all")
+        }
+    }
+
     private func sendToGenerate(_ entry: DTGenerationEntry) {
         let standIn = entry.thumbnail
         RecipeSession.shared.noteSend(from: "Project Browser", vm: vm) {
@@ -1419,11 +1429,7 @@ struct DTProjectBrowserView: View {
             if !entry.model.isEmpty         { vm.config.model    = entry.model }
             if entry.strength > 0           { vm.config.strength = Double(entry.strength) }
             if abs(entry.shift - 1.0) > 0.001 { vm.config.shift = Double(entry.shift) }
-            if !entry.loras.isEmpty {
-                vm.config.loras = entry.loras.map {
-                    DrawThingsGenerationConfig.LoRAConfig(file: $0.file, weight: Double($0.weight), mode: "all")
-                }
-            }
+            vm.config.loras = Self.sentLoRAs(entry)
             // The image, deliberately resolved rather than taken from `entry`.
             //
             // Two things `entry.thumbnail` got wrong. For a clip it is always the COVER

@@ -202,6 +202,20 @@ struct StorySceneRenderPanel: View {
         }
     }
 
+    /// The LoRAs a send installs from a variant's stored config: its own; none when the
+    /// config was stored without any, since `StoryStudioRenderController.configJSON`
+    /// writes `loras` only when there are some; or nil, keeping Generate's, when the
+    /// variant stored no config at all.
+    static func sentLoRAs(fromStoredConfig dict: [String: Any]) -> [DrawThingsGenerationConfig.LoRAConfig]? {
+        guard dict["model"] != nil else { return nil }
+        let stored = dict["loras"] as? [[String: Any]] ?? []
+        return stored.compactMap { lora in
+            guard let file = lora["file"] as? String else { return nil }
+            let weight = (lora["weight"] as? Double) ?? (lora["weight"] as? Int).map(Double.init) ?? 1.0
+            return DrawThingsGenerationConfig.LoRAConfig(file: file, weight: weight, mode: "all")
+        }
+    }
+
     private func sendToGenerate(_ variant: TSImage) {
         let dict = configDict(for: variant)
 
@@ -233,13 +247,7 @@ struct StorySceneRenderPanel: View {
             if let model = string("model"), !model.isEmpty { generateVM.config.model = model }
             if let shift = double("shift") { generateVM.config.shift = shift }
             if let strength = double("strength"), strength > 0 { generateVM.config.strength = strength }
-            if let loras = dict["loras"] as? [[String: Any]], !loras.isEmpty {
-                generateVM.config.loras = loras.compactMap { lora in
-                    guard let file = lora["file"] as? String else { return nil }
-                    let weight = (lora["weight"] as? Double) ?? (lora["weight"] as? Int).map(Double.init) ?? 1.0
-                    return DrawThingsGenerationConfig.LoRAConfig(file: file, weight: weight, mode: "all")
-                }
-            }
+            if let loras = Self.sentLoRAs(fromStoredConfig: dict) { generateVM.config.loras = loras }
             if let image = fullImage(for: variant) { generateVM.sourceImage = image }
         }
 
