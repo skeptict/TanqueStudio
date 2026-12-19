@@ -50,6 +50,9 @@ struct RenderLedgerView: View {
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .padding(.horizontal, 40)
         .padding(.bottom, 24)
+        // Flags shown here are no longer news for the top bar's activity strip.
+        .onAppear { ledger.markAttentionSeen() }
+        .onDisappear { ledger.markAttentionSeen() }
     }
 
     // MARK: Data

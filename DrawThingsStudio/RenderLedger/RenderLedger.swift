@@ -24,6 +24,10 @@ final class RenderLedger {
     /// Renders in flight, oldest first.
     private(set) var live: [LiveRender] = []
     private(set) var isLoaded = false
+    /// Rows that need attention and finished after this are news for the top bar's
+    /// activity strip. In memory only, so no new setting: it starts at launch, and
+    /// moves to now each time the Ledger tab is shown or left.
+    private(set) var attentionSeenAt: Date
 
     @ObservationIgnored let store: RenderLedgerStore?
     @ObservationIgnored let now: () -> Date
@@ -43,6 +47,7 @@ final class RenderLedger {
     init(store: RenderLedgerStore?, now: @escaping () -> Date = Date.init) {
         self.store = store
         self.now = now
+        self.attentionSeenAt = now()
         guard let store else { isLoaded = true; return }
         // On the write queue, so a compaction can't race an append.
         let queue = writeQueue
@@ -151,6 +156,15 @@ final class RenderLedger {
             try? store.append(data)
         }
     }
+
+    // MARK: - What's new since the Ledger was last shown
+
+    /// Flagged or failed rows the Ledger tab hasn't shown yet, newest first.
+    var unseenAttention: [LedgerRow] {
+        rows.filter { $0.finishedAt > attentionSeenAt && $0.verdict.status.needsAttention }
+    }
+
+    func markAttentionSeen() { attentionSeenAt = now() }
 
     // MARK: - Reading back
 

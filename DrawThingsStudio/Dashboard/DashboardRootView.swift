@@ -89,7 +89,11 @@ struct DashboardRootView: View {
             DashboardTopBar(mode: mode, crumb: breadcrumb, isConnected: generateVM.lastConnectionSucceeded,
                             isChecking: generateVM.isLoadingAssets,
                             activity: navActivity, onNavigate: { navigate(to: $0) },
-                            onToggleCommandBar: toggleCommandBar)
+                            onToggleCommandBar: toggleCommandBar,
+                            onOpenLedger: {
+                                labsTab = .ledger
+                                navigate(to: .labs)
+                            })
                 // Only the screen below animates. The breadcrumb changes width with
                 // the mode, and under the screen's animation the nav labels slid
                 // sideways to follow it — which read as the transition itself.

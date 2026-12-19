@@ -40,6 +40,38 @@ final class RenderLedgerRecorderTests: XCTestCase {
         return img
     }
 
+    func testUnseenAttentionIsNewFlagsUntilTheLedgerIsShown() {
+        let clock = Clock()
+        let ledger = makeLedger(clock)
+        clock.now += 1; begin(ledger).finish(images: [])                  // nothing came back: flagged
+        clock.now += 1; begin(ledger).finish(images: [image(512, 512)])   // as asked: ok
+        XCTAssertEqual(ledger.unseenAttention.count, 1)
+
+        clock.now += 1; ledger.markAttentionSeen()
+        XCTAssertTrue(ledger.unseenAttention.isEmpty)
+
+        clock.now += 1; begin(ledger).finishFailed("Draw Things closed the connection.")
+        XCTAssertEqual(ledger.unseenAttention.map(\.label), ["Other"])
+    }
+
+    func testRowsLoadedFromDiskAreNeverNews() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RenderLedgerUnseen-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let clock = Clock()
+        let first = makeLedger(clock, store: RenderLedgerStore(folder: folder))
+        clock.now += 1; begin(first).finish(images: [])
+        first.flush()
+
+        clock.now += 60
+        let relaunched = makeLedger(clock, store: RenderLedgerStore(folder: folder))
+        let deadline = Date().addingTimeInterval(5)
+        while !relaunched.isLoaded, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(relaunched.isLoaded)
+        XCTAssertEqual(relaunched.rows.count, 1)
+        XCTAssertTrue(relaunched.unseenAttention.isEmpty)
+    }
+
     func testStagesBecomeSpansWithDurations() {
         let clock = Clock()
         let ledger = makeLedger(clock)
