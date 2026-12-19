@@ -164,6 +164,8 @@ enum ImageStorageManager {
         )
         record.thumbnailData = thumbnail
         context.insert(record)
+        // Links the saved file to the render that produced it, if it was one.
+        RenderLedger.shared.noteSaved(image, path: fileURL.path)
         return record
     }
 

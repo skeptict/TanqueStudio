@@ -36,6 +36,12 @@ final class StoryFlowEngine {
     var currentStepIndex: Int = 0
     var outputFolder: URL?
 
+    /// Which surface this engine renders for, in the render ledger. Story Studio
+    /// owns its own engine and sets `.storyStudio`.
+    @ObservationIgnored var ledgerSurface: RenderSurface = .storyFlow
+    /// The running workflow's steps, for counting the renders still to come.
+    @ObservationIgnored private var runSteps: [WorkflowStep] = []
+
     /// Set to 25 when `framesDialog` computed the current frame count, cleared when a bare
     /// `frames` item overwrites it. See `clipFPS(for:framesDialogFPS:)`.
     private var framesDialogFPS: Int32?
@@ -200,6 +206,7 @@ final class StoryFlowEngine {
         submitApproval("")   // clear any approval left pending by a previous run
         currentStepIndex = 0
         totalSteps = workflow.steps.count
+        runSteps = workflow.steps
         runState = .running(stepIndex: 0)
         outputFolder = StoryFlowStorage.shared.outputFolder(for: workflow.name)
 
@@ -1153,23 +1160,33 @@ final class StoryFlowEngine {
         // saveOutputClip; before 0.9.47 nothing asked for it and every StoryFlow
         // clip came out silent.
         var audioTensors: [Data] = []
-        let images = try await grpcClient.generateImage(
-            prompt: prompt,
-            sourceImage: sourceImage,
-            mask: nil,
-            config: cfg,
-            onProgress: { [weak self] p in
-                Task { @MainActor [weak self] in self?.stepProgress = p }
-            },
-            onStage: { [weak self] stage in
-                Task { @MainActor [weak self] in
-                    guard let self, self.currentStage != stage else { return }
-                    self.currentStage = stage
-                    self.currentStageSince = Date()
-                }
-            },
-            onAudio: { audioTensors.append($0) }
-        )
+        // Render ledger. Story Studio's compiled workflow has no loops, so the renders
+        // still to come are the generate steps after this one; StoryFlow's loops and
+        // jumps make that unknowable, so it reports none.
+        let ticket = RenderTicket(
+            surface: ledgerSurface,
+            label: "\(ledgerSurface.displayName) · \(step.displayLabel)",
+            remaining: ledgerSurface == .storyStudio
+                ? runSteps.dropFirst(currentStepIndex + 1).filter { $0.type == .generate }.count : 0)
+        let images = try await ticket.run {
+            try await grpcClient.generateImage(
+                prompt: prompt,
+                sourceImage: sourceImage,
+                mask: nil,
+                config: cfg,
+                onProgress: { [weak self] p in
+                    Task { @MainActor [weak self] in self?.stepProgress = p }
+                },
+                onStage: { [weak self] stage in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.currentStage != stage else { return }
+                        self.currentStage = stage
+                        self.currentStageSince = Date()
+                    }
+                },
+                onAudio: { audioTensors.append($0) }
+            )
+        }
         stepProgress = .complete
         currentStage = ""
         currentStageSince = nil
@@ -1243,6 +1260,7 @@ final class StoryFlowEngine {
                 if let url = savedURL { log("  💾 Saved to \(url.lastPathComponent)") }
             }
         }
+        if let url = savedURL { RenderLedger.shared.attachOutput(ticket.id, path: url.path) }
         // Notify gallery so the image appears with metadata
         onImageGenerated?(img, cfg, prompt, savedURL)
         onStepImageGenerated?(outputName, img, cfg, prompt, savedURL)

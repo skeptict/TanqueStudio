@@ -466,7 +466,7 @@ final class GenerateViewModel {
         generationTask = Task {
             do {
                 var iterSeed = baseSeed
-                for _ in 0..<count {
+                for iteration in 0..<count {
                     if Task.isCancelled { break }
                     // Derive per-image seed via xorshift32 chain matching DT's batch derivation.
                     var iterCfg = cfg
@@ -480,16 +480,22 @@ final class GenerateViewModel {
                     // Export Movie can mux it later — that button runs long after
                     // the render, off frames read back from disk.
                     var audioTensors: [Data] = []
-                    let images = try await client.generateImage(
-                        prompt: capturedPrompt,
-                        sourceImage: capturedSource,
-                        mask: nil,
-                        config: iterCfg,
-                        onProgress: { [weak self] p in
-                            Task { @MainActor [weak self] in self?.progress = p }
-                        },
-                        onAudio: { audioTensors.append($0) }
-                    )
+                    // Render ledger: who asked, and how many more this batch will start.
+                    let ticket = RenderTicket(surface: .generate,
+                                              label: count > 1 ? "Generate · \(iteration + 1) of \(count)" : nil,
+                                              remaining: count - iteration - 1)
+                    let images = try await ticket.run {
+                        try await client.generateImage(
+                            prompt: capturedPrompt,
+                            sourceImage: capturedSource,
+                            mask: nil,
+                            config: iterCfg,
+                            onProgress: { [weak self] p in
+                                Task { @MainActor [weak self] in self?.progress = p }
+                            },
+                            onAudio: { audioTensors.append($0) }
+                        )
+                    }
                     guard let image = images.first else {
                         // DT completed the request but produced nothing (e.g. model/sampler
                         // mismatch, or we're not actually connected). Surface it — don't
@@ -917,15 +923,17 @@ final class GenerateViewModel {
 
         generationTask = Task {
             do {
-                let images = try await client.generateImage(
-                    prompt: capturedPrompt,
-                    sourceImage: source,
-                    mask: mask,
-                    config: resolved,
-                    onProgress: { [weak self] p in
-                        Task { @MainActor [weak self] in self?.progress = p }
-                    }
-                )
+                let images = try await RenderTicket(surface: .inpaint).run {
+                    try await client.generateImage(
+                        prompt: capturedPrompt,
+                        sourceImage: source,
+                        mask: mask,
+                        config: resolved,
+                        onProgress: { [weak self] p in
+                            Task { @MainActor [weak self] in self?.progress = p }
+                        }
+                    )
+                }
                 if Task.isCancelled {
                     // User hit Done (or otherwise left paint mode) mid-render,
                     // abandoning the inpaint — drop the result. The gRPC call
