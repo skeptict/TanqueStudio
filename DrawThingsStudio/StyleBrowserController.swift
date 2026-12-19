@@ -336,11 +336,19 @@ final class StyleBrowserController {
                 let prompt = StyleLibrary.styledPrompt(style: style, subject: set.subject)
                 let started = Date()
                 var render: StyleRender
+                // Render ledger: "Style Browser · Ukiyo-e", with the styles still queued.
+                let ticket = RenderTicket(surface: .styleBrowser, label: "Style Browser · \(style.name)",
+                                          remaining: self.queue.count)
                 do {
-                    let images = try await client.generateImage(prompt: prompt, config: config, onProgress: nil)
+                    let images = try await ticket.run {
+                        try await client.generateImage(prompt: prompt, config: config, onProgress: nil)
+                    }
                     guard let image = images.first else { throw RenderError.noImageReturned }
                     guard images.count == 1 else { throw RenderError.returnedAClip(images.count) }
                     render = try self.store.writeRender(image, for: style, in: set, config: config, prompt: prompt)
+                    if let file = render.file {
+                        RenderLedger.shared.attachOutput(ticket.id, path: self.store.url(for: file, in: set).path)
+                    }
                     self.renderCount += 1
                     self.renderSeconds += Date().timeIntervalSince(started)
                 } catch {

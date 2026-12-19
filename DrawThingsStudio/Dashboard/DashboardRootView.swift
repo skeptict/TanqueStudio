@@ -231,7 +231,8 @@ struct DashboardRootView: View {
                                   navigate(to: .styleBrowser)
                               },
                               renderQueue: renderQueue,
-                              selectedTab: $labsTab)
+                              selectedTab: $labsTab,
+                              onNavigate: { navigate(to: $0) })
         case .settings:
             SettingsView()
         }
