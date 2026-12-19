@@ -86,6 +86,11 @@ struct PNGMetadata {
     /// Draw Things settings Generate doesn't model ("+ Parameter"): from a Tanque PNG's
     /// `tanque.extras`, or picked out of a Draw Things PNG's `v2` blob.
     var extras: [String: DTConfigValue] = [:]
+    /// Whether the image records those settings at all, so a key missing from `extras`
+    /// means "at Draw Things' default" rather than "not recorded": true for a Draw Things
+    /// PNG's `v2` blob, which lists every setting, and for Tanque PNGs since 0.9.65,
+    /// which always write `tanque.extras`.
+    var recordsExtras = false
 
     var format: PNGMetadataFormat = .unknown
 
@@ -580,6 +585,7 @@ struct PNGMetadataParser {
             }
             if let extras = tanque["extras"] as? [String: Any] {
                 meta.extras = DTConfigExtras.extras(fromDTDictionary: extras, droppingDefaults: false)
+                meta.recordsExtras = true
             }
         }
 
@@ -589,6 +595,7 @@ struct PNGMetadataParser {
         // "v2" contains the full config with long key names — use as fallback/enrichment
         if let v2 = json["v2"] as? [String: Any] {
             meta.rawV2Config = v2
+            meta.recordsExtras = true
 
             if meta.model == nil || meta.model?.isEmpty == true {
                 meta.model = v2["model"] as? String

@@ -467,8 +467,10 @@ enum ImageStorageManager {
         if !config.preserveOriginalAfterInpaint { tanque["preserve_original_after_inpaint"] = false }
         if let v = config.cfgZeroStar             { tanque["cfg_zero_star"] = v }
         if let v = config.resolutionDependentShift { tanque["resolution_dependent_shift"] = v }
-        // "+ Parameter" settings, under Draw Things' own key names.
-        if !config.extras.isEmpty { tanque["extras"] = config.extras.mapValues(\.jsonValue) }
+        // "+ Parameter" settings, under Draw Things' own key names. Written even when
+        // empty, unlike the keys above: an empty object says "none set", which lets the
+        // panel-vs-image warning tell that apart from an older PNG that recorded none.
+        tanque["extras"] = config.extras.mapValues(\.jsonValue)
         if !tanque.isEmpty { json["tanque"] = tanque }
 
         guard let data = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]),
