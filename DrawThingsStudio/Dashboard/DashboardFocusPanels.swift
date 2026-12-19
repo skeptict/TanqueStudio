@@ -23,6 +23,8 @@ struct FocusRoomDrawer: View {
 
     @State private var promptExpanded = true
     @State private var assistExpanded = false
+    /// Open by default: the recipe is the drawer's summary of what's set.
+    @State private var recipeExpanded = true
     @State private var modelExpanded = false
     @State private var canvasExpanded = false
     @State private var hiresFixExpanded = false
@@ -33,39 +35,59 @@ struct FocusRoomDrawer: View {
     @State private var img2imgExpanded = false
     @State private var actionsExpanded = false
     @State private var metadataExpanded = false
+    @State private var recipeSession = RecipeSession.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(spacing: 0) {
-                    section("Prompt", isExpanded: $promptExpanded) { PromptSection(vm: vm) }
-                    section("Assist", isExpanded: $assistExpanded) {
-                        AssistTabView(vm: vm, assist: assist, canvasScale: 1, canvasOffset: .zero, canvasSize: .zero)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        section("Prompt", isExpanded: $promptExpanded) { PromptSection(vm: vm) }
+                        section("Assist", isExpanded: $assistExpanded) {
+                            AssistTabView(vm: vm, assist: assist, canvasScale: 1, canvasOffset: .zero, canvasSize: .zero)
+                        }
+                        // What differs from Draw Things' recommended settings, as chips. A
+                        // second way in: each chip's "Open" lands in the section below it.
+                        section("Recipe", isExpanded: $recipeExpanded) {
+                            RecipeDrawerSection(vm: vm, reveal: { reveal($0, proxy: proxy) })
+                        }
+                        // Model onward follows Draw Things' settings sidebar (Settings → All):
+                        // Model, LoRAs, Image Size, the sampling parameters, then Hires Fix and
+                        // tiling. XL Magic (SDXL-only) has no DT sidebar row and sits after them.
+                        // The canvas itself stays TS's own: img2img source is a separate slot.
+                        section("Model", isExpanded: $modelExpanded) { ModelSection(vm: vm) }
+                        section("LoRAs", isExpanded: $lorasExpanded) { LoRAsSection(vm: vm) }
+                        section("Canvas Size", isExpanded: $canvasExpanded) { CanvasSizeSection(vm: vm) }
+                        section("Parameters", isExpanded: $paramsExpanded) { ParametersSection(vm: vm) }
+                        section("Hires Fix", isExpanded: $hiresFixExpanded) { HiresFixSection(vm: vm) }
+                        section("Tiling", isExpanded: $tilingExpanded) { TilingSection(vm: vm) }
+                        section("XL Magic", isExpanded: $xlMagicExpanded) { XLMagicSection(vm: vm) }
+                        section("img2img & Moodboard", isExpanded: $img2imgExpanded) { Img2ImgMoodboardSection(vm: vm) }
+                        section("Actions", isExpanded: $actionsExpanded) { ActionsSection(vm: vm, modelContext: modelContext) }
+                        section("Metadata (raw)", isExpanded: $metadataExpanded) { ImportedMetadataSection(vm: vm) }
                     }
-                    // Model onward follows Draw Things' settings sidebar (Settings → All):
-                    // Model, LoRAs, Image Size, the sampling parameters, then Hires Fix and
-                    // tiling. XL Magic (SDXL-only) has no DT sidebar row and sits after them.
-                    // The canvas itself stays TS's own: img2img source is a separate slot.
-                    section("Model", isExpanded: $modelExpanded) { ModelSection(vm: vm) }
-                    section("LoRAs", isExpanded: $lorasExpanded) { LoRAsSection(vm: vm) }
-                    section("Canvas Size", isExpanded: $canvasExpanded) { CanvasSizeSection(vm: vm) }
-                    section("Parameters", isExpanded: $paramsExpanded) { ParametersSection(vm: vm) }
-                    section("Hires Fix", isExpanded: $hiresFixExpanded) { HiresFixSection(vm: vm) }
-                    section("Tiling", isExpanded: $tilingExpanded) { TilingSection(vm: vm) }
-                    section("XL Magic", isExpanded: $xlMagicExpanded) { XLMagicSection(vm: vm) }
-                    section("img2img & Moodboard", isExpanded: $img2imgExpanded) { Img2ImgMoodboardSection(vm: vm) }
-                    section("Actions", isExpanded: $actionsExpanded) { ActionsSection(vm: vm, modelContext: modelContext) }
-                    section("Metadata (raw)", isExpanded: $metadataExpanded) { ImportedMetadataSection(vm: vm) }
+                    // Pin the accordion content to the drawer's width. Without this,
+                    // a section whose ideal width mis-measures (vertical-axis
+                    // TextField with a long prompt inside DisclosureGroup) blows the
+                    // ScrollView content wide, and the oversized content centers —
+                    // spilling over the canvas toolbar on one side and past the
+                    // window edge on the other.
+                    .frame(width: 320)
                 }
-                // Pin the accordion content to the drawer's width. Without this,
-                // a section whose ideal width mis-measures (vertical-axis
-                // TextField with a long prompt inside DisclosureGroup) blows the
-                // ScrollView content wide, and the oversized content centers —
-                // spilling over the canvas toolbar on one side and past the
-                // window edge on the other.
-                .frame(width: 320)
+            }
+            if let toast = recipeSession.toast {
+                RecipeToastView(toast: toast,
+                                onUndo: { recipeSession.undo(vm: vm) },
+                                onDismiss: { recipeSession.dismissToast() })
+                    .padding(.top, 8)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
             generateButton
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: recipeSession.toast?.id)
+        .sheet(item: $recipeSession.pending) { proposal in
+            LoadDiffSheet(proposal: proposal, vm: vm)
         }
         .frame(width: 320)
         .frame(maxHeight: .infinity)
@@ -101,6 +123,28 @@ struct FocusRoomDrawer: View {
         assist.revealRequested = false
     }
 
+    /// A recipe chip's "Open": expand its section, then bring it to the top.
+    private func reveal(_ section: RecipeSection, proxy: ScrollViewProxy) {
+        switch section {
+        case .model:      modelExpanded = true
+        case .loras:      lorasExpanded = true
+        case .canvasSize: canvasExpanded = true
+        case .parameters: paramsExpanded = true
+        case .hiresFix:   hiresFixExpanded = true
+        case .tiling:     tilingExpanded = true
+        case .xlMagic:    xlMagicExpanded = true
+        case .img2img:    img2imgExpanded = true
+        }
+        // After the expansion lays out, or the scroll lands on the old geometry.
+        DispatchQueue.main.async {
+            if reduceMotion {
+                proxy.scrollTo(section.title, anchor: .top)
+            } else {
+                withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(section.title, anchor: .top) }
+            }
+        }
+    }
+
     private func section<Content: View>(_ title: String, isExpanded: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
         DisclosureGroup(isExpanded: isExpanded) {
             content().padding(.top, 4).padding(.bottom, 14)
@@ -115,6 +159,7 @@ struct FocusRoomDrawer: View {
             Rectangle().fill(DashboardDS.border).frame(height: 1)
         }
         .tint(DashboardDS.muted)
+        .id(title)
     }
 
     private var generateButton: some View {
@@ -1720,17 +1765,19 @@ struct ActionsSection: View {
         }
     }
 
+    /// Pastes onto a copy first, so the recipe drawer can show what would change.
+    /// A merge, as before: keys the clipboard doesn't carry keep their values.
     private func pasteConfigFromDT() {
-        let (result, needsRandomSeed) = DTConfigClipboard.paste(into: &vm.config)
-        if needsRandomSeed {
-            vm.randomizeSeed = true
-            vm.config.seed = Int(UInt32.random(in: 0...UInt32.max))
-        }
-        if result.succeeded {
-            flash()
-        } else {
+        var pasted = vm.config
+        let (result, needsRandomSeed) = DTConfigClipboard.paste(into: &pasted)
+        guard result.succeeded else {
             vm.transientWarning = result.message
+            return
         }
+        let proposed = RecipeState(config: pasted, randomizeSeed: needsRandomSeed || vm.randomizeSeed)
+        RecipeSession.shared.propose(title: "Paste Config from DT", proposed: proposed,
+                                     provenance: "From the Draw Things clipboard", vm: vm,
+                                     afterApply: { flash() })
     }
 
     private func flash() {
@@ -1744,27 +1791,40 @@ struct ActionsSection: View {
     // Mirrors GenerateRightPanel's Send-to-Generate helpers. Dashboard's canvas
     // isn't zoomable (no canvasScale/offset state), so unlike the real panel
     // there's no crop step — vm.generatedImage is used as-is.
-    @discardableResult
-    private func applyConfigFields(from meta: PNGMetadata) -> [String] {
-        vm.applyMetadataToConfig(meta)
+    /// What `applyMetadataToConfig` plus the LoRA copy would make the settings, on a
+    /// copy, so the recipe drawer can show the difference first. The same projection
+    /// `applyMetadataToConfig` runs; Randomize is left alone unless the image has no seed.
+    private func proposedConfig(from meta: PNGMetadata) -> RecipeState {
+        var (config, needsRandomSeed) = DrawThingsGenerationConfig.projecting(
+            metadata: meta, keepingCanvasFrom: vm.config)
         if !meta.loras.isEmpty {
-            vm.config.loras = meta.loras.map {
+            config.loras = meta.loras.map {
                 DrawThingsGenerationConfig.LoRAConfig(file: $0.file, weight: $0.weight, mode: $0.mode)
             }
         }
-        var missing: [String] = []
-        if meta.model == nil || (meta.model ?? "").isEmpty { missing.append("model") }
-        return missing
+        return RecipeState(config: config, randomizeSeed: needsRandomSeed || vm.randomizeSeed)
+    }
+
+    private func missingConfigFields(_ meta: PNGMetadata) -> [String] {
+        (meta.model ?? "").isEmpty ? ["model"] : []
     }
 
     private func performSendAll() {
         guard let meta = vm.currentMetadata else { vm.transientWarning = "No metadata"; return }
-        var missing: [String] = []
-        if let p = meta.prompt, !p.isEmpty { vm.prompt = p } else { missing.append("prompt") }
-        if let n = meta.negativePrompt, !n.isEmpty { vm.negativePrompt = n }
-        missing += applyConfigFields(from: meta)
-        vm.sourceImage = vm.generatedImage
-        if !missing.isEmpty { vm.transientWarning = "Sent (missing: \(missing.joined(separator: ", ")))" }
+        let missingConfig = missingConfigFields(meta)
+        RecipeSession.shared.propose(
+            title: "Send All", proposed: proposedConfig(from: meta),
+            provenance: "From the displayed image\u{2019}s metadata", vm: vm,
+            note: "The prompt and the img2img source come from the displayed image too.",
+            matchesMessage: "Config already matches \u{00B7} prompt sent",
+            afterApply: {
+                var missing: [String] = []
+                if let p = meta.prompt, !p.isEmpty { vm.prompt = p } else { missing.append("prompt") }
+                if let n = meta.negativePrompt, !n.isEmpty { vm.negativePrompt = n }
+                missing += missingConfig
+                vm.sourceImage = vm.generatedImage
+                if !missing.isEmpty { vm.transientWarning = "Sent (missing: \(missing.joined(separator: ", ")))" }
+            })
     }
 
     private func performSendPrompt() {
@@ -1776,8 +1836,15 @@ struct ActionsSection: View {
 
     private func performSendConfig() {
         guard let meta = vm.currentMetadata else { vm.transientWarning = "No metadata"; return }
-        let missing = applyConfigFields(from: meta)
-        vm.sourceImage = vm.generatedImage
-        if !missing.isEmpty { vm.transientWarning = "Config sent (missing: \(missing.joined(separator: ", ")))" }
+        let missing = missingConfigFields(meta)
+        RecipeSession.shared.propose(
+            title: "Send Config", proposed: proposedConfig(from: meta),
+            provenance: "From the displayed image\u{2019}s metadata", vm: vm,
+            note: "The prompt stays as it is; the img2img source becomes the displayed image.",
+            matchesMessage: "Config already matches \u{00B7} source image set",
+            afterApply: {
+                vm.sourceImage = vm.generatedImage
+                if !missing.isEmpty { vm.transientWarning = "Config sent (missing: \(missing.joined(separator: ", ")))" }
+            })
     }
 }

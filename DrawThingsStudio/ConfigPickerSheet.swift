@@ -28,6 +28,15 @@ struct ConfigPickerSheet: View {
     @State private var searchText = ""
     @State private var isLoading = false
     @State private var errorMessage: String? = nil
+    /// An Apply waiting on its diff. Shown in place of the list, so no sheet stacks on
+    /// this one; Cancel goes back to the list.
+    @State private var pendingApply: PendingApply?
+
+    private struct PendingApply {
+        let config: DTCustomConfig
+        let rows: [RecipeDiffRow]
+        let provenance: String
+    }
 
     private func filtered(_ list: [DTCustomConfig]) -> [DTCustomConfig] {
         if searchText.isEmpty { return list }
@@ -56,7 +65,14 @@ struct ConfigPickerSheet: View {
                     .padding()
             }
 
-            if configs.isEmpty && builtInConfigs.isEmpty && !isLoading {
+            if let pending = pendingApply {
+                LoadDiffView(title: "Apply \(pending.config.name)", rows: pending.rows,
+                             note: "Prompt and canvas size stay as they are.",
+                             onCancel: { pendingApply = nil },
+                             onReplace: { replace(pending) })
+                    .padding(20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if configs.isEmpty && builtInConfigs.isEmpty && !isLoading {
                 ContentUnavailableView(
                     "No Configs Loaded",
                     systemImage: "doc.badge.plus",
@@ -76,12 +92,12 @@ struct ConfigPickerSheet: View {
                 List {
                     if !filtered(configs).isEmpty {
                         Section("Imported") {
-                            ForEach(filtered(configs)) { configRow($0) }
+                            ForEach(filtered(configs)) { configRow($0, imported: true) }
                         }
                     }
                     if !filtered(builtInConfigs).isEmpty {
                         Section("Built-in") {
-                            ForEach(filtered(builtInConfigs)) { configRow($0) }
+                            ForEach(filtered(builtInConfigs)) { configRow($0, imported: false) }
                         }
                     }
                 }
@@ -95,7 +111,7 @@ struct ConfigPickerSheet: View {
     }
 
     @ViewBuilder
-    private func configRow(_ config: DTCustomConfig) -> some View {
+    private func configRow(_ config: DTCustomConfig, imported: Bool) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(config.name).font(.callout)
@@ -109,12 +125,38 @@ struct ConfigPickerSheet: View {
                 }
             }
             Spacer()
-            Button("Apply") {
-                vm.applyDTConfig(config)
-                dismiss()
-            }
-            .font(.callout)
+            Button("Apply") { proposeApply(config, imported: imported) }
+                .font(.callout)
+                .accessibilityHint("Shows which settings it replaces first")
         }
+    }
+
+    // MARK: — Apply, behind the diff
+
+    /// Runs Apply's own projection on a copy and shows what it would change. With
+    /// nothing to change, says so and closes.
+    private func proposeApply(_ config: DTCustomConfig, imported: Bool) {
+        let projected = DrawThingsGenerationConfig.projecting(dtConfig: config, keepingCanvasFrom: vm.config)
+        let proposed = RecipeState(config: projected.config, randomizeSeed: projected.needsRandomSeed)
+        let rows = RecipeDiff.changes(from: RecipeSession.state(of: vm), to: proposed)
+        let provenance = imported
+            ? "From your Draw Things config \u{201C}\(config.name)\u{201D}"
+            : "From Draw Things preset \u{201C}\(config.name)\u{201D}"
+        guard !rows.isEmpty else {
+            RecipeSession.shared.propose(title: config.name, proposed: proposed, provenance: provenance, vm: vm)
+            dismiss()
+            return
+        }
+        pendingApply = PendingApply(config: config, rows: rows, provenance: provenance)
+    }
+
+    private func replace(_ pending: PendingApply) {
+        let previous = RecipeSession.state(of: vm)
+        vm.applyDTConfig(pending.config)
+        RecipeSession.shared.noteReplaced(rows: pending.rows.count, previous: previous,
+                                          provenance: pending.provenance, vm: vm)
+        pendingApply = nil
+        dismiss()
     }
 
     // MARK: — File picking
