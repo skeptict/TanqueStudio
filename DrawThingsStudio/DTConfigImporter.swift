@@ -222,16 +222,34 @@ enum DTConfigExporter {
         guard let data = jsonString.data(using: .utf8),
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return false }
+        merge(dtDictionary: dict, into: &config, includingXLSizes: false)
+        return true
+    }
 
-        // Sampler: Int index → String name
+    /// Merges a Draw Things config object into `config`. Only keys present change.
+    ///
+    /// Shared by the clipboard paste, the recipe drawer's saved recipes and its baseline.
+    /// Saved StoryFlow configs come in two shapes — Draw Things' (integer `sampler` and
+    /// `seedMode`) and `DrawThingsGenerationConfig`'s own Codable JSON (their names) — so
+    /// both spellings are read, as `StoryFlowEngine.mergeDict` reads them.
+    ///
+    /// `includingXLSizes` is off for the clipboard: Draw Things copies its SDXL
+    /// conditioning sizes with every config, whatever the model, and paste has never
+    /// applied them. A saved recipe carries them only when they were set.
+    static func merge(dtDictionary dict: [String: Any], into config: inout DrawThingsGenerationConfig,
+                      includingXLSizes: Bool = true) {
+        // Sampler: Int index → String name, or the name itself
         if let idx = (dict["sampler"] as? NSNumber)?.intValue {
             let samplers = DrawThingsSampler.builtIn
             if idx >= 0 && idx < samplers.count { config.sampler = samplers[idx].name }
+        } else if let name = dict["sampler"] as? String, !name.isEmpty {
+            config.sampler = DrawThingsSampler.builtIn.first { $0.name == name || $0.displayName == name }?.name ?? name
         }
-        // SeedMode: Int index → String name
-        if let idx = (dict["seedMode"] as? NSNumber)?.intValue,
-           idx >= 0 && idx < seedModes.count {
-            config.seedMode = seedModes[idx]
+        // SeedMode: Int index → String name, or the name itself
+        if let idx = (dict["seedMode"] as? NSNumber)?.intValue {
+            if idx >= 0 && idx < seedModes.count { config.seedMode = seedModes[idx] }
+        } else if let name = dict["seedMode"] as? String, !name.isEmpty {
+            config.seedMode = name
         }
 
         if let v = dict["model"]                   as? String  { config.model = v }
@@ -267,15 +285,95 @@ enum DTConfigExporter {
         if let v = (dict["diffusionTileHeight"]   as? NSNumber)?.intValue    { config.diffusionTileHeight = v }
         if let v = (dict["diffusionTileOverlap"]  as? NSNumber)?.intValue    { config.diffusionTileOverlap = v }
 
-        // LoRAs: [{file, weight}]
+        if includingXLSizes {
+            if let v = (dict["originalImageWidth"]          as? NSNumber)?.intValue { config.originalImageWidth = v }
+            if let v = (dict["originalImageHeight"]         as? NSNumber)?.intValue { config.originalImageHeight = v }
+            if let v = (dict["targetImageWidth"]            as? NSNumber)?.intValue { config.targetImageWidth = v }
+            if let v = (dict["targetImageHeight"]           as? NSNumber)?.intValue { config.targetImageHeight = v }
+            if let v = (dict["negativeOriginalImageWidth"]  as? NSNumber)?.intValue { config.negativeOriginalImageWidth = v }
+            if let v = (dict["negativeOriginalImageHeight"] as? NSNumber)?.intValue { config.negativeOriginalImageHeight = v }
+        }
+
+        // LoRAs: [{file, weight}] — `mode` only in TS's own JSON; DT's has none.
         if let rawLoras = dict["loras"] as? [[String: Any]] {
             config.loras = rawLoras.compactMap { l in
                 guard let file = l["file"] as? String else { return nil }
                 let weight = (l["weight"] as? NSNumber)?.doubleValue ?? 1.0
-                return DrawThingsGenerationConfig.LoRAConfig(file: file, weight: weight, mode: "all")
+                let mode = l["mode"] as? String ?? "all"
+                return DrawThingsGenerationConfig.LoRAConfig(file: file, weight: weight, mode: mode)
             }
         }
-        return true
+    }
+}
+
+// MARK: - Loads as pure projections
+
+/// What Generate's config would become if a load ran, without running it — so the
+/// recipe drawer can show the difference first. The seed is reported, not rolled: a
+/// projection that rolled a random seed would differ from itself on every call.
+extension DrawThingsGenerationConfig {
+
+    /// Choose Config…'s projection: a refresh, not a merge. Canvas size and (absent a
+    /// replacement) the model survive; everything else comes from `dtConfig` or the
+    /// defaults, so nothing from the previous config rides along (a leftover Krea 2 LoRA
+    /// on a FLUX.2 klein request returns zero images — 2026-08-04). `DTCustomConfig`
+    /// carries no size by design.
+    static func projecting(dtConfig: DTCustomConfig,
+                           keepingCanvasFrom current: DrawThingsGenerationConfig)
+    -> (config: DrawThingsGenerationConfig, needsRandomSeed: Bool) {
+        var config = DrawThingsGenerationConfig(
+            width: current.width, height: current.height, model: current.model)
+        var needsRandomSeed = dtConfig.seed == nil
+        if let v = dtConfig.model,                  !v.isEmpty  { config.model                   = v }
+        if let v = dtConfig.steps                               { config.steps                   = v }
+        if let v = dtConfig.guidanceScale                       { config.guidanceScale           = v }
+        if let v = dtConfig.seed {
+            if v < 0 { needsRandomSeed = true } else { config.seed = v }
+        }
+        if let v = dtConfig.seedMode,               !v.isEmpty  { config.seedMode                = v }
+        if let v = dtConfig.sampler,                !v.isEmpty  { config.sampler                 = v }
+        if let v = dtConfig.shift                               { config.shift                   = v }
+        if let v = dtConfig.strength                            { config.strength                = v }
+        if let v = dtConfig.stochasticSamplingGamma             { config.stochasticSamplingGamma = v }
+        if let v = dtConfig.batchCount                          { config.batchCount              = v }
+        if let v = dtConfig.numFrames                           { config.numFrames               = v }
+        if let v = dtConfig.fps                                 { config.fps                     = v }
+        if let v = dtConfig.refinerModel,           !v.isEmpty  { config.refinerModel            = v }
+        if let v = dtConfig.refinerStart                        { config.refinerStart            = v }
+        if let v = dtConfig.resolutionDependentShift            { config.resolutionDependentShift = v }
+        if let v = dtConfig.cfgZeroStar                         { config.cfgZeroStar             = v }
+        if let v = dtConfig.maskBlur                            { config.maskBlur                = v }
+        if let v = dtConfig.maskBlurOutset                      { config.maskBlurOutset          = v }
+        if let v = dtConfig.preserveOriginalAfterInpaint        { config.preserveOriginalAfterInpaint = v }
+        if let v = dtConfig.hiresFix                            { config.hiresFix                = v }
+        if let v = dtConfig.hiresFixWidth                       { config.hiresFixWidth           = v }
+        if let v = dtConfig.hiresFixHeight                      { config.hiresFixHeight          = v }
+        if let v = dtConfig.hiresFixStrength                    { config.hiresFixStrength        = v }
+        if let v = dtConfig.tiledDecoding                       { config.tiledDecoding           = v }
+        if let v = dtConfig.decodingTileWidth                   { config.decodingTileWidth       = v }
+        if let v = dtConfig.decodingTileHeight                  { config.decodingTileHeight      = v }
+        if let v = dtConfig.decodingTileOverlap                 { config.decodingTileOverlap     = v }
+        if let v = dtConfig.tiledDiffusion                      { config.tiledDiffusion          = v }
+        if let v = dtConfig.diffusionTileWidth                  { config.diffusionTileWidth      = v }
+        if let v = dtConfig.diffusionTileHeight                 { config.diffusionTileHeight     = v }
+        if let v = dtConfig.diffusionTileOverlap                { config.diffusionTileOverlap    = v }
+        if !dtConfig.loras.isEmpty                              { config.loras                   = dtConfig.loras }
+        return (config, needsRandomSeed)
+    }
+
+    /// A saved recipe's projection: the same refresh, from a Draw Things config object.
+    /// Unlike `DTCustomConfig`, a recipe can carry width and height, and they apply.
+    /// Accepts a `{name, configuration}` wrapper too, which some imported configs keep.
+    static func projecting(dtJSON dict: [String: Any],
+                           keepingCanvasFrom current: DrawThingsGenerationConfig)
+    -> (config: DrawThingsGenerationConfig, needsRandomSeed: Bool) {
+        let object = dict["configuration"] as? [String: Any] ?? dict
+        var config = DrawThingsGenerationConfig(
+            width: current.width, height: current.height, model: current.model)
+        DTConfigExporter.merge(dtDictionary: object, into: &config)
+        let seed = (object["seed"] as? NSNumber)?.intValue
+        let needsRandomSeed = seed.map { $0 < 0 } ?? true
+        return (config, needsRandomSeed)
     }
 }
 

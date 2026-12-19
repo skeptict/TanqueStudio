@@ -1087,47 +1087,13 @@ final class GenerateViewModel {
     /// and does not go through here. Canvas size and (absent a replacement) the
     /// model survive — a refresh shouldn't leave the user unable to render.
     func applyDTConfig(_ dtConfig: DTCustomConfig) {
-        config = DrawThingsGenerationConfig(
-            width: config.width, height: config.height, model: config.model)
-        if dtConfig.seed == nil {
-            randomizeSeed = true
-            config.seed = Int(UInt32.random(in: 0...UInt32.max))
-        }
-        if let v = dtConfig.model,                  !v.isEmpty  { config.model                   = v }
-        if let v = dtConfig.steps                               { config.steps                   = v }
-        if let v = dtConfig.guidanceScale                       { config.guidanceScale           = v }
-        if let v = dtConfig.seed {
-            if v < 0 { randomizeSeed = true; config.seed = Int(UInt32.random(in: 0...UInt32.max)) }
-            else { config.seed = v }
-        }
-        if let v = dtConfig.seedMode,               !v.isEmpty  { config.seedMode                = v }
-        if let v = dtConfig.sampler,                !v.isEmpty  { config.sampler                 = v }
-        if let v = dtConfig.shift                               { config.shift                   = v }
-        if let v = dtConfig.strength                            { config.strength                = v }
-        if let v = dtConfig.stochasticSamplingGamma             { config.stochasticSamplingGamma = v }
-        if let v = dtConfig.batchCount                          { config.batchCount              = v }
-        if let v = dtConfig.numFrames                           { config.numFrames               = v }
-        if let v = dtConfig.fps                                 { config.fps                     = v }
-        if let v = dtConfig.refinerModel,           !v.isEmpty  { config.refinerModel            = v }
-        if let v = dtConfig.refinerStart                        { config.refinerStart            = v }
-        if let v = dtConfig.resolutionDependentShift            { config.resolutionDependentShift = v }
-        if let v = dtConfig.cfgZeroStar                         { config.cfgZeroStar             = v }
-        if let v = dtConfig.maskBlur                            { config.maskBlur                = v }
-        if let v = dtConfig.maskBlurOutset                      { config.maskBlurOutset          = v }
-        if let v = dtConfig.preserveOriginalAfterInpaint        { config.preserveOriginalAfterInpaint = v }
-        if let v = dtConfig.hiresFix                            { config.hiresFix                = v }
-        if let v = dtConfig.hiresFixWidth                       { config.hiresFixWidth           = v }
-        if let v = dtConfig.hiresFixHeight                      { config.hiresFixHeight          = v }
-        if let v = dtConfig.hiresFixStrength                    { config.hiresFixStrength        = v }
-        if let v = dtConfig.tiledDecoding                       { config.tiledDecoding           = v }
-        if let v = dtConfig.decodingTileWidth                   { config.decodingTileWidth       = v }
-        if let v = dtConfig.decodingTileHeight                  { config.decodingTileHeight      = v }
-        if let v = dtConfig.decodingTileOverlap                 { config.decodingTileOverlap     = v }
-        if let v = dtConfig.tiledDiffusion                      { config.tiledDiffusion          = v }
-        if let v = dtConfig.diffusionTileWidth                  { config.diffusionTileWidth      = v }
-        if let v = dtConfig.diffusionTileHeight                 { config.diffusionTileHeight     = v }
-        if let v = dtConfig.diffusionTileOverlap                { config.diffusionTileOverlap    = v }
-        if !dtConfig.loras.isEmpty                              { config.loras                   = dtConfig.loras }
+        let projected = DrawThingsGenerationConfig.projecting(
+            dtConfig: dtConfig, keepingCanvasFrom: config)
+        config = projected.config
+        // A config with a seed means that seed: leaving Randomize on would re-roll it at
+        // render, so the load locks it (and the recipe drawer's diff says so).
+        randomizeSeed = projected.needsRandomSeed
+        if projected.needsRandomSeed { config.seed = Int(UInt32.random(in: 0...UInt32.max)) }
         warnIfModelUnknown(config.model)
     }
 
