@@ -52,7 +52,7 @@ final class RenderQueueController {
             guard let self else { return }
             let client = injectedClient ?? AppSettings.shared.createDrawThingsClient()
 
-            for job in jobs {
+            for (index, job) in jobs.enumerated() {
                 if Task.isCancelled { break }
                 if self.pauseRequested {
                     self.isPaused = true
@@ -106,11 +106,19 @@ final class RenderQueueController {
                     // alongside the frames. Collected here and muxed in saveClip;
                     // before 0.9.47 nobody asked for it and every clip was silent.
                     var audioTensors: [Data] = []
-                    let images = try await client.generateImage(
-                        prompt: job.prompt, sourceImage: sourceImage, mask: nil,
-                        config: config, onProgress: nil,
-                        onAudio: { audioTensors.append($0) }
-                    )
+                    // Render ledger: "Render Queue · 8 of 12", and the pending jobs
+                    // behind this one for the activity strip's queued count.
+                    let ticket = RenderTicket(
+                        surface: .renderQueue,
+                        label: "Render Queue · \(index + 1) of \(jobs.count)",
+                        remaining: jobs[(index + 1)...].filter { $0.status == .pending }.count)
+                    let images = try await ticket.run {
+                        try await client.generateImage(
+                            prompt: job.prompt, sourceImage: sourceImage, mask: nil,
+                            config: config, onProgress: nil,
+                            onAudio: { audioTensors.append($0) }
+                        )
+                    }
                     guard let image = images.first else {
                         throw RenderQueueError.noImageReturned
                     }

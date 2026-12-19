@@ -21,6 +21,8 @@ struct DashboardLabsPage: View {
     /// Held by DashboardRootView so Labs reopens on the tab it was left on —
     /// this page itself is rebuilt on every visit.
     @Binding var selectedTab: LabsTab
+    /// Switches the app to another section (the Ledger's "Go to Style Browser").
+    var onNavigate: (DashboardMode) -> Void = { _ in }
     /// Owned here rather than passed in, so the open project folder and any unsaved cast edits
     /// survive a switch to another Labs tab and back.
     @State private var castVM = StoryFlowCastViewModel()
@@ -32,6 +34,7 @@ struct DashboardLabsPage: View {
         case renderQueue = "Render Queue"
         case library = "Library"
         case writingDesk = "Writing Desk"
+        case ledger = "Ledger"
 
         /// The tabs to offer. Writing Desk is built on `RealityView`, which
         /// needs macOS 15, so it is left out on macOS 14.
@@ -92,10 +95,37 @@ struct DashboardLabsPage: View {
                             },
                             onSendToStyleBrowser: onSendToStyleBrowser)
                     }
+                case .ledger:
+                    RenderLedgerView(onGoTo: goTo, onSendToGenerate: sendToGenerate)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    // MARK: - Ledger actions
+
+    /// Opens the surface a ledger row came from.
+    private func goTo(_ surface: RenderSurface) {
+        switch surface {
+        case .generate, .inpaint: onNavigateToGenerate()
+        case .renderQueue:        selectedTab = .renderQueue
+        case .storyFlow:          selectedTab = .storyFlow
+        case .storyStudio:        selectedTab = .storyStudio
+        case .styleBrowser:       onNavigate(.styleBrowser)
+        case .other:              break
+        }
+    }
+
+    /// Same shape as the Style Browser's Send to Generate: the render's whole config,
+    /// seed included, with randomize off so Generate reproduces it.
+    private func sendToGenerate(_ row: LedgerRow) {
+        let config = RenderLedger.config(for: row)
+        generateVM.prompt = row.prompt
+        generateVM.negativePrompt = row.negativePrompt
+        generateVM.config = config
+        generateVM.randomizeSeed = false
+        onNavigateToGenerate()
     }
 
     private var pillTabs: some View {

@@ -402,6 +402,11 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
         )
         let timeoutSeconds = Int(timeout.components.seconds)
         RequestLogger.shared.logGRPCDeadline(seconds: timeoutSeconds)
+        // Render ledger: one asked-vs-got row for every render, from every surface.
+        let ledgerEntry = RenderLedger.shared.begin(
+            config: config, prompt: prompt, host: host, port: port,
+            presetName: RenderLedger.presetName(host: host, port: port),
+            hasSource: sourceImage != nil, hasMask: mask != nil, timeoutSeconds: timeoutSeconds)
 
         onProgress?(.starting)
 
@@ -429,6 +434,7 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
                 let description = String(describing: stage)
                 stageTrace.record(description)
                 heartbeat.observe(description)
+                ledgerEntry.observe(description)
                 // Surface the raw stage name even for stages `mapStage` drops. Those are
                 // precisely the ones a stall sits in — the render that hung sat in
                 // `imageEncoding`, which carries no step count and so reported nothing at all.
@@ -442,6 +448,7 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
         defer {
             progressPoller.cancel()
             RequestLogger.shared.logGRPCStages(stageTrace.summary())
+            ledgerEntry.finishIfOpen()
         }
 
         let isImg2Img = sourceImage != nil
@@ -499,7 +506,10 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
                                 stageTrace.record(description)
                                 heartbeat.observe(description)
                                 let name = String(description.prefix { $0 != "(" })
-                                await MainActor.run { onStage?(name) }
+                                await MainActor.run {
+                                    ledgerEntry.observe(description)
+                                    onStage?(name)
+                                }
                             }
                             guard let mapped = Self.mapSignpost(signpost, totalSteps: totalSteps) else { return }
                             await MainActor.run { onProgress?(mapped) }
@@ -511,7 +521,9 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
                 }
                 onProgress?(.complete)
                 RequestLogger.shared.logGRPCResponse(imageCount: resultData.count)
-                return try Self.decodeFrames(resultData, expected: config.numFrames)
+                let frames = try Self.decodeFrames(resultData, expected: config.numFrames)
+                ledgerEntry.finish(images: frames)
+                return frames
             }
 
             let images = try await withGenerateTimeout(timeout, heartbeat: heartbeat) {
@@ -528,6 +540,7 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
 
             onProgress?(.complete)
             RequestLogger.shared.logGRPCResponse(imageCount: images.count)
+            ledgerEntry.finish(images: images)
 
             for (idx, img) in images.enumerated() {
                 logger.debug("Image \(idx): \(img.pixelWidth)x\(img.pixelHeight) pixels")
@@ -551,6 +564,7 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
             // have a `catch is CancellationError` arm that resets state quietly, and
             // rewrapping it as `.requestFailed` would route a deliberate cancel into
             // the red-error arm instead.
+            ledgerEntry.finishCancelled()
             throw CancellationError()
         } catch let error as DrawThingsError {
             // Notably `.generationTimedOut` — its message is the whole point, and
@@ -560,10 +574,16 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
             if case .generationTimedOut(let seconds) = error {
                 logger.error("Generation timed out after \(seconds)s with no response")
                 RequestLogger.shared.logGRPCTimeout(after: seconds)
+                ledgerEntry.finishTimedOut(allowanceSeconds: seconds)
+            } else if Task.isCancelled {
+                ledgerEntry.finishCancelled()
+            } else {
+                ledgerEntry.finishFailed(error.localizedDescription)
             }
             onProgress?(.failed(error.localizedDescription))
             throw error
         } catch {
+            if Task.isCancelled { ledgerEntry.finishCancelled() } else { ledgerEntry.finishFailed(error.localizedDescription) }
             onProgress?(.failed(error.localizedDescription))
             throw DrawThingsError.requestFailed(-1, error.localizedDescription)
         }
@@ -571,7 +591,15 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
 
     // MARK: - Fetch Models
 
+    /// The server's model inventory. Also handed to the render ledger, which checks
+    /// each render's model against the list of the server it went to.
     func fetchModels() async throws -> [DrawThingsModel] {
+        let models = try await fetchModelInventory()
+        RenderLedger.shared.noteModelList(models, host: host, port: port)
+        return models
+    }
+
+    private func fetchModelInventory() async throws -> [DrawThingsModel] {
         cachedEchoReply = nil // Force fresh fetch
         let echoReply = try await fetchEchoReply()
 

@@ -107,6 +107,7 @@ final class StoryStudioRenderController {
         }
         scenesByOutputName = Dictionary(uniqueKeysWithValues: scenes.map { ($0.id.uuidString, $0) })
         logCompiledWorkflow(compiled)
+        engine.ledgerSurface = .storyStudio
         engine.run(workflow: compiled.workflow, variables: compiled.variables)
     }
 

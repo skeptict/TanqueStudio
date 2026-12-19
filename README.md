@@ -437,6 +437,7 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 
 ### Upcoming
 
+- [ ] **Render ledger and activity strip** — every render from every surface (Generate, inpaint, the Render Queue, StoryFlow, Story Studio, the Style Browser) gets one row: what was asked, what Draw Things sent back, the stages and how long each took, and a flag when they don't match (a short clip, extra images, a model the server doesn't list). The rows are in Labs → Ledger. A strip in the top bar shows what's rendering anywhere in the app, what's queued behind it, a time left from past renders of the same model and size, and anything flagged since you last looked. Plan: `Docs/render-ledger-plan.md`
 - [ ] **Custom Style Browser categories** — follow-up to your own styles (shipped in 0.9.54): your own categories alongside the bundled ten. The overlay file already has room for a category list, so this needs no migration
 - [ ] **Cast & Staging: keep the formatting inside an edited source file** — since 0.9.55, **Save Source** leaves a file whose content didn't change exactly as it was, so a cast-only edit no longer touches `configs.json`. A file you did edit is still rewritten through the structured serializer, which normalizes its whitespace (blank lines between blocks go, inline objects expand); content, keys and key order are unchanged. Fixing that means editing the source text in place rather than re-emitting the document
 

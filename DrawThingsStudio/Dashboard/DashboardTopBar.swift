@@ -22,6 +22,8 @@ struct DashboardTopBar: View {
     /// Opens (or closes) the ⌘K command bar. The shortcut lives on the pill,
     /// and the top bar is on every screen, so ⌘K works everywhere.
     var onToggleCommandBar: () -> Void = {}
+    /// Shows Labs → Ledger, from the activity strip's popover.
+    var onOpenLedger: () -> Void = {}
 
     @State private var settings = AppSettings.shared
 
@@ -53,7 +55,15 @@ struct DashboardTopBar: View {
 
             persistentNavView
 
-            Spacer()
+            // Lowest priority, so it takes only what the strip leaves over.
+            Spacer().layoutPriority(-2)
+
+            // Draws nothing while idle, so the bar is unchanged until a render runs.
+            // Below everything else but the spacer: the nav keeps its natural width
+            // (its labels wrap when squeezed) and the strip picks the widest form
+            // that fits in what's left.
+            ActivityStripView(onOpenLedger: onOpenLedger)
+                .layoutPriority(-1)
 
             commandBarPill
 
