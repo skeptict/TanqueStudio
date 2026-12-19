@@ -2,9 +2,10 @@ import XCTest
 import AppKit
 @testable import Tanque_Studio
 
-/// The other screens' Send to Generate, as the recipe drawer sees it: a send writes at
-/// once and leaves a toast whose Undo puts back the settings, the prompts and the
-/// img2img source.
+/// Assist's Config / Both and the other screens' Send to Generate, as the recipe drawer
+/// sees them. Assist goes through the change list with `RecipeState.fromImage`; a send
+/// from another screen writes at once and leaves a toast whose Undo puts back the
+/// settings, the prompts and the img2img source.
 ///
 /// Nothing here reads `RecipeSession.state(of:)` or applies a state to a view model:
 /// both go through Randomize, which lives in the user's real AppSettings.
@@ -75,5 +76,43 @@ final class RecipeSendTests: XCTestCase {
         XCTAssertEqual(vm.prompt, "a lighthouse")
         XCTAssertEqual(vm.negativePrompt, "blurry")
         XCTAssertTrue(vm.sourceImage === before)
+    }
+
+    // MARK: — Assist's Config / Both
+
+    func testAssistsProposalCarriesTheImagesSettingsAndExtras() {
+        var meta = PNGMetadata()
+        meta.model = "flux_1_dev_q8p.ckpt"
+        meta.steps = 28
+        meta.seed = 7
+        meta.extras = ["clipSkip": .int(2)]
+        let proposed = RecipeState.fromImage(meta, current: state())
+        XCTAssertEqual(proposed.config.steps, 28)
+        XCTAssertEqual(proposed.config.seed, 7)
+        XCTAssertEqual(proposed.config.extras, ["clipSkip": .int(2)])
+        XCTAssertFalse(proposed.randomizeSeed)
+    }
+
+    func testASeedlessImageProposesRandomize() {
+        var meta = PNGMetadata()
+        meta.model = "flux_1_dev_q8p.ckpt"
+        meta.steps = 28
+        XCTAssertTrue(RecipeState.fromImage(meta, current: state(randomize: false)).randomizeSeed)
+    }
+
+    /// Replace installs what Send Config always installed: the proposal is the same
+    /// projection `applyMetadataToConfig` runs.
+    func testTheProposalMatchesWhatApplyingTheMetadataInstalls() {
+        var meta = PNGMetadata()
+        meta.model = "flux_2_klein_q8p.ckpt"
+        meta.steps = 8
+        meta.seed = 99
+        meta.sampler = "Euler A Trailing"
+        meta.extras = ["teaCache": .bool(true)]
+        let vm = GenerateViewModel()
+        let proposed = RecipeState.fromImage(meta, current: RecipeState(config: vm.config, randomizeSeed: false))
+        vm.applyMetadataToConfig(meta)
+        XCTAssertTrue(RecipeDiff.changes(from: proposed,
+                                         to: RecipeState(config: vm.config, randomizeSeed: false)).isEmpty)
     }
 }

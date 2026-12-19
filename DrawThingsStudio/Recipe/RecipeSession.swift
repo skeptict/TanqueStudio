@@ -32,6 +32,10 @@ final class RecipeSession {
         let provenance: String
         /// Runs after the config is applied: Send All's prompt, Send Config's source image.
         var afterApply: (() -> Void)? = nil
+        /// Whether `afterApply` replaces the prompt or the img2img source, so Undo puts
+        /// those back too. Left off for loads that don't (Paste Config only flashes), so
+        /// their Undo never reverts prompt typing done since.
+        var replacesPromptOrSource = false
     }
 
     /// Where Generate's settings last came from, and what they were then. A save
@@ -99,10 +103,12 @@ final class RecipeSession {
     /// Builds and proposes a load of `proposed` against Generate's current settings.
     func propose(title: String, proposed: RecipeState, provenance: String, vm: GenerateViewModel,
                  note: String? = nil, matchesMessage: String = "Already matches",
+                 replacesPromptOrSource: Bool = false,
                  afterApply: (() -> Void)? = nil) {
         let rows = RecipeDiff.changes(from: Self.state(of: vm), to: proposed)
         propose(Proposal(title: title, proposed: proposed, rows: rows, note: note,
-                         matchesMessage: matchesMessage, provenance: provenance, afterApply: afterApply),
+                         matchesMessage: matchesMessage, provenance: provenance, afterApply: afterApply,
+                         replacesPromptOrSource: replacesPromptOrSource),
                 vm: vm)
     }
 
@@ -112,12 +118,13 @@ final class RecipeSession {
         pending = nil
         let previous = Self.state(of: vm)
         let previousLoad = lastLoad
+        let sent = proposal.replacesPromptOrSource ? SentFields(of: vm) : nil
         apply(proposal.proposed, to: vm)
         lastLoad = LoadRecord(provenance: proposal.provenance, state: Self.state(of: vm))
         proposal.afterApply?()
         let n = proposal.rows.count
         show(Toast(message: "Replaced \(n) setting\(n == 1 ? "" : "s")",
-                   undoState: previous, undoLoad: previousLoad))
+                   undoState: previous, undoLoad: previousLoad, undoSent: sent))
     }
 
     /// Records a load the drawer didn't route through `replace` (Choose Config…'s

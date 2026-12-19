@@ -18,6 +18,22 @@ import DrawThingsClient
 struct RecipeState {
     var config: DrawThingsGenerationConfig
     var randomizeSeed: Bool
+
+    /// What Send Config would install from an image's metadata, worked out on a copy so
+    /// the drawer can show the difference first: the projection `applyMetadataToConfig`
+    /// runs, with the canvas kept from `current`. Randomize is left alone unless the
+    /// image has no seed. Used by the drawer's Send Config / Send All and Assist's
+    /// Config / Both.
+    static func fromImage(_ meta: PNGMetadata, current: RecipeState) -> RecipeState {
+        var (config, needsRandomSeed) = DrawThingsGenerationConfig.projecting(
+            metadata: meta, keepingCanvasFrom: current.config)
+        if !meta.loras.isEmpty {
+            config.loras = meta.loras.map {
+                DrawThingsGenerationConfig.LoRAConfig(file: $0.file, weight: $0.weight, mode: $0.mode)
+            }
+        }
+        return RecipeState(config: config, randomizeSeed: needsRandomSeed || current.randomizeSeed)
+    }
 }
 
 /// The drawer sections a chip can open. `title` is the section's own title, which the

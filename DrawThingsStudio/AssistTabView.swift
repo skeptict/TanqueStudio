@@ -403,9 +403,7 @@ struct AssistTabView: View {
                 .disabled(promptToSend.trimmingCharacters(in: .whitespaces).isEmpty)
 
                 Button {
-                    if let meta = vm.currentMetadata {
-                        vm.applyMetadataToConfig(meta)
-                    }
+                    proposeImageConfig(title: "Send Config", prompt: nil)
                 } label: {
                     Text("Config")
                         .font(.caption.weight(.medium))
@@ -416,10 +414,7 @@ struct AssistTabView: View {
                 .disabled(vm.currentMetadata == nil)
 
                 Button {
-                    vm.prompt = promptToSend
-                    if let meta = vm.currentMetadata {
-                        vm.applyMetadataToConfig(meta)
-                    }
+                    proposeImageConfig(title: "Send Both", prompt: promptToSend)
                 } label: {
                     Text("Both")
                         .font(.caption.weight(.medium))
@@ -442,6 +437,24 @@ struct AssistTabView: View {
             .buttonStyle(.bordered)
             .disabled(vm.generatedImage == nil)
         }
+    }
+
+    /// Config and Both: the displayed image's settings go through the recipe drawer's
+    /// change list, as the drawer's Send Config does, with Undo after Replace. Both's
+    /// prompt (Assist's result) goes in only once the settings do, so Cancel leaves
+    /// everything as it was, and Undo takes it back out with the settings. Neither touches the img2img source; they never did.
+    private func proposeImageConfig(title: String, prompt: String?) {
+        guard let meta = vm.currentMetadata else { return }
+        RecipeSession.shared.propose(
+            title: title,
+            proposed: RecipeState.fromImage(meta, current: RecipeSession.state(of: vm)),
+            provenance: "From the displayed image\u{2019}s metadata", vm: vm,
+            note: prompt == nil
+                ? "The prompt and the img2img source stay as they are."
+                : "The prompt comes from Assist; the img2img source stays as it is.",
+            matchesMessage: prompt == nil ? "Config already matches" : "Config already matches \u{00B7} prompt sent",
+            replacesPromptOrSource: prompt != nil,
+            afterApply: { if let prompt { vm.prompt = prompt } })
     }
 
     // MARK: — Run button
