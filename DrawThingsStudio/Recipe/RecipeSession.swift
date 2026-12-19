@@ -3,13 +3,13 @@
 //  Tanque Studio
 //
 //  The recipe drawer's state that outlives one view: the load waiting on its diff, the
-//  Undo after a Replace, and where the settings last came from.
+//  Undo after a Replace or a Send to Generate, and where the settings last came from.
 //
 //  A drawer-level singleton (as `PatternSourceState` is) rather than new `@Published`
 //  state on `GenerateViewModel`, which the render ledger shares. Nothing here persists.
 //
 
-import Foundation
+import AppKit
 import Observation
 
 @MainActor
@@ -41,12 +41,39 @@ final class RecipeSession {
         let state: RecipeState
     }
 
+    /// What a Send to Generate from another screen replaces besides the settings.
+    struct SentFields {
+        let prompt: String
+        let negativePrompt: String
+        let sourceImage: NSImage?
+
+        init(prompt: String, negativePrompt: String, sourceImage: NSImage?) {
+            self.prompt = prompt
+            self.negativePrompt = negativePrompt
+            self.sourceImage = sourceImage
+        }
+
+        init(of vm: GenerateViewModel) {
+            prompt = vm.prompt
+            negativePrompt = vm.negativePrompt
+            sourceImage = vm.sourceImage
+        }
+
+        func restore(to vm: GenerateViewModel) {
+            vm.prompt = prompt
+            vm.negativePrompt = negativePrompt
+            vm.sourceImage = sourceImage
+        }
+    }
+
     struct Toast: Identifiable {
         let id = UUID()
         let message: String
         /// The settings to restore. Nil when there's nothing to undo ("Already matches").
         let undoState: RecipeState?
         let undoLoad: LoadRecord?
+        /// A send's prompt and img2img source, which Undo puts back with the settings.
+        var undoSent: SentFields? = nil
     }
 
     var pending: Proposal?
@@ -102,6 +129,38 @@ final class RecipeSession {
                    undoState: previous, undoLoad: previousLoad))
     }
 
+    /// A Send to Generate from another screen (Project Browser, Story Studio, the Style
+    /// Browser, Labs → Library). `send` writes into Generate at once — pressing the button
+    /// was the choice, so there's no sheet on arrival — and then a toast says how many
+    /// settings it replaced, with an Undo that puts back everything it changed: settings,
+    /// prompt, negative prompt and img2img source.
+    func noteSend(from screen: String, vm: GenerateViewModel, _ send: () -> Void) {
+        let previous = Self.state(of: vm)
+        let sent = SentFields(of: vm)
+        send()
+        let (toast, load) = Self.afterSend(from: screen, previous: previous, after: Self.state(of: vm),
+                                           previousLoad: lastLoad, sent: sent)
+        lastLoad = load
+        show(toast)
+    }
+
+    /// The toast and source record a send leaves: how many settings it replaced, and an
+    /// Undo back to `previous`, the load record before it, and what `sent` holds.
+    static func afterSend(from screen: String, previous: RecipeState, after: RecipeState,
+                          previousLoad: LoadRecord?, sent: SentFields) -> (Toast, LoadRecord) {
+        let rows = RecipeDiff.changes(from: previous, to: after).count
+        return (Toast(message: sendMessage(rows: rows, screen: screen),
+                      undoState: previous, undoLoad: previousLoad, undoSent: sent),
+                LoadRecord(provenance: "Sent from \(screen)", state: after))
+    }
+
+    /// "Replaced 7 settings from Project Browser", or, when the settings already matched,
+    /// "Sent from Story Studio · settings already matched".
+    static func sendMessage(rows: Int, screen: String) -> String {
+        guard rows > 0 else { return "Sent from \(screen) \u{00B7} settings already matched" }
+        return "Replaced \(rows) setting\(rows == 1 ? "" : "s") from \(screen)"
+    }
+
     /// After a saved recipe is deleted, stops naming it as where the settings came from.
     func forgetSource(_ provenance: String) {
         lastLoad = Self.record(lastLoad, afterDeleting: provenance)
@@ -118,6 +177,7 @@ final class RecipeSession {
     func undo(vm: GenerateViewModel) {
         guard let toast, let state = toast.undoState else { return }
         apply(state, to: vm)
+        toast.undoSent?.restore(to: vm)
         lastLoad = toast.undoLoad
         dismissToast()
     }

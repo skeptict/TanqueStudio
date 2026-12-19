@@ -696,7 +696,11 @@ final class LibraryStore {
             lastMessage = "Couldn't read that image — is its drive connected?"
             return false
         }
-        vm.loadLibraryImage(image, metadata: metadataForGenerate(d))
+        // Labs → Library is a Send to Generate like the others: a toast with Undo, which
+        // puts back the settings and prompts. The image stays on the canvas, as a drop does.
+        RecipeSession.shared.noteSend(from: "Library", vm: vm) {
+            vm.loadLibraryImage(image, metadata: metadataForGenerate(d))
+        }
         return true
     }
 

@@ -1399,43 +1399,51 @@ struct DTProjectBrowserView: View {
     // MARK: - Actions
 
     private func sendToGenerate(_ entry: DTGenerationEntry) {
-        if !entry.prompt.isEmpty         { vm.prompt         = entry.prompt }
-        if !entry.negativePrompt.isEmpty { vm.negativePrompt = entry.negativePrompt }
-        if entry.width  > 0             { vm.config.width   = entry.width }
-        if entry.height > 0             { vm.config.height  = entry.height }
-        if entry.steps  > 0             { vm.config.steps   = entry.steps }
-        vm.config.guidanceScale = Double(entry.guidanceScale)
-        let entrySeed = Int(entry.seed)
-        if entrySeed < 0 {
-            vm.randomizeSeed = true
-            vm.config.seed = Int(UInt32.random(in: 0...UInt32.max))
-        } else {
-            vm.config.seed = entrySeed
-        }
-        if !entry.sampler.isEmpty       { vm.config.sampler  = entry.sampler }
-        if !entry.seedMode.isEmpty      { vm.config.seedMode = entry.seedMode }
-        if !entry.model.isEmpty         { vm.config.model    = entry.model }
-        if entry.strength > 0           { vm.config.strength = Double(entry.strength) }
-        if abs(entry.shift - 1.0) > 0.001 { vm.config.shift = Double(entry.shift) }
-        if !entry.loras.isEmpty {
-            vm.config.loras = entry.loras.map {
-                DrawThingsGenerationConfig.LoRAConfig(file: $0.file, weight: Double($0.weight), mode: "all")
+        let standIn = entry.thumbnail
+        RecipeSession.shared.noteSend(from: "Project Browser", vm: vm) {
+            if !entry.prompt.isEmpty         { vm.prompt         = entry.prompt }
+            if !entry.negativePrompt.isEmpty { vm.negativePrompt = entry.negativePrompt }
+            if entry.width  > 0             { vm.config.width   = entry.width }
+            if entry.height > 0             { vm.config.height  = entry.height }
+            if entry.steps  > 0             { vm.config.steps   = entry.steps }
+            vm.config.guidanceScale = Double(entry.guidanceScale)
+            let entrySeed = Int(entry.seed)
+            if entrySeed < 0 {
+                vm.randomizeSeed = true
+                vm.config.seed = Int(UInt32.random(in: 0...UInt32.max))
+            } else {
+                vm.config.seed = entrySeed
             }
+            if !entry.sampler.isEmpty       { vm.config.sampler  = entry.sampler }
+            if !entry.seedMode.isEmpty      { vm.config.seedMode = entry.seedMode }
+            if !entry.model.isEmpty         { vm.config.model    = entry.model }
+            if entry.strength > 0           { vm.config.strength = Double(entry.strength) }
+            if abs(entry.shift - 1.0) > 0.001 { vm.config.shift = Double(entry.shift) }
+            if !entry.loras.isEmpty {
+                vm.config.loras = entry.loras.map {
+                    DrawThingsGenerationConfig.LoRAConfig(file: $0.file, weight: Double($0.weight), mode: "all")
+                }
+            }
+            // The image, deliberately resolved rather than taken from `entry`.
+            //
+            // Two things `entry.thumbnail` got wrong. For a clip it is always the COVER
+            // frame, so scrubbing to frame 137 and pressing the button directly beneath
+            // the scrubber silently handed Generate frame 0. And for everything it is the
+            // HALF-size preview, so img2img started from a downscaled picture.
+            //
+            // Navigate immediately and fill the source in when it arrives: the metadata
+            // above is already applied, and blocking the jump on a JPEG decode would make
+            // the button feel broken.
+            if let standIn { vm.sourceImage = standIn }   // instant stand-in
         }
-        // The image, deliberately resolved rather than taken from `entry`.
-        //
-        // Two things `entry.thumbnail` got wrong. For a clip it is always the COVER
-        // frame, so scrubbing to frame 137 and pressing the button directly beneath
-        // the scrubber silently handed Generate frame 0. And for everything it is the
-        // HALF-size preview, so img2img started from a downscaled picture.
-        //
-        // Navigate immediately and fill the source in when it arrives: the metadata
-        // above is already applied, and blocking the jump on a JPEG decode would make
-        // the button feel broken.
+        // The full image only replaces the stand-in it was meant for: after an Undo has
+        // put the previous source back, a late arrival must not overwrite it.
         let rowid = browser.rowid(for: entry, frameIndex: detailFrameIndex)
-        if let thumb = entry.thumbnail { vm.sourceImage = thumb }   // instant stand-in
         Task {
-            if let full = await browser.fullImage(rowid: rowid) { vm.sourceImage = full }
+            if let full = await browser.fullImage(rowid: rowid),
+               standIn == nil || vm.sourceImage === standIn {
+                vm.sourceImage = full
+            }
         }
         onNavigateToGenerate()
     }

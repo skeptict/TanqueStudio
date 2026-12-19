@@ -132,7 +132,9 @@ struct RecipeToastView: View {
                     .font(TanqueDS.Font.monoSemiBold(11))
                     .foregroundStyle(DashboardDS.brass)
                     .padding(.horizontal, 4)
-                    .accessibilityHint("Puts back the settings from before the load")
+                    .accessibilityHint(toast.undoSent == nil
+                        ? "Puts back the settings from before the load"
+                        : "Puts back the settings, prompt and img2img source from before")
             }
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
