@@ -84,7 +84,7 @@ enum RenderQueueAxisKind: String, Codable, CaseIterable, Identifiable {
     /// One line of placeholder/help text for the values editor.
     var valuesHelp: String {
         switch self {
-        case .prompt, .negativePrompt: return "One value per line"
+        case .prompt, .negativePrompt: return "One value per line — or a line of --- between prompts that run over several lines"
         case .model, .sampler, .seedMode: return "One value per line, exact name"
         case .loraSet: return "One set per line: file@weight, file@weight — blank line = no LoRAs"
         case .steps, .seed: return "One whole number per line"

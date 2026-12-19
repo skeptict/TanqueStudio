@@ -652,10 +652,7 @@ private struct AxisRow: View {
                     .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DashboardDS.border, lineWidth: 1))
                     .onChange(of: text) { _, newText in
-                        let lines = newText.components(separatedBy: .newlines)
-                        axis.values = axis.kind == .loraSet
-                            ? lines
-                            : lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                        axis.values = RenderQueueAxisText.values(from: newText, kind: axis.kind)
                     }
             }
             Text(axis.kind.valuesHelp)
@@ -664,7 +661,7 @@ private struct AxisRow: View {
         }
         .padding(TanqueDS.Spacing.sm)
         .background(DashboardDS.surf2, in: RoundedRectangle(cornerRadius: 8))
-        .onAppear { text = axis.values.joined(separator: "\n") }
+        .onAppear { text = RenderQueueAxisText.text(from: axis.values, kind: axis.kind) }
         // Switching an axis to or from Source Image must not carry stale values
         // across: image ids typed into a Prompt axis, or prompt text handed to
         // the picker, are both nonsense.
@@ -680,8 +677,7 @@ private struct AxisRow: View {
         }
         .sheet(isPresented: $showIdeasSheet) {
             RenderQueuePromptIdeasSheet { ideas in
-                let joined = ideas.joined(separator: "\n")
-                text = text.isEmpty ? joined : text + "\n" + joined
+                text = RenderQueueAxisText.appending(ideas, to: text, kind: axis.kind)
             }
         }
     }
