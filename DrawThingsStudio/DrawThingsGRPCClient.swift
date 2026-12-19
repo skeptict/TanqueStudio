@@ -835,7 +835,8 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
         }
     }
 
-    private func convertConfig(_ config: DrawThingsGenerationConfig) -> DrawThingsConfiguration {
+    /// Internal rather than private so tests can read what goes on the wire.
+    func convertConfig(_ config: DrawThingsGenerationConfig) -> DrawThingsConfiguration {
         // Map sampler string to SamplerType
         let sampler = mapSampler(config.sampler)
 
@@ -848,63 +849,25 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
             )
         }
 
-        // Detect model family for text encoder and shift defaults
+        // T5, Resolution Dpt. Shift, CFG Zero* and the shift they imply are decided by
+        // model family when left unset. The decisions live on the config
+        // (`effectiveT5TextEncoder` and friends) so the recipe drawer compares what is
+        // actually sent. Notes that used to sit here:
+        // - ltx23 falls through to no T5 and no RDS, the same requirements as ltx2;
+        // - the FlatBuffer library writes `false` for resolutionDependentShift as an
+        //   absent field (`def: false`) while DT's read-side default is `true`, so
+        //   `false` can't be reliably sent through the current client (upstream);
+        // - with RDS on, the shift is pre-computed by the community formula, because DT's
+        //   UI treats an explicit Shift as turning RDS off.
         let modelFamily = LatentModelFamily.detect(from: config.model)
-        let modelLower = config.model.lowercased()
-
-        // T5 text encoder: needed for Flux, zImage, and SD3 families
-        // Note: ltx23 falls through to default (no T5, no resDependentShift) — same requirements as ltx2
-        let useT5: Bool
-        switch modelFamily {
-        case .flux, .zImage, .sd3:
-            useT5 = true
-        default:
-            useT5 = false
-        }
-
-        // Resolution-dependent shift: use config value if set, otherwise auto-detect.
-        // Both Flux and SD3 are rectified-flow families and use resolution-dependent shift.
-        // NOTE: The FlatBuffer library writes `false` as an absent field (uses `def: false`),
-        // but DT's read-side default for this field is `true`. This means the value `false`
-        // cannot be reliably transmitted to DT via the current DT-gRPC-Swift-Client library.
-        // This is an upstream issue in the library, not fixable here.
-        let useResolutionDependentShift: Bool
-        if let explicit = config.resolutionDependentShift {
-            useResolutionDependentShift = explicit
-        } else {
-            switch modelFamily {
-            case .flux, .sd3:
-                useResolutionDependentShift = true
-            default:
-                useResolutionDependentShift = false
-            }
-        }
-
-        // CFG Zero Star: use config value if set, otherwise auto-detect
-        // Turbo/distilled models typically need cfgZeroStar for correct low-guidance output
-        let useCfgZeroStar: Bool
-        if let explicit = config.cfgZeroStar {
-            useCfgZeroStar = explicit
-        } else {
-            useCfgZeroStar = modelLower.contains("turbo")
-        }
-
-        // When resolution-dependent shift is enabled, compute the effective shift using the
-        // community formula rather than sending the manual value alongside the flag. DT's UI
-        // treats an explicit Shift change as disabling resolutionDependentShift, so pre-computing
-        // here ensures DT receives and uses the correct resolution-scaled value.
-        let effectiveShift: Float
-        if useResolutionDependentShift {
-            effectiveShift = Float(DrawThingsGenerationConfig.rdsComputedShift(
-                width: config.width, height: config.height
-            ))
-        } else {
-            effectiveShift = Float(config.shift)
-        }
+        let useT5 = config.effectiveT5TextEncoder
+        let useResolutionDependentShift = config.effectiveResolutionDependentShift
+        let useCfgZeroStar = config.effectiveCfgZeroStar
+        let effectiveShift = Float(config.effectiveShift)
 
         logger.debug("Model config: model=\(config.model), family=\(modelFamily.rawValue), sampler=\(config.sampler), gamma=\(config.stochasticSamplingGamma), t5=\(useT5), resDependentShift=\(useResolutionDependentShift), shift=\(effectiveShift), cfgZeroStar=\(useCfgZeroStar)")
 
-        return DrawThingsConfiguration(
+        var configuration = DrawThingsConfiguration(
             width: Int32(config.width),
             height: Int32(config.height),
             steps: Int32(config.steps),
@@ -964,6 +927,9 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
             refinerStart: Float(config.refinerStart),
             seedMode: mapSeedMode(config.seedMode)
         )
+        // The settings Generate doesn't model ("+ Parameter"), last, so they win.
+        DTConfigExtras.apply(config.extras, to: &configuration)
+        return configuration
     }
 
     /// Pixels → the wire's units of 64, clamped to at least 1 so a sub-64 value

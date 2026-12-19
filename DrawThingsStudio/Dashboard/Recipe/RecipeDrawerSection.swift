@@ -81,6 +81,9 @@ struct RecipeDrawerSection: View {
                 }
             }
 
+            ParameterSearchField(caption: { searchCaption($0, current: current) },
+                                 onPick: { pickParameter($0, current: current, baseline: baseline) })
+
             Rectangle().fill(DashboardDS.border).frame(height: 1).padding(.vertical, 2)
 
             recipesRow
@@ -125,7 +128,7 @@ struct RecipeDrawerSection: View {
     }
 
     private static func items(_ ids: [String]) -> [RecipeItem] {
-        RecipeCatalog.items.filter { ids.contains($0.id) }
+        RecipeCatalog.allItems.filter { ids.contains($0.id) }
     }
 
     /// Where the settings came from, for the loads the drawer handles. Once they've
@@ -143,12 +146,11 @@ struct RecipeDrawerSection: View {
             get: { openChipID == item.id },
             set: { open in
                 if open {
-                    frozen = (RecipeDiff.differences(current, from: baseline.state).map(\.id),
-                              RecipeDiff.matching(current, to: baseline.state).map(\.id))
-                    openChipID = item.id
+                    openChip(item.id, current: current, baseline: baseline)
                 } else if openChipID == item.id {
                     openChipID = nil
                     frozen = nil
+                    dropEmptyText(item)
                 }
             })
         return Button {
@@ -171,10 +173,60 @@ struct RecipeDrawerSection: View {
         .help("\(item.label): \(item.value(current)). Recommended: \(item.value(baseline.state))")
         .accessibilityLabel("\(item.label), \(item.value(current))")
         .accessibilityValue(emphasized ? "differs from recommended \(item.value(baseline.state))" : "at recommended")
-        .accessibilityHint("Shows the recommended value, a quick edit, and a way to the \(item.section.title) section")
+        .accessibilityHint(item.section.map {
+            "Shows the recommended value, a quick edit, and a way to the \($0.title) section"
+        } ?? "Shows the recommended value, a quick edit, and Remove")
         .popover(isPresented: isOpen, arrowEdge: .bottom) {
             RecipeChipPopover(vm: vm, item: item, baseline: baseline,
-                              open: { isOpen.wrappedValue = false; reveal(item.section) })
+                              open: {
+                                  isOpen.wrappedValue = false
+                                  if let section = item.section { reveal(section) }
+                              },
+                              close: { isOpen.wrappedValue = false })
+        }
+    }
+
+    /// Opens a chip's popover, holding both lists as they are so it stays put.
+    private func openChip(_ id: String, current: RecipeState, baseline: RecipeBaseline) {
+        frozen = (RecipeDiff.differences(current, from: baseline.state).map(\.id),
+                  RecipeDiff.matching(current, to: baseline.state).map(\.id))
+        openChipID = id
+    }
+
+    /// A text extra added and left empty sends nothing; take it back out of the recipe.
+    private func dropEmptyText(_ item: RecipeItem) {
+        guard let key = item.extra?.key,
+              let text = vm.config.extras[key]?.stringValue,
+              text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return }
+        vm.config.extras[key] = nil
+    }
+
+    // MARK: + Parameter
+
+    private func searchCaption(_ row: DTConfigKey, current: RecipeState) -> String {
+        if let section = row.section { return "in \(section.title)" }
+        return current.config.extras[row.key] == nil ? "add" : "set"
+    }
+
+    /// A setting with a section opens it. An extra not yet set is added at its
+    /// recommended value; either way its chip's popover opens for the edit.
+    private func pickParameter(_ row: DTConfigKey, current: RecipeState, baseline: RecipeBaseline) {
+        if let section = row.section {
+            reveal(section)
+            return
+        }
+        let id = "extra.\(row.key)"
+        if vm.config.extras[row.key] == nil {
+            vm.config.extras[row.key] = baseline.state.config.sentValue(forExtra: row.key) ?? .string("")
+        }
+        let state = RecipeSession.state(of: vm)
+        if !RecipeDiff.differences(state, from: baseline.state).contains(where: { $0.id == id }) {
+            showMatching = true
+        }
+        // After the chip it opens on has been laid out.
+        DispatchQueue.main.async {
+            openChip(id, current: state, baseline: baseline)
         }
     }
 
@@ -315,6 +367,7 @@ struct RecipeDrawerSection: View {
         pendingDelete = nil
         do {
             try StoryFlowStorage.shared.deleteVariable(id: id)
+            session.forgetSource(entry.provenance)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -329,6 +382,7 @@ struct RecipeChipPopover: View {
     let item: RecipeItem
     let baseline: RecipeBaseline
     let open: () -> Void
+    let close: () -> Void
 
     private var current: RecipeState { RecipeSession.state(of: vm) }
 
@@ -360,6 +414,13 @@ struct RecipeChipPopover: View {
                     .font(TanqueDS.Font.mono(10))
                     .foregroundStyle(DashboardDS.muted)
             }
+            if let row = item.extra {
+                Text(extraCaption(row))
+                    .font(TanqueDS.Font.mono(10))
+                    .foregroundStyle(DashboardDS.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 260, alignment: .leading)
+            }
 
             editor
 
@@ -373,14 +434,31 @@ struct RecipeChipPopover: View {
                 .buttonStyle(DashboardGhostButtonStyle())
                 .fixedSize()
                 .disabled(atRecommended)
+                // The shared ghost style draws the same whether enabled or not.
+                .opacity(atRecommended ? 0.45 : 1)
                 .accessibilityHint("Sets \(item.label) to \(item.value(baseline.state))")
 
-                Button("Open \(item.section.title)", action: open)
+                if let section = item.section {
+                    Button("Open \(section.title)", action: open)
+                        .buttonStyle(.dashboardPlain)
+                        .font(TanqueDS.Font.monoSemiBold(11))
+                        .foregroundStyle(DashboardDS.brass)
+                        .padding(.horizontal, 4)
+                        .accessibilityHint("Expands that section of the drawer and scrolls to it")
+                } else if let key = item.extra?.key, vm.config.extras[key] != nil {
+                    Button("Remove") {
+                        // Commit a half-typed value first, so the field can't write it
+                        // back after the extra is gone.
+                        NSApp.keyWindow?.makeFirstResponder(nil)
+                        vm.config.extras[key] = nil
+                        close()
+                    }
                     .buttonStyle(.dashboardPlain)
                     .font(TanqueDS.Font.monoSemiBold(11))
                     .foregroundStyle(DashboardDS.brass)
                     .padding(.horizontal, 4)
-                    .accessibilityHint("Expands that section of the drawer and scrolls to it")
+                    .accessibilityHint("Takes \(item.label) out of the recipe; Draw Things\u{2019} default applies")
+                }
             }
         }
         .padding(14)
@@ -388,12 +466,37 @@ struct RecipeChipPopover: View {
         .background(DashboardDS.bg)
     }
 
+    /// What an extra is for, and whether its range is Draw Things' or ours.
+    private func extraCaption(_ row: DTConfigKey) -> String {
+        var parts: [String] = []
+        if let usedBy = row.usedBy { parts.append(usedBy + ".") }
+        if row.rangeIsOurs, let range = row.range {
+            let number: (Double) -> String = {
+                $0.formatted(.number.grouping(.never).precision(.fractionLength(0...2)))
+            }
+            parts.append("The \(number(range.lowerBound))\u{2013}\(number(range.upperBound)) range is Tanque\u{2019}s, not Draw Things\u{2019}.")
+        }
+        if vm.config.extras[row.key] == nil && !item.isAuto(RecipeSession.state(of: vm)) {
+            parts.append("Not set here, so Draw Things\u{2019} default applies.")
+        } else if !vm.config.extraTakesEffect(row.key),
+                  let parent = row.parent.flatMap({ DTConfigKeyCatalog.row($0)?.label }) {
+            parts.append("No effect while \(parent) is off.")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// The number and text editors skip a write that changes nothing. A focused field
+    /// commits its value as the popover closes: after Remove, that would put the extra
+    /// it just took out straight back (at the default it shows).
     @ViewBuilder private var editor: some View {
         switch item.editor {
         case .stepper(let get, let set, let step, let range):
             RecipeStepper(label: item.label, value: Binding(
                 get: { get(vm.config) },
-                set: { set(&vm.config, min(max($0, range.lowerBound), range.upperBound)) }),
+                set: { new in
+                    let clamped = min(max(new, range.lowerBound), range.upperBound)
+                    if clamped != get(vm.config) { set(&vm.config, clamped) }
+                }),
                 step: step, range: range)
         case .toggle(let get, let set):
             Toggle(isOn: Binding(get: { get(vm.config) }, set: { set(&vm.config, $0) })) {
@@ -403,6 +506,38 @@ struct RecipeChipPopover: View {
             }
             .toggleStyle(.dashboardCheckbox)
             .accessibilityLabel(item.label)
+        case .choice(let options, let get, let set):
+            Picker(item.label, selection: Binding(get: { get(vm.config) }, set: { set(&vm.config, $0) })) {
+                ForEach(options, id: \.self) { Text($0).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityLabel(item.label)
+        case .text(let suggestions, let get, let set):
+            HStack(spacing: 6) {
+                TextField(item.label, text: Binding(
+                    get: { get(vm.config) },
+                    set: { new in if new != get(vm.config) { set(&vm.config, new) } }),
+                          prompt: Text(suggestions.isEmpty ? "Text" : "File name"))
+                    .textFieldStyle(.roundedBorder)
+                    .font(TanqueDS.Font.mono(11))
+                    .frame(width: 200)
+                    .accessibilityLabel(item.label)
+                if !suggestions.isEmpty {
+                    Menu {
+                        ForEach(suggestions, id: \.self) { file in
+                            Button(file) { set(&vm.config, file) }
+                        }
+                    } label: {
+                        Image(systemName: "chevron.down")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .accessibilityLabel("Draw Things \(item.label.lowercased()) files")
+                }
+            }
         case .randomize:
             Picker("Seed", selection: Binding(
                 get: { vm.randomizeSeed },
@@ -453,8 +588,10 @@ private struct RecipeStepper: View {
 
     private func stepButton(_ symbol: String, delta: Double) -> some View {
         Button {
-            // Snap to the step grid so 0.30 + 0.01 stays 0.31, not 0.31000000000000005.
-            let next = ((value + delta) / step).rounded() * step
+            // Snap to the step grid, counted from the range's floor, so 0.30 + 0.01 stays
+            // 0.31 (not 0.31000000000000005) and 1…255 by 2 stays on odd numbers.
+            let floor = range.lowerBound
+            let next = floor + ((value + delta - floor) / step).rounded() * step
             value = min(max(next, range.lowerBound), range.upperBound)
         } label: {
             Image(systemName: symbol)
@@ -504,7 +641,9 @@ struct RecipeSavePopover: View {
                 .foregroundStyle(nameTaken ? DashboardDS.red : DashboardDS.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: 240, alignment: .leading)
-            Text(state.randomizeSeed ? "Saved with a random seed." : "Saved with seed \(state.config.seed) locked.")
+            // String(seed): an Int interpolated into Text's localized key gets digit
+            // grouping ("463,841,374"), which the chip and Parameters don't show.
+            Text(state.randomizeSeed ? "Saved with a random seed." : "Saved with seed \(String(state.config.seed)) locked.")
                 .font(TanqueDS.Font.mono(10))
                 .foregroundStyle(DashboardDS.muted)
             if let error {

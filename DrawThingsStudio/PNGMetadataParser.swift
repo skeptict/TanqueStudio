@@ -83,6 +83,10 @@ struct PNGMetadata {
     var stochasticSamplingGamma: Double?
     var cfgZeroStar: Bool?
 
+    /// Draw Things settings Generate doesn't model ("+ Parameter"): from a Tanque PNG's
+    /// `tanque.extras`, or picked out of a Draw Things PNG's `v2` blob.
+    var extras: [String: DTConfigValue] = [:]
+
     var format: PNGMetadataFormat = .unknown
 
     /// Raw v2 config dictionary from Draw Things JSON (camelCase keys)
@@ -574,6 +578,9 @@ struct PNGMetadataParser {
             if let po = tanque["preserve_original_after_inpaint"] as? Bool {
                 meta.preserveOriginalAfterInpaint = po
             }
+            if let extras = tanque["extras"] as? [String: Any] {
+                meta.extras = DTConfigExtras.extras(fromDTDictionary: extras, droppingDefaults: false)
+            }
         }
 
         // Store raw top-level for config export (mask_blur, profile.duration, etc.)
@@ -669,6 +676,11 @@ struct PNGMetadataParser {
             if meta.cfgZeroStar == nil { meta.cfgZeroStar = v2["cfgZeroStar"] as? Bool }
             if meta.resolutionDependentShift == nil {
                 meta.resolutionDependentShift = v2["resolutionDependentShift"] as? Bool
+            }
+            // …and for the settings Generate doesn't model. `tanque.extras` wins where both
+            // carry a key.
+            for (key, value) in DTConfigExtras.extras(fromDTDictionary: v2) where meta.extras[key] == nil {
+                meta.extras[key] = value
             }
         }
 

@@ -39,6 +39,9 @@ struct DTCustomConfig: Identifiable {
     let diffusionTileWidth: Int?
     let diffusionTileHeight: Int?
     let diffusionTileOverlap: Int?
+    /// The settings Generate doesn't model, at values other than Draw Things' defaults —
+    /// Anima's `clipSkip: 2`, a FLUX preset's TeaCache threshold.
+    var extras: [String: DTConfigValue] = [:]
 }
 
 // MARK: - DTConfigImporter
@@ -130,7 +133,8 @@ enum DTConfigImporter {
             tiledDiffusion:          cfg["tiledDiffusion"]          as? Bool,
             diffusionTileWidth:      (cfg["diffusionTileWidth"]      as? NSNumber)?.intValue,
             diffusionTileHeight:     (cfg["diffusionTileHeight"]     as? NSNumber)?.intValue,
-            diffusionTileOverlap:    (cfg["diffusionTileOverlap"]    as? NSNumber)?.intValue
+            diffusionTileOverlap:    (cfg["diffusionTileOverlap"]    as? NSNumber)?.intValue,
+            extras:                  DTConfigExtras.extras(fromDTDictionary: cfg)
         )
     }
 }
@@ -208,6 +212,8 @@ enum DTConfigExporter {
         if config.seed >= 0 {
             dict["seed"] = config.seed
         }
+        // "+ Parameter" settings, under their own Draw Things keys.
+        dict.merge(DTConfigExtras.jsonEntries(config.extras)) { _, extra in extra }
 
         guard let data = try? JSONSerialization.data(withJSONObject: dict, options: []) else { return nil }
         return String(data: data, encoding: .utf8)
@@ -285,6 +291,9 @@ enum DTConfigExporter {
         if let v = (dict["diffusionTileHeight"]   as? NSNumber)?.intValue    { config.diffusionTileHeight = v }
         if let v = (dict["diffusionTileOverlap"]  as? NSNumber)?.intValue    { config.diffusionTileOverlap = v }
 
+        // The settings Generate doesn't model: set, or cleared when back at the default.
+        DTConfigExtras.merge(dtDictionary: dict, into: &config.extras)
+
         if includingXLSizes {
             if let v = (dict["originalImageWidth"]          as? NSNumber)?.intValue { config.originalImageWidth = v }
             if let v = (dict["originalImageHeight"]         as? NSNumber)?.intValue { config.originalImageHeight = v }
@@ -358,6 +367,7 @@ extension DrawThingsGenerationConfig {
         if let v = dtConfig.diffusionTileHeight                 { config.diffusionTileHeight     = v }
         if let v = dtConfig.diffusionTileOverlap                { config.diffusionTileOverlap    = v }
         if !dtConfig.loras.isEmpty                              { config.loras                   = dtConfig.loras }
+        config.extras = dtConfig.extras
         return (config, needsRandomSeed)
     }
 

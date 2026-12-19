@@ -190,6 +190,27 @@ final class RecipeLoadTests: XCTestCase {
         XCTAssertEqual(RecipeLibrary.provenance(current: loadedState, lastLoad: nil), "Saved in Generate")
     }
 
+    func testDeletingTheLoadedRecipeDropsItsName() {
+        let state = RecipeState(config: busyConfig, randomizeSeed: true)
+        let harbor = RecipeSession.LoadRecord(provenance: "From recipe \u{201C}Harbor\u{201D}", state: state)
+
+        let after = RecipeSession.record(harbor, afterDeleting: "From recipe \u{201C}Harbor\u{201D}")
+        XCTAssertEqual(after?.provenance, RecipeSession.deletedRecipeProvenance)
+        XCTAssertEqual(after.map { RecipeDiff.changes(from: $0.state, to: state).isEmpty }, true,
+                       "the settings it compares against are kept")
+
+        XCTAssertEqual(RecipeSession.record(harbor, afterDeleting: "From recipe \u{201C}Dock\u{201D}")?.provenance,
+                       "From recipe \u{201C}Harbor\u{201D}", "deleting another recipe changes nothing")
+        XCTAssertNil(RecipeSession.record(nil, afterDeleting: "From recipe \u{201C}Harbor\u{201D}"))
+    }
+
+    func testDiffValuesWrapAtUnderscoresOnly() {
+        let shown = LoadDiffView.breakable("krea2_textfusion_lora_f16 \u{00D7}1.00")
+        XCTAssertEqual(shown.replacingOccurrences(of: "\u{200B}", with: ""), "krea2_textfusion_lora_f16 \u{00D7}1.00")
+        XCTAssertEqual(shown.components(separatedBy: "_\u{200B}").count, 4)
+        XCTAssertEqual(LoadDiffView.breakable("1024\u{00D7}1024"), "1024\u{00D7}1024")
+    }
+
     func testSuggestedNamesDoNotClash() {
         let state = RecipeState(config: DrawThingsGenerationConfig(model: "krea_2_turbo_q6p.ckpt"), randomizeSeed: true)
         XCTAssertEqual(RecipeLibrary.suggestedName(for: state, existing: []), "krea_2_turbo_q6p recipe")

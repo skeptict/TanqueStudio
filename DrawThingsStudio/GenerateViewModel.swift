@@ -1397,6 +1397,7 @@ extension DrawThingsGenerationConfig {
         m.stochasticSamplingGamma = stochasticSamplingGamma
         m.cfgZeroStar             = cfgZeroStar
         m.resolutionDependentShift = resolutionDependentShift
+        m.extras                  = extras
         m.format           = .drawThings
         return m
     }

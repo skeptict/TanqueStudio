@@ -79,6 +79,8 @@ extension DrawThingsGenerationConfig {
         if let g = meta.stochasticSamplingGamma  { config.stochasticSamplingGamma = g }
         if let cz = meta.cfgZeroStar             { config.cfgZeroStar = cz }
         if let rds = meta.resolutionDependentShift { config.resolutionDependentShift = rds }
+        // "+ Parameter" settings: the image's, replacing the panel's, like every field above.
+        config.extras = meta.extras
 
         return (config, needsRandomSeed)
     }

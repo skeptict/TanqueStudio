@@ -163,6 +163,12 @@ struct DrawThingsGenerationConfig: Codable {
     var negativeOriginalImageWidth: Int
     var negativeOriginalImageHeight: Int
 
+    /// Draw Things settings Generate doesn't model, keyed by Draw Things' JSON name
+    /// (`clipSkip`, `sharpness`, `teaCache`…). `convertConfig` sets each on the wire last,
+    /// through `DTConfigExtras.apply`. Modelled keys never go here: each has one source
+    /// of truth. See `DTConfigKeyCatalog` for the keys, kinds and defaults.
+    var extras: [String: DTConfigValue] = [:]
+
     struct LoRAConfig: Codable {
         var file: String
         var weight: Double
@@ -232,6 +238,10 @@ struct DrawThingsGenerationConfig: Codable {
         targetImageHeight           = try c.decodeIfPresent(Int.self, forKey: .targetImageHeight)           ?? 0
         negativeOriginalImageWidth  = try c.decodeIfPresent(Int.self, forKey: .negativeOriginalImageWidth)  ?? 0
         negativeOriginalImageHeight = try c.decodeIfPresent(Int.self, forKey: .negativeOriginalImageHeight) ?? 0
+        // Added with "+ Parameter". `try?` rather than `try`: an extras value this build
+        // can't read must cost the extras, never the whole config — a saved Generate
+        // session, a StoryFlow project or a render-ledger row.
+        extras = (try? c.decodeIfPresent([String: DTConfigValue].self, forKey: .extras)) ?? [:]
     }
 
     init(

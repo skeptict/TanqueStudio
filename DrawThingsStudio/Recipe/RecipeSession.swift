@@ -102,6 +102,19 @@ final class RecipeSession {
                    undoState: previous, undoLoad: previousLoad))
     }
 
+    /// After a saved recipe is deleted, stops naming it as where the settings came from.
+    func forgetSource(_ provenance: String) {
+        lastLoad = Self.record(lastLoad, afterDeleting: provenance)
+    }
+
+    static let deletedRecipeProvenance = "From a recipe since deleted"
+
+    /// `record` with the deleted recipe's name dropped, when it's the one it names.
+    static func record(_ record: LoadRecord?, afterDeleting provenance: String) -> LoadRecord? {
+        guard let record, record.provenance == provenance else { return record }
+        return LoadRecord(provenance: deletedRecipeProvenance, state: record.state)
+    }
+
     func undo(vm: GenerateViewModel) {
         guard let toast, let state = toast.undoState else { return }
         apply(state, to: vm)

@@ -50,6 +50,14 @@ enum RecipeEditor {
     case toggle(get: (DrawThingsGenerationConfig) -> Bool,
                 set: (inout DrawThingsGenerationConfig, Bool) -> Void)
     case randomize
+    /// One of a few named values (an extra such as Compression Artifacts).
+    case choice(options: [String],
+                get: (DrawThingsGenerationConfig) -> String,
+                set: (inout DrawThingsGenerationConfig, String) -> Void)
+    /// Free text, with Draw Things' own filenames offered beside it (Upscaler).
+    case text(suggestions: [String],
+              get: (DrawThingsGenerationConfig) -> String,
+              set: (inout DrawThingsGenerationConfig, String) -> Void)
 }
 
 /// One setting as the recipe shows it. Most are one config field; a few are a group
@@ -57,7 +65,8 @@ enum RecipeEditor {
 struct RecipeItem: Identifiable {
     let id: String
     let label: String
-    let section: RecipeSection
+    /// The drawer section that edits it. Nil for an extra, which only the recipe edits.
+    let section: RecipeSection?
     /// The value in words, e.g. "12". Two states match on this setting when it agrees.
     let value: (RecipeState) -> String
     /// The chip's wording, e.g. "12 steps".
@@ -74,6 +83,16 @@ struct RecipeItem: Identifiable {
     /// False for the model: it anchors the recipe rather than being one of its chips,
     /// but a load that changes it still lists it.
     var inRecipe: Bool = true
+    /// Counts when active on either side of a comparison, not only the current one. True
+    /// for extras: a preset asking for CLIP Skip 2 against a config that sets nothing
+    /// is a difference worth a chip.
+    var activeOnEitherSide: Bool = false
+    /// Shown even when not in effect. True for an extra the config sets, so one added
+    /// while its parent is off (a TeaCache threshold with TeaCache off) can still be
+    /// edited or removed.
+    var isPinned: (RecipeState) -> Bool = { _ in false }
+    /// Extras: the key's catalog row, for Remove and "+ Parameter".
+    var extra: DTConfigKey? = nil
 }
 
 /// One line of a load diff: what a setting is now, and what it would become.
@@ -316,6 +335,62 @@ enum RecipeCatalog {
                                    set: { $0.preserveOriginalAfterInpaint = $1 })),
     ]
 
+    // MARK: Extras
+
+    /// The settings Generate doesn't model, one item each, in Draw Things' order. Each
+    /// counts when set on either side and compares what `convertConfig` will send, which
+    /// for a key left unset is Draw Things' own default.
+    static let extraItems: [RecipeItem] = DTConfigKeyCatalog.extraRows.map { extraItem($0) }
+
+    /// The modelled settings, then the extras.
+    static let allItems: [RecipeItem] = items + extraItems
+
+    static func item(id: String) -> RecipeItem? { allItems.first { $0.id == id } }
+
+    private static func extraItem(_ row: DTConfigKey) -> RecipeItem {
+        let key = row.key
+        let value: (RecipeState) -> String = { row.display($0.config.sentValue(forExtra: key)) }
+        return RecipeItem(
+            id: "extra.\(key)", label: row.label, section: nil,
+            value: value,
+            chip: { "\(row.label) \(value($0))" },
+            // Set, and its parent (if any) on: a preset's TeaCache threshold with TeaCache
+            // off changes nothing, so it's no difference.
+            isActive: { $0.config.extras[key] != nil && $0.config.extraTakesEffect(key) },
+            // T5 left unset is Tanque's call by model family, like nil CFG Zero*.
+            isAuto: { key == "t5TextEncoder" && $0.config.extras[key] == nil },
+            copy: { $1.config.extras[key] = $0.config.extras[key] },
+            editor: extraEditor(row),
+            activeOnEitherSide: true,
+            isPinned: { $0.config.extras[key] != nil },
+            extra: row)
+    }
+
+    private static func extraEditor(_ row: DTConfigKey) -> RecipeEditor? {
+        let key = row.key
+        switch row.kind {
+        case .bool:
+            return .toggle(get: { $0.sentValue(forExtra: key)?.boolValue ?? false },
+                           set: { $0.extras[key] = .bool($1) })
+        case .int, .double:
+            guard let range = row.range, let step = row.step else { return nil }
+            let isInt = row.kind == .int
+            return .stepper(get: { $0.sentValue(forExtra: key)?.doubleValue ?? range.lowerBound },
+                            set: { $0.extras[key] = isInt ? .int(Int($1.rounded())) : .double($1) },
+                            step: step, range: range)
+        case .choice(let options):
+            return .choice(options: options,
+                           get: { $0.sentValue(forExtra: key)?.stringValue?.lowercased() ?? options.first ?? "" },
+                           set: { $0.extras[key] = .string($1) })
+        case .string:
+            return .text(suggestions: row.suggestions,
+                         get: { $0.extras[key]?.stringValue ?? "" },
+                         set: { $0.extras[key] = .string($1) })
+        case .unsupported:
+            return nil
+        }
+    }
+
     // MARK: Formatting
 
     /// A model or LoRA filename without its extension, or nil for none.
@@ -381,8 +456,8 @@ enum RecipeDiff {
 
     /// The recipe: settings where `current` differs from what's recommended for its model.
     static func differences(_ current: RecipeState, from baseline: RecipeState) -> [RecipeItem] {
-        RecipeCatalog.items.filter { item in
-            item.inRecipe && item.isActive(current) && !item.isAuto(current)
+        RecipeCatalog.allItems.filter { item in
+            counts(item, current, baseline) && !item.isAuto(current)
                 && item.value(current) != item.value(baseline)
         }
     }
@@ -390,16 +465,23 @@ enum RecipeDiff {
     /// The rest of the recipe's settings — the ones at their recommended value.
     static func matching(_ current: RecipeState, to baseline: RecipeState) -> [RecipeItem] {
         let differing = Set(differences(current, from: baseline).map(\.id))
-        return RecipeCatalog.items.filter { item in
-            item.inRecipe && item.isActive(current) && !differing.contains(item.id)
+        return RecipeCatalog.allItems.filter { item in
+            counts(item, current, baseline) && !differing.contains(item.id)
         }
+    }
+
+    /// Whether a setting takes part in the recipe: active now, or for an extra, asked
+    /// for by the recommendation.
+    private static func counts(_ item: RecipeItem, _ current: RecipeState, _ baseline: RecipeState) -> Bool {
+        item.inRecipe && (item.isActive(current) || item.isPinned(current)
+                          || (item.activeOnEitherSide && item.isActive(baseline)))
     }
 
     /// Everything a load would change, the model included. A setting counts if it takes
     /// effect on either side; one inactive on both (tile sizes with tiling off before and
     /// after) is left out, since replacing it changes nothing anyone would see.
     static func changes(from current: RecipeState, to proposed: RecipeState) -> [RecipeDiffRow] {
-        RecipeCatalog.items.compactMap { item in
+        RecipeCatalog.allItems.compactMap { item in
             guard item.isActive(current) || item.isActive(proposed) else { return nil }
             let old = item.value(current), new = item.value(proposed)
             guard old != new else { return nil }

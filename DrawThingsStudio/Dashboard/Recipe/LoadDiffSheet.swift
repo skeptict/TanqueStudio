@@ -40,7 +40,7 @@ struct LoadDiffView: View {
                             Text(row.label)
                                 .font(TanqueDS.Font.mono(11))
                                 .foregroundStyle(DashboardDS.muted2)
-                            Text(row.old)
+                            Text(Self.breakable(row.old))
                                 .font(TanqueDS.Font.mono(11))
                                 .strikethrough(true, color: DashboardDS.muted)
                                 .foregroundStyle(DashboardDS.muted)
@@ -48,7 +48,7 @@ struct LoadDiffView: View {
                                 .font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(DashboardDS.muted)
                                 .accessibilityHidden(true)
-                            Text(row.new)
+                            Text(Self.breakable(row.new))
                                 .font(TanqueDS.Font.monoSemiBold(11))
                                 .foregroundStyle(DashboardDS.text)
                         }
@@ -84,6 +84,13 @@ struct LoadDiffView: View {
 
     private var footer: String {
         (note ?? "Prompt and canvas image stay as they are.") + " Everything not listed already matches."
+    }
+
+    /// Lets a long file name wrap after its underscores instead of mid-word
+    /// ("krea2_textfusion_refu / sal…"). Display only: the row's VoiceOver label
+    /// uses the plain text.
+    static func breakable(_ value: String) -> String {
+        value.replacingOccurrences(of: "_", with: "_\u{200B}")
     }
 }
 
