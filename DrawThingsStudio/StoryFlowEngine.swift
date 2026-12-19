@@ -1389,6 +1389,11 @@ final class StoryFlowEngine {
                 return DrawThingsGenerationConfig.LoRAConfig(file: file, weight: weight, mode: mode)
             }
         }
+
+        // The Draw Things settings Generate has no control for (CLIP skip, TeaCache,
+        // upscaler…), which recipes carry as extras. Same rule as the fields above: a key
+        // the dict carries is applied (or cleared at DT's default); others are left alone.
+        DTConfigExtras.merge(dtDictionary: dict, into: &config.extras)
     }
 
     // MARK: — Canvas crop

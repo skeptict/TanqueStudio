@@ -145,6 +145,24 @@ final class RecipeExtrasTests: XCTestCase {
         XCTAssertEqual(loaded.config.extras, saved.config.extras)
     }
 
+    /// Render Queue, Story Studio and the render ledger rebuild a saved recipe through
+    /// `StoryFlowEngine.mergeDict`, so its extras have to survive that too.
+    func testASavedRecipeKeepsItsExtrasInRenderQueueAndStoryStudio() throws {
+        let saved = state(["clipSkip": .int(2), "upscaler": .string("remacri_4x_f16.ckpt")])
+        let json = try XCTUnwrap(RecipeLibrary.recipeJSON(for: saved))
+        let dict = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        var config = DrawThingsGenerationConfig()
+        config.extras = ["sharpness": .double(5)]
+        StoryFlowEngine.mergeDict(dict, into: &config)
+        XCTAssertEqual(config.extras["clipSkip"], .int(2))
+        XCTAssertEqual(config.extras["upscaler"], .string("remacri_4x_f16.ckpt"))
+        XCTAssertEqual(config.extras["sharpness"], .double(5), "a key the recipe doesn't carry is left alone")
+
+        StoryFlowEngine.mergeDict(["clipSkip": 1], into: &config)
+        XCTAssertNil(config.extras["clipSkip"], "a key at Draw Things' default is cleared")
+    }
+
     func testACustomConfigsFileCarriesExtras() throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("RecipeExtrasTests-\(UUID().uuidString).json")
