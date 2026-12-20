@@ -8,7 +8,7 @@
 //  bar's job, through the recipe drawer's own Replace.
 //
 
-import Foundation
+import AppKit
 
 @MainActor
 @Observable
@@ -51,11 +51,14 @@ final class TalkController {
         let provider: LLMProvider
         let apiKey: String
         let responseFormat: [String: Any]?
+        /// The canvas image when the bar's eye is on; empty otherwise.
+        var images: [NSImage] = []
 
-        /// The same request with no `response_format`, for a server that refuses it.
+        /// The same request with no `response_format`, for a server that refuses it. The
+        /// image stays: that retry is about JSON mode, not about the picture.
         func withoutResponseFormat() -> Request {
             Request(systemPrompt: systemPrompt, input: input, model: model, baseURL: baseURL,
-                    provider: provider, apiKey: apiKey, responseFormat: nil)
+                    provider: provider, apiKey: apiKey, responseFormat: nil, images: images)
         }
     }
 
@@ -68,12 +71,16 @@ final class TalkController {
         let current: RecipeState
         let prompt: String
         let negativePrompt: String
+        /// What the canvas shows, sent with the words when the bar's eye is on.
+        var image: NSImage? = nil
     }
 
     struct Failure: Equatable {
         let message: String
         /// The server didn't answer at all: the bar offers a Settings link.
         let unreachable: Bool
+        /// The model can't take images: the bar offers Ask without the image, and Settings.
+        var imageRejected = false
     }
 
     enum Phase {
@@ -88,25 +95,62 @@ final class TalkController {
     var isOpen = false
     /// When the request in flight began, for the bar's elapsed seconds.
     private(set) var startedAt: Date?
+    /// The bar's eye: send the canvas image with the next ask. Off by default and kept
+    /// for the session only (an image costs time, many presets can't read one, and some
+    /// vision models refuse adult content, so it is never a surprise).
+    var looksAtCanvas = false
+    /// Whether the ask in flight (or the last one) carried an image, for the working line.
+    private(set) var isLookingNow = false
+    /// What each endpoint's server says about reading images, by `Endpoint.identity`:
+    /// true or false from Ollama's model capabilities, absent while unknown.
+    private(set) var seesImages: [String: Bool] = [:]
 
     var isWorking: Bool { if case .working = phase { return true } else { return false } }
 
     /// The endpoint the last ask went to, so a failure can be dropped once the user
     /// points Talk somewhere else (Settings… and back) instead of naming the old model.
     @ObservationIgnored private var askedEndpoint: String?
+    /// The last ask, for Ask without the image.
+    @ObservationIgnored private var lastAsk: (instruction: String, context: Context, endpoint: Endpoint)?
     @ObservationIgnored private var runTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private let send: (Request) async throws -> String
+    @ObservationIgnored private let checkImages: (Endpoint) async -> Bool?
+    @ObservationIgnored private var checkedImages: Set<String> = []
 
-    init(send: @escaping (Request) async throws -> String = TalkController.liveSend) {
+    init(send: @escaping (Request) async throws -> String = TalkController.liveSend,
+         checkImages: @escaping (Endpoint) async -> Bool? = TalkController.liveCheckImages) {
         self.send = send
+        self.checkImages = checkImages
     }
+
+    static func liveCheckImages(_ endpoint: Endpoint) async -> Bool? {
+        await LLMService.seesImages(model: endpoint.model, baseURL: endpoint.baseURL,
+                                    provider: endpoint.provider, apiKey: endpoint.apiKey)
+    }
+
+    /// Asks the server, once per endpoint, whether its model reads images. The bar calls
+    /// it whenever the endpoint changes; a server that doesn't say leaves it unknown.
+    @discardableResult
+    func checkImageSupport(for endpoint: Endpoint) -> Task<Void, Never>? {
+        let id = endpoint.identity
+        guard !checkedImages.contains(id) else { return nil }
+        checkedImages.insert(id)
+        return Task { [weak self, checkImages] in
+            let answer = await checkImages(endpoint)
+            guard let self, let answer else { return }
+            self.seesImages[id] = answer
+        }
+    }
+
+    /// False only when the server said the model can't read images.
+    func cannotSeeImages(_ endpoint: Endpoint) -> Bool { seesImages[endpoint.identity] == false }
 
     static func liveSend(_ request: Request) async throws -> String {
         try await LLMService.runOperation(
             systemPrompt: request.systemPrompt, input: request.input, model: request.model,
             baseURL: request.baseURL, provider: request.provider, apiKey: request.apiKey,
-            responseFormat: request.responseFormat, timeout: requestTimeout)
+            images: request.images, responseFormat: request.responseFormat, timeout: requestTimeout)
     }
 
     /// Asks for a proposal. A run already in flight is stopped first: the newest request wins.
@@ -116,6 +160,8 @@ final class TalkController {
         guard !text.isEmpty else { return nil }
         stop()
         askedEndpoint = endpoint.identity
+        lastAsk = (text, context, endpoint)
+        isLookingNow = context.image != nil
         guard !endpoint.model.trimmingCharacters(in: .whitespaces).isEmpty else {
             phase = .failed(Failure(message: "No LLM model is picked for \(endpoint.displayName). Choose one in Settings.",
                                     unreachable: true))
@@ -123,10 +169,12 @@ final class TalkController {
         }
         let request = Request(
             systemPrompt: StudioTalk.systemPrompt(current: context.current, prompt: context.prompt,
-                                                  negativePrompt: context.negativePrompt),
+                                                  negativePrompt: context.negativePrompt,
+                                                  lookingAtImage: context.image != nil),
             input: text, model: endpoint.model, baseURL: endpoint.baseURL,
             provider: endpoint.provider, apiKey: endpoint.apiKey,
-            responseFormat: StudioTalk.responseFormat(for: endpoint.provider))
+            responseFormat: StudioTalk.responseFormat(for: endpoint.provider),
+            images: context.image.map { [$0] } ?? [])
 
         generation += 1
         let run = generation
@@ -165,14 +213,35 @@ final class TalkController {
     /// more without it. A preset labelled Ollama can point at another OpenAI-compatible
     /// server ("Structured output is not supported"), and the system prompt already asks
     /// for JSON, which the parser finds even inside prose.
+    ///
+    /// With an image attached, `LLMService` reports any 400 as `modelRejectedImage`, so
+    /// the two refusals look alike. JSON mode goes first, keeping the image; a second
+    /// refusal is the image's, and reaches the user as "can't look at images".
     static func sendAllowingNoJSONMode(_ request: Request,
                                        send: (Request) async throws -> String) async throws -> String {
         do {
             return try await send(request)
-        } catch LLMError.httpError(400) where request.responseFormat != nil {
+        } catch where request.responseFormat != nil && isBadRequest(error) {
             try Task.checkCancellation()
             return try await send(request.withoutResponseFormat())
         }
+    }
+
+    private static func isBadRequest(_ error: Error) -> Bool {
+        switch error {
+        case LLMError.httpError(400), LLMError.modelRejectedImage: return true
+        default: return false
+        }
+    }
+
+    /// Asks the last request again with no image: after a model that can't take one.
+    @discardableResult
+    func askWithoutImage() -> Task<Void, Never>? {
+        guard let last = lastAsk else { return nil }
+        looksAtCanvas = false
+        var context = last.context
+        context.image = nil
+        return ask(last.instruction, context: context, endpoint: last.endpoint)
     }
 
     /// Cancels the request in flight. Shows nothing afterwards.
@@ -216,6 +285,10 @@ final class TalkController {
         if case LLMError.httpError(404) = error {
             return Failure(message: "\(endpoint.displayName) answered 404 \u{2014} the model \u{201C}\(endpoint.model)\u{201D} may not be installed there.",
                            unreachable: true)
+        }
+        if case LLMError.modelRejectedImage = error {
+            return Failure(message: "\u{201C}\(endpoint.model)\u{201D} can\u{2019}t look at images. Ask without the image, or pick a vision model (qwen3-vl, gemma3, llava) in Settings.",
+                           unreachable: false, imageRejected: true)
         }
         if case LLMError.invalidURL = error {
             return Failure(message: "The address for \(endpoint.displayName) isn\u{2019}t a valid URL.", unreachable: true)

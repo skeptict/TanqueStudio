@@ -15,6 +15,18 @@ While the model thinks, the bar shows which model it asked and a running count o
 
 The bar only shows in View mode. Opening it from Paint, Crop or Color draw switches back to View first.
 
+## Letting it see the render
+
+Talk normally works from your words and settings alone. To have it look at the picture as well, click the **eye** at the left of the field. While it's on, a small thumbnail beside it shows exactly what will be sent: the image on the canvas, or the frame on screen when you're scrubbing a video. The next ask sends that image with your words, so "less busy" or "fix the lighting" is judged against what's actually there.
+
+- The eye starts **off** each time you open the app, and is disabled when the canvas is empty.
+- With an image on the canvas, an extra chip appears: **improve this?** turns the eye on and asks what would improve the picture.
+- The card then shows the thumbnail with **Looked at the render**. If the server can't confirm the model reads images, it says **Sent the render with this ask** instead.
+
+It needs a **vision model**, such as qwen3-vl, gemma3 or llava. With an Ollama preset, Talk asks Ollama whether the model can see images: if it can't, the eye is greyed out and says so, and no image is sent. Other servers don't say, so the eye stays available. If such a model refuses the picture, Talk says the model "can't look at images" and offers **Ask without the image** (the same words, no picture) or **Settings…**.
+
+Sending an image makes each ask slower: qwen3-vl takes over a minute when it thinks first. The image goes only to your preset's server, like the words.
+
 ## The proposal card
 
 When the reply comes back, a card shows:
@@ -54,3 +66,4 @@ Talk uses the LLM you've picked in **Settings ▸ LLM Assist** — the same one 
 - **"Can't reach …"** — the server didn't answer. Check it's running, or pick another preset in Settings (the message has a link).
 - **"… didn't answer within 3 minutes"** — the model is loading, or thinking at length. Thinking models can take one to two minutes per request; a smaller model is much quicker.
 - **"The model didn't answer with settings"** — the reply had nothing Talk could use. Try rewording, or a larger model.
+- **"… can't look at images"** — the eye was on and the model refused the picture. Use **Ask without the image**, or pick a vision model in Settings.

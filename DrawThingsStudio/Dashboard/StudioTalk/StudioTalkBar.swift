@@ -32,12 +32,25 @@ struct StudioTalkBar: View {
         ("portrait", "make it portrait"),
     ]
 
+    /// The chip that only makes sense with the picture: it turns the eye on and asks.
+    static let lookChip = (label: "improve this?", ask: "what would improve this?")
+
+    /// What the eye would send: the image the canvas shows (a clip's frame on screen,
+    /// since scrubbing sets `generatedImage`).
+    private var canvasImage: NSImage? { vm.generatedImage }
+
+    /// "the render", or "frame 12" while a clip is showing, for labels.
+    private var canvasImageName: String {
+        vm.isSeriesActive ? "frame \(vm.seriesIndex + 1)" : "the render"
+    }
+
     var body: some View {
         let endpoint = TalkController.Endpoint.live()
         VStack(alignment: .leading, spacing: 10) {
             switch talk.phase {
-            case .proposal(let proposal, let instruction, _):
-                card(proposal, instruction: instruction)
+            case .proposal(let proposal, let instruction, let context):
+                card(proposal, instruction: instruction, lookedAt: context.image,
+                     confirmedVision: talk.seesImages[endpoint.identity] == true)
             case .failed(let failure):
                 failureView(failure)
             case .working, .idle:
@@ -58,7 +71,10 @@ struct StudioTalkBar: View {
         .padding(.horizontal, 24)
         .onAppear { fieldFocused = true }
         // Back from Settings… with another model: the old error named the old one.
-        .onChange(of: endpoint.identity, initial: true) { talk.dropFailure(unlessFor: endpoint) }
+        .onChange(of: endpoint.identity, initial: true) {
+            talk.dropFailure(unlessFor: endpoint)
+            talk.checkImageSupport(for: endpoint)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Talk to the studio")
     }
@@ -67,10 +83,7 @@ struct StudioTalkBar: View {
 
     private func field(_ endpoint: TalkController.Endpoint) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "text.bubble")
-                .font(.system(size: 12))
-                .foregroundStyle(DashboardDS.muted2)
-                .accessibilityHidden(true)
+            eyeToggle(endpoint)
             TextField("Say a change \u{2014} warmer, less busy, 4 seeds\u{2026}", text: $text)
                 .textFieldStyle(.plain)
                 .font(TanqueDS.Font.mono(12))
@@ -116,6 +129,51 @@ struct StudioTalkBar: View {
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DashboardDS.border, lineWidth: 1))
     }
 
+    /// Look at the canvas: off by default, per session. Shows a thumbnail of exactly what
+    /// goes when it's on, so there's no doubt which image is sent.
+    private func eyeToggle(_ endpoint: TalkController.Endpoint) -> some View {
+        let blind = talk.cannotSeeImages(endpoint)
+        let on = talk.looksAtCanvas && canvasImage != nil && !blind
+        return HStack(spacing: 5) {
+            Button { talk.looksAtCanvas.toggle() } label: {
+                Image(systemName: on ? "eye.fill" : "eye.slash")
+                    .font(.system(size: 12))
+                    .foregroundStyle(on ? DashboardDS.brass : DashboardDS.muted2)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(canvasImage == nil || talk.isWorking || blind)
+            .help(blind
+                  ? "\u{201C}\(endpoint.model)\u{201D} can\u{2019}t see images, as \(endpoint.displayName) reports it. Pick a vision model (qwen3-vl, gemma3, llava) in Settings to use this."
+                  : canvasImage == nil
+                  ? "Nothing on the canvas to look at"
+                  : on ? "Looking at \(canvasImageName): sent with your words. Needs a vision model (qwen3-vl, gemma3, llava)."
+                       : "Look at the canvas: send \(canvasImageName) with your words. Needs a vision model (qwen3-vl, gemma3, llava).")
+            .accessibilityLabel("Look at the canvas")
+            .accessibilityValue(blind ? "Unavailable, \(endpoint.model) can\u{2019}t see images"
+                                : on ? "On, sends \(canvasImageName)" : "Off")
+            .accessibilityHint(blind ? "Pick a vision model in Settings to use this"
+                               : canvasImage == nil ? "Nothing on the canvas yet"
+                               : "Sends the image on the canvas with your words. Needs a vision model.")
+
+            if on, let image = canvasImage {
+                thumbnail(image, size: 20)
+                    .help("Sends \(canvasImageName)")
+                    .accessibilityLabel("Will send \(canvasImageName)")
+            }
+        }
+    }
+
+    private func thumbnail(_ image: NSImage, size: CGFloat) -> some View {
+        Image(nsImage: image)
+            .resizable()
+            .aspectRatio(contentMode: .fill)
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(DashboardDS.border2, lineWidth: 1))
+    }
+
     private func chipRow(_ endpoint: TalkController.Endpoint) -> some View {
         HStack(spacing: 6) {
             ForEach(Self.chips, id: \.label) { chip in
@@ -129,8 +187,31 @@ struct StudioTalkBar: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                // Five chips and the model name share 560 pt: chips keep their one line,
+                // and the model name (middle-truncated) gives way.
+                .fixedSize()
                 .help("Ask for \u{201C}\(chip.ask)\u{201D}")
                 .accessibilityLabel("Ask: \(chip.ask)")
+            }
+            if canvasImage != nil && !talk.cannotSeeImages(endpoint) {
+                Button {
+                    talk.looksAtCanvas = true
+                    submit(Self.lookChip.ask, endpoint: endpoint)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "eye").font(.system(size: 9))
+                        Text(Self.lookChip.label).font(TanqueDS.Font.mono(10.5))
+                    }
+                    .foregroundStyle(DashboardDS.muted2)
+                    .padding(.horizontal, 9).padding(.vertical, 3)
+                    .background(DashboardDS.surf2, in: Capsule())
+                    .overlay(Capsule().strokeBorder(DashboardDS.border, lineWidth: 1))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .help("Look at \(canvasImageName) and ask what would improve it. Needs a vision model.")
+                .accessibilityLabel("Look at the canvas and ask what would improve it")
             }
             Spacer(minLength: 8)
             Text(endpoint.model.isEmpty ? endpoint.displayName : "\(endpoint.displayName) \u{00B7} \(endpoint.model)")
@@ -145,6 +226,14 @@ struct StudioTalkBar: View {
     private func workingLine(_ instruction: String, endpoint: TalkController.Endpoint) -> some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
+            if talk.isLookingNow {
+                // An icon, not words: the line truncates in the middle, which cut
+                // ", with the image," in half.
+                Image(systemName: "eye.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(DashboardDS.brass)
+                    .help("Sent with the image on the canvas")
+            }
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let seconds = max(0, Int(context.date.timeIntervalSince(talk.startedAt ?? context.date)))
                 Text("Asking \(endpoint.model.isEmpty ? endpoint.displayName : endpoint.model) about \u{201C}\(instruction)\u{201D} \u{00B7} \(seconds) s")
@@ -156,12 +245,14 @@ struct StudioTalkBar: View {
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityValue(talk.isLookingNow ? "with the image on the canvas" : "")
     }
 
     // MARK: Proposal card
 
     @ViewBuilder
-    private func card(_ proposal: StudioTalk.Proposal, instruction: String) -> some View {
+    private func card(_ proposal: StudioTalk.Proposal, instruction: String, lookedAt: NSImage?,
+                      confirmedVision: Bool) -> some View {
         let landing = StudioTalk.landing(proposal, onto: RecipeSession.state(of: vm),
                                          prompt: vm.prompt, negativePrompt: vm.negativePrompt)
         let count = landing.allRows.count
@@ -178,6 +269,22 @@ struct StudioTalkBar: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
+
+            if let lookedAt {
+                HStack(spacing: 6) {
+                    thumbnail(lookedAt, size: 24)
+                    // "Looked at" only when the server confirmed the model reads images
+                    // (Ollama's capabilities). Elsewhere Talk can't tell, so it says what
+                    // it knows: the image went.
+                    Text(confirmedVision ? "Looked at the render" : "Sent the render with this ask")
+                        .font(TanqueDS.Font.mono(10.5))
+                        .foregroundStyle(DashboardDS.muted2)
+                }
+                .help(confirmedVision ? "The model reads images, as its server reports."
+                      : "Only a vision model (qwen3-vl, gemma3, llava) can look at it, and this server doesn\u{2019}t say whether the model is one.")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(confirmedVision ? "Looked at the render" : "Sent the render with this ask")
+            }
 
             if !proposal.note.isEmpty {
                 Text(proposal.note)
@@ -295,7 +402,8 @@ struct StudioTalkBar: View {
 
     private func failureView(_ failure: TalkController.Failure) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: failure.unreachable ? "wifi.exclamationmark" : "exclamationmark.bubble")
+            Image(systemName: failure.unreachable ? "wifi.exclamationmark"
+                  : failure.imageRejected ? "eye.slash" : "exclamationmark.bubble")
                 .font(.system(size: 11))
                 .foregroundStyle(DashboardDS.orange)
                 .accessibilityHidden(true)
@@ -305,7 +413,15 @@ struct StudioTalkBar: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             Spacer(minLength: 4)
-            if failure.unreachable {
+            if failure.imageRejected {
+                Button("Ask without the image") { talk.askWithoutImage() }
+                    .buttonStyle(.plain)
+                    .font(TanqueDS.Font.monoSemiBold(11))
+                    .foregroundStyle(DashboardDS.brass)
+                    .fixedSize()
+                    .accessibilityHint("Asks the same words again with no image, and turns Look at the canvas off")
+            }
+            if failure.unreachable || failure.imageRejected {
                 Button("Settings\u{2026}") {
                     NotificationCenter.default.post(name: .tanqueNavigateToSettings, object: nil)
                 }
@@ -334,7 +450,9 @@ struct StudioTalkBar: View {
         marks.clear()
         text = ""
         talk.ask(trimmed, context: .init(current: RecipeSession.state(of: vm),
-                                         prompt: vm.prompt, negativePrompt: vm.negativePrompt),
+                                         prompt: vm.prompt, negativePrompt: vm.negativePrompt,
+                                         image: talk.looksAtCanvas && !talk.cannotSeeImages(endpoint)
+                                             ? canvasImage : nil),
                  endpoint: endpoint)
     }
 

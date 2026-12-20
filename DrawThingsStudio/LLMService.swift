@@ -158,6 +158,36 @@ struct LLMService {
         return models.compactMap { $0["id"] as? String }
     }
 
+    /// Whether `model` can read images, as the server itself reports it, or nil when the
+    /// server doesn't say. Only Ollama does: `POST /api/show` lists the model's
+    /// `capabilities`, with "vision" for image models. Anything else (another provider,
+    /// an OpenAI-compatible server behind an Ollama-labelled preset, no answer, an
+    /// unknown model) is nil, and callers carry on as if they didn't know.
+    static func seesImages(model: String, baseURL: String, provider: LLMProvider,
+                           apiKey: String = "") async -> Bool? {
+        guard provider == .ollama, !model.trimmingCharacters(in: .whitespaces).isEmpty,
+              let url = URL(string: normalizedURL(baseURL, path: "api/show", provider: provider))
+        else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: modelListTimeout)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !apiKey.isEmpty { request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["model": model])
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200
+        else { return nil }
+        return capabilitiesSayVision(data)
+    }
+
+    /// The `capabilities` array of an Ollama `/api/show` reply: true with "vision", false
+    /// without it, nil when the reply has no such list (an older Ollama).
+    static func capabilitiesSayVision(_ data: Data) -> Bool? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let capabilities = json["capabilities"] as? [String]
+        else { return nil }
+        return capabilities.contains("vision")
+    }
+
     // MARK: - Private
 
     private static func chat(system: String, user: String, model: String, baseURL: String, provider: LLMProvider, apiKey: String = "", images: [NSImage] = [], responseFormat: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> String {

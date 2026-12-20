@@ -81,7 +81,10 @@ enum StudioTalk {
 
     // MARK: System prompt
 
-    static func systemPrompt(current: RecipeState, prompt: String, negativePrompt: String) -> String {
+    /// With `lookingAtImage`, the user's message carries the image on the canvas, and the
+    /// prompt says what it is and what to do with it (Talk sees the render, 2026-12-20).
+    static func systemPrompt(current: RecipeState, prompt: String, negativePrompt: String,
+                             lookingAtImage: Bool = false) -> String {
         let c = current.config
         let samplers = DrawThingsSampler.builtIn.map(\.name).joined(separator: " | ")
         let seedModes = DrawThingsSeedMode.all.joined(separator: " | ")
@@ -128,8 +131,18 @@ enum StudioTalk {
             "Current negative prompt:",
             negativePrompt.isEmpty ? "(empty)" : negativePrompt,
         ]
+        if lookingAtImage { lines += ["", imageParagraph] }
         return lines.joined(separator: "\n")
     }
+
+    /// Added when the canvas image is attached. It keeps the model on settings: a vision
+    /// model left to itself describes the picture back instead of changing anything.
+    static let imageParagraph = """
+        The attached image is the latest render, made with the settings and prompts above. \
+        Look at it to judge what the user's words mean for this picture (what is busy, too dark, \
+        or wrong), then answer with setting and prompt changes in the same JSON as always. Do not \
+        describe the image back; say what you saw only in "note", briefly.
+        """
 
     private static func int(_ r: ClosedRange<Double>) -> String { "\(Int(r.lowerBound))...\(Int(r.upperBound))" }
     private static func num(_ r: ClosedRange<Double>) -> String { "\(trim(r.lowerBound))...\(trim(r.upperBound))" }
