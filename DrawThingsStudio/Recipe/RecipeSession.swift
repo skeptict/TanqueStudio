@@ -4,6 +4,8 @@
 //
 //  The recipe drawer's state that outlives one view: the load waiting on its diff, the
 //  Undo after a Replace or a Send to Generate, and where the settings last came from.
+//  Each such change also goes on the main window's undo list, so Edit ▸ Undo can take it
+//  back after the toast has gone.
 //
 //  A drawer-level singleton (as `PatternSourceState` is) rather than new `@Published`
 //  state on `GenerateViewModel`, which the render ledger shares. Nothing here persists.
@@ -78,12 +80,29 @@ final class RecipeSession {
         let undoLoad: LoadRecord?
         /// A send's prompt and img2img source, which Undo puts back with the settings.
         var undoSent: SentFields? = nil
+        /// The same change on the window's undo list. The toast's Undo takes it off, so
+        /// Edit ▸ Undo can't undo it a second time.
+        var step: UndoStep? = nil
+    }
+
+    /// One recipe change on the window's undo list: the handle its toast holds.
+    final class UndoStep {}
+
+    /// What undoing a recipe change puts back.
+    struct RestorePoint {
+        let state: RecipeState
+        let load: LoadRecord?
+        /// The prompt, negative prompt and img2img source, for a change that replaced them.
+        let sent: SentFields?
     }
 
     var pending: Proposal?
     var toast: Toast?
     private(set) var lastLoad: LoadRecord?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
+    /// The main window's undo list, handed over by `DashboardRootView`. Nil until then,
+    /// and changes made before it arrives get only the toast's Undo.
+    @ObservationIgnored weak var undoManager: UndoManager?
 
     private init() {}
 
@@ -116,24 +135,26 @@ final class RecipeSession {
 
     func replace(with proposal: Proposal, vm: GenerateViewModel) {
         pending = nil
-        let previous = Self.state(of: vm)
-        let previousLoad = lastLoad
-        let sent = proposal.replacesPromptOrSource ? SentFields(of: vm) : nil
+        let before = RestorePoint(state: Self.state(of: vm), load: lastLoad,
+                                  sent: proposal.replacesPromptOrSource ? SentFields(of: vm) : nil)
         apply(proposal.proposed, to: vm)
         lastLoad = LoadRecord(provenance: proposal.provenance, state: Self.state(of: vm))
         proposal.afterApply?()
         let n = proposal.rows.count
+        // "Undo Load Krea 2 Turbo", "Undo Paste Config from DT", "Undo Send Both".
         show(Toast(message: "Replaced \(n) setting\(n == 1 ? "" : "s")",
-                   undoState: previous, undoLoad: previousLoad, undoSent: sent))
+                   undoState: before.state, undoLoad: before.load, undoSent: before.sent,
+                   step: registerUndo(proposal.title, back: before, vm: vm)))
     }
 
     /// Records a load the drawer didn't route through `replace` (Choose Config…'s
     /// in-sheet Apply), so it gets the same Undo.
     func noteReplaced(rows: Int, previous: RecipeState, provenance: String, vm: GenerateViewModel) {
-        let previousLoad = lastLoad
+        let before = RestorePoint(state: previous, load: lastLoad, sent: nil)
         lastLoad = LoadRecord(provenance: provenance, state: Self.state(of: vm))
         show(Toast(message: "Replaced \(rows) setting\(rows == 1 ? "" : "s")",
-                   undoState: previous, undoLoad: previousLoad))
+                   undoState: before.state, undoLoad: before.load,
+                   step: registerUndo("Apply Config", back: before, vm: vm)))
     }
 
     /// A Send to Generate from another screen (Project Browser, Story Studio, the Style
@@ -142,12 +163,13 @@ final class RecipeSession {
     /// settings it replaced, with an Undo that puts back everything it changed: settings,
     /// prompt, negative prompt and img2img source.
     func noteSend(from screen: String, vm: GenerateViewModel, _ send: () -> Void) {
-        let previous = Self.state(of: vm)
         let sent = SentFields(of: vm)
+        let before = RestorePoint(state: Self.state(of: vm), load: lastLoad, sent: sent)
         send()
-        let (toast, load) = Self.afterSend(from: screen, previous: previous, after: Self.state(of: vm),
-                                           previousLoad: lastLoad, sent: sent)
+        var (toast, load) = Self.afterSend(from: screen, previous: before.state, after: Self.state(of: vm),
+                                           previousLoad: before.load, sent: sent)
         lastLoad = load
+        toast.step = registerUndo("Send to Generate", back: before, vm: vm)
         show(toast)
     }
 
@@ -181,11 +203,12 @@ final class RecipeSession {
         return LoadRecord(provenance: deletedRecipeProvenance, state: record.state)
     }
 
+    /// The toast's Undo. It puts back the same things Edit ▸ Undo would, then takes the
+    /// change off the window's undo list so it can't be undone twice.
     func undo(vm: GenerateViewModel) {
         guard let toast, let state = toast.undoState else { return }
-        apply(state, to: vm)
-        toast.undoSent?.restore(to: vm)
-        lastLoad = toast.undoLoad
+        if let step = toast.step { undoManager?.removeAllActions(withTarget: step) }
+        restore(RestorePoint(state: state, load: toast.undoLoad, sent: toast.undoSent), to: vm)
         dismissToast()
     }
 
@@ -212,6 +235,52 @@ final class RecipeSession {
         RecipeState(config: vm.config, randomizeSeed: vm.randomizeSeed)
     }
 
+    // MARK: Undo list
+
+    private func restore(_ point: RestorePoint, to vm: GenerateViewModel) {
+        apply(point.state, to: vm)
+        point.sent?.restore(to: vm)
+        lastLoad = point.load
+    }
+
+    /// Puts a change just made on the window's undo list as `name` ("Undo Send to
+    /// Generate"). Undo goes back to `before`; Redo to what was there at the Undo, so
+    /// settings changed by hand since the change come back with it.
+    private func registerUndo(_ name: String, back before: RestorePoint,
+                              vm: GenerateViewModel) -> UndoStep? {
+        guard let undoManager else { return nil }
+        let step = UndoStep()
+        let withSent = before.sent != nil
+        Self.registerSwap(on: undoManager, target: step, name: name, back: before,
+                          capture: {
+                              RestorePoint(state: Self.state(of: vm), load: self.lastLoad,
+                                           sent: withSent ? SentFields(of: vm) : nil)
+                          },
+                          restore: { point in
+                              self.restore(point, to: vm)
+                              // Undone from the menu while its toast still shows.
+                              if self.toast?.step === step { self.dismissToast() }
+                          })
+        return step
+    }
+
+    /// Registers one undoable change on `manager`. Undoing it captures what's there,
+    /// restores `point`, and registers the way back, so Undo and Redo trade places for
+    /// as long as the list keeps them. `target` is the handle that takes it off again.
+    static func registerSwap<Point, Target: AnyObject>(
+        on manager: UndoManager, target: Target, name: String, back point: Point,
+        capture: @escaping () -> Point, restore: @escaping (Point) -> Void
+    ) {
+        manager.registerUndo(withTarget: target) { [weak manager] target in
+            guard let manager else { return }
+            let now = capture()
+            restore(point)
+            registerSwap(on: manager, target: target, name: name, back: now,
+                         capture: capture, restore: restore)
+        }
+        manager.setActionName(name)
+    }
+
     // MARK: Toast
 
     private func show(_ toast: Toast) {
@@ -219,9 +288,9 @@ final class RecipeSession {
         self.toast = toast
         let id = toast.id
         // Long enough to read and reach for Undo; a hover keeps nothing alive, so it
-        // errs long.
+        // errs long. After it goes, Edit ▸ Undo still takes the change back.
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(toast.undoState == nil ? 2.5 : 10))
+            try? await Task.sleep(for: .seconds(toast.undoState == nil ? 2.5 : 30))
             guard !Task.isCancelled, let self, self.toast?.id == id else { return }
             self.toast = nil
         }

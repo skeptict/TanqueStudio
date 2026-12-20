@@ -132,9 +132,11 @@ struct RecipeToastView: View {
                     .font(TanqueDS.Font.monoSemiBold(11))
                     .foregroundStyle(DashboardDS.brass)
                     .padding(.horizontal, 4)
-                    .accessibilityHint(toast.undoSent == nil
-                        ? "Puts back the settings from before the load"
-                        : "Puts back the settings, prompt and img2img source from before")
+                    .help(toast.step == nil ? "" : "Also Edit \u{25B8} Undo (\u{2318}Z), after this goes")
+                    .accessibilityHint((toast.undoSent == nil
+                        ? "Puts back the settings from before the load."
+                        : "Puts back the settings, prompt and img2img source from before.")
+                        + (toast.step == nil ? "" : " Undo in the Edit menu does the same later."))
             }
             Button(action: onDismiss) {
                 Image(systemName: "xmark")

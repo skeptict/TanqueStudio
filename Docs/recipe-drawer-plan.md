@@ -102,9 +102,12 @@ differences:
 - SVD FPS counts only for SVD;
 - the XL Magic sizes count only when non-zero.
 
-CFG Zero\* and Resolution Dpt. Shift left on "auto" (`nil`) count as recommended in Part A.
-Part B compares their effective value (§4d). Seed compares Randomize against a fixed seed:
-presets never fix one.
+CFG Zero\* and Resolution Dpt. Shift left on "auto" (`nil`) count as recommended, in Part A
+and Part B alike: nobody chose "auto", so it can match whatever is recommended (Ned's call,
+2026-12-20). That holds even where the model turns the setting on, e.g. CFG Zero\* on a Turbo
+model. Their effective value (§4d) still decides what is sent and whether Shift counts, but
+never makes the toggle itself a difference. The T5 text encoder extra follows the same rule.
+Seed compares Randomize against a fixed seed: presets never fix one.
 
 ### 3b. The chips
 
@@ -279,7 +282,8 @@ one click.
 To compare honestly, the effective values of `t5TextEncoder`, Resolution Dpt. Shift and CFG
 Zero\* (today decided by model-family guesses inside `convertConfig`) move into static helpers
 on `DrawThingsGenerationConfig`. `convertConfig` calls the same helpers, so behaviour is
-unchanged and a test pins it.
+unchanged and a test pins it. The toggles themselves still read "auto" and count as recommended (§3a):
+the helpers say what is sent, not whether the recipe lists it.
 
 ---
 

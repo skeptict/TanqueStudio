@@ -103,13 +103,29 @@ final class RecipeDiffTests: XCTestCase {
     }
 
     func testAutoTogglesCountAsRecommended() {
-        // Nobody chose "auto": Tanque decides by model. Part A doesn't call that a difference.
+        // Nobody chose "auto": Tanque decides by model, so "auto" can match recommended and is
+        // never a difference (Ned's call, 2026-12-20).
         let current = state { $0.cfgZeroStar = nil; $0.resolutionDependentShift = nil }
         let baseline = state { $0.cfgZeroStar = false; $0.resolutionDependentShift = true }
         let ids = differingIDs(current, baseline)
         XCTAssertFalse(ids.contains("cfgZeroStar"))
         XCTAssertFalse(ids.contains("resolutionDependentShift"))
         XCTAssertTrue(RecipeDiff.matching(current, to: baseline).contains { $0.id == "cfgZeroStar" })
+    }
+
+    func testAutoMatchesRecommendedEvenWhereTheModelTurnsItOn() {
+        // A Turbo model sends CFG Zero* on and FLUX sends Resolution Dpt. Shift on while they're
+        // left on auto. The recommendation says off for both, and auto still isn't a difference:
+        // what's sent is the helpers' business, not the recipe's.
+        let turbo = state { $0.model = "krea_2_turbo_q8p.ckpt"; $0.cfgZeroStar = nil }
+        XCTAssertTrue(turbo.config.effectiveCfgZeroStar)
+        let turboBase = state { $0.model = "krea_2_turbo_q8p.ckpt"; $0.cfgZeroStar = false }
+        XCTAssertFalse(differingIDs(turbo, turboBase).contains("cfgZeroStar"))
+
+        let flux = state { $0.model = "flux_1_dev_q8p.ckpt"; $0.resolutionDependentShift = nil }
+        XCTAssertTrue(flux.config.effectiveResolutionDependentShift)
+        let fluxBase = state { $0.model = "flux_1_dev_q8p.ckpt"; $0.resolutionDependentShift = false }
+        XCTAssertFalse(differingIDs(flux, fluxBase).contains("resolutionDependentShift"))
     }
 
     func testALockedSeedDiffersFromRandomize() {
