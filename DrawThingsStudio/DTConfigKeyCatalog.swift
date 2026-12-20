@@ -19,8 +19,8 @@
 
 import Foundation
 
-struct DTConfigKey: Identifiable {
-    enum Kind: Equatable {
+nonisolated struct DTConfigKey: Identifiable {
+    nonisolated enum Kind: Equatable {
         case bool, int, double, string
         case choice([String])
         case unsupported
@@ -54,7 +54,7 @@ struct DTConfigKey: Identifiable {
     var isExtra: Bool { section == nil && kind != .unsupported }
 }
 
-enum DTConfigKeyCatalog {
+nonisolated enum DTConfigKeyCatalog {
 
     static func row(_ key: String) -> DTConfigKey? { byKey[key] }
 

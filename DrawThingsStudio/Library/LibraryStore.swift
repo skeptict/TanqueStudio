@@ -28,7 +28,8 @@ final class LibraryStore {
         var imageCount: Int
     }
 
-    struct ScanProgress: Equatable {
+    /// Built and updated by the scan in the background; `LibraryStore` gets copies.
+    nonisolated struct ScanProgress: Equatable {
         let rootID: Int64
         var phase: String
         var found = 0          // image files seen so far
@@ -712,7 +713,11 @@ final class LibraryStore {
 
 // MARK: - Scanner
 
-enum LibraryScanner {
+/// Nonisolated, and `run` is `@concurrent`: under the project's default MainActor
+/// isolation the whole walk, the folder listings and every file read ran on the main
+/// thread (the `Task.detached` that starts it just hopped back), so adding a large
+/// folder froze the window until the scan ended.
+nonisolated enum LibraryScanner {
     /// Folders never worth descending into.
     static let skippedFolders: Set<String> = [LibraryCull.folderName, ".Trashes", ".Spotlight-V100", ".fseventsd", ".DocumentRevisions-V100", ".TemporaryItems"]
 
@@ -743,6 +748,7 @@ enum LibraryScanner {
     /// Walks a root, reading only new or changed images, and returns a one-line summary.
     /// Resumable by construction: unchanged files (same size and mtime) are skipped, so a
     /// scan stopped by an unplugged drive picks up where it left off next time.
+    @concurrent
     static func run(rootID: Int64, rootURL: URL, db: LibraryDatabase, thumbnails: LibraryThumbnails? = nil,
                     report: @escaping @Sendable (LibraryStore.ScanProgress) async -> Void) async -> String {
         var progress = LibraryStore.ScanProgress(rootID: rootID, phase: "Looking for images…")
@@ -854,8 +860,8 @@ enum LibraryScanner {
 
 /// Thumbnails cached as JPEG files, so an offline drive's images still show in the
 /// grid. Generated lazily as cells appear rather than during the scan, which keeps the
-/// scan to metadata reads only.
-final class LibraryThumbnails: @unchecked Sendable {
+/// scan to metadata reads only. Nonisolated: the scan and detached tasks call it.
+nonisolated final class LibraryThumbnails: @unchecked Sendable {
     let directory: URL
     private let memory = NSCache<NSNumber, NSImage>()
     static let maxPixel = 360
@@ -918,8 +924,8 @@ final class LibraryThumbnails: @unchecked Sendable {
 
 // MARK: - Copy out
 
-enum LibraryCopyOut {
-    struct Result { var copied = 0; var offline = 0; var failures: [String] = [] }
+nonisolated enum LibraryCopyOut {
+    nonisolated struct Result { var copied = 0; var offline = 0; var failures: [String] = [] }
 
     /// Copies each file into `dest` by its file name, adding " 2", " 3"… when a name is
     /// taken (two folders often hold the same DT file name). Never overwrites.

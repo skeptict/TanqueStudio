@@ -11,18 +11,18 @@ import Foundation
 /// Inside the Library folder rather than at the drive's root (as first planned)
 /// because the sandbox only grants access to the folder you added. It also guarantees
 /// the same volume, so each move is a rename: instant and needs no free space.
-enum LibraryCull {
+nonisolated enum LibraryCull {
     static let folderName = "Tanque Cull"
     static let manifestName = "manifest.json"
 
-    struct Manifest: Codable, Equatable {
+    nonisolated struct Manifest: Codable, Equatable {
         var version = 1
         var created: Date
         /// The Library folder the paths are relative to, when the batch was made.
         var rootPath: String
         var entries: [Entry]
 
-        struct Entry: Codable, Equatable {
+        nonisolated struct Entry: Codable, Equatable {
             /// Path relative to the Library folder, both where it was and (under the
             /// batch folder) where it is now.
             var path: String
@@ -30,20 +30,20 @@ enum LibraryCull {
         }
     }
 
-    struct Candidate: Equatable {
+    nonisolated struct Candidate: Equatable {
         let id: Int64
         let relativePath: String
         let size: Int64
     }
 
-    struct MoveResult {
+    nonisolated struct MoveResult {
         var batchURL: URL
         var movedIDs: [Int64] = []
         var bytes: Int64 = 0
         var failures: [(path: String, reason: String)] = []
     }
 
-    struct Batch: Identifiable, Equatable {
+    nonisolated struct Batch: Identifiable, Equatable {
         let url: URL
         let created: Date
         let entries: [Manifest.Entry]
@@ -54,7 +54,7 @@ enum LibraryCull {
         var id: URL { url }
     }
 
-    struct RestoreResult {
+    nonisolated struct RestoreResult {
         var restored: [String] = []
         /// Something already sits at the original path: left in the Cull folder.
         var blocked: [String] = []
@@ -64,7 +64,7 @@ enum LibraryCull {
         var batchRemoved = false
     }
 
-    enum CullError: LocalizedError {
+    nonisolated enum CullError: LocalizedError {
         case differentVolume
         var errorDescription: String? {
             switch self {
