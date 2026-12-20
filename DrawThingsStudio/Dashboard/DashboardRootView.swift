@@ -83,6 +83,7 @@ struct DashboardRootView: View {
     @State private var pendingDTProjectURL: URL?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         VStack(spacing: 0) {
@@ -163,6 +164,9 @@ struct DashboardRootView: View {
             generateVM.loadAssets()
             if dtProjectsVM == nil { dtProjectsVM = DTProjectBrowserViewModel() }
         }
+        // Recipe loads and Send to Generate go on this window's undo list (Edit ▸ Undo).
+        .onAppear { RecipeSession.shared.undoManager = undoManager }
+        .onChange(of: undoManager) { _, manager in RecipeSession.shared.undoManager = manager }
         .onChange(of: generateVM.isGenerating) { was, isNow in
             guard was, !isNow else { return }
             guard generateVM.errorMessage == nil, generateVM.generatedImage != nil else { return }
