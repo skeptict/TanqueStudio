@@ -16,7 +16,7 @@ import Foundation
 import DrawThingsClient
 
 /// One extra's value: whatever Draw Things' JSON holds for that key.
-enum DTConfigValue: Codable, Hashable {
+nonisolated enum DTConfigValue: Codable, Hashable {
     case bool(Bool)
     case int(Int)
     case double(Double)
@@ -105,7 +105,7 @@ enum DTConfigValue: Codable, Hashable {
     }
 }
 
-enum DTConfigExtras {
+nonisolated enum DTConfigExtras {
 
     /// Sets each extra's field on the client configuration. Called once, last, by
     /// `convertConfig`, so an extra the user set wins over anything worked out before it.

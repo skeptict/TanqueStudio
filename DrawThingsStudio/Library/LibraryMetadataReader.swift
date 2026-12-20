@@ -1,12 +1,16 @@
 import Foundation
 import ImageIO
 
+// Everything in this file runs during a Library scan, off the main thread, so none of it
+// takes the project's default MainActor isolation. When it did, `LibraryScanner` read
+// every file on the main thread and adding a large folder froze the app (2026-12-20).
+
 // MARK: - What the index stores per image
 
 /// One image as the Library index sees it. Everything here comes from the file's own
 /// metadata (or its Google Takeout sidecar) — no AI, no tags.
-struct LibraryRecord: Equatable {
-    enum MetaSource: Int { case none = 0, png = 1, takeoutSidecar = 2 }
+nonisolated struct LibraryRecord: Equatable {
+    nonisolated enum MetaSource: Int { case none = 0, png = 1, takeoutSidecar = 2 }
 
     var relativePath: String
     var fileSize: Int64
@@ -37,7 +41,7 @@ struct LibraryRecord: Equatable {
 /// size are really the same picture. Measured on 31k Takeout sidecars (2026-12-11):
 /// 10% of same-prompt/seed/model/size groups were re-renders with a different
 /// strength, ControlNet, refiner, upscaler, LoRA weight or step count.
-enum CopySignature {
+nonisolated enum CopySignature {
     static func core(_ m: PNGMetadata) -> String? {
         guard m.seed != nil else { return nil }
         func f(_ v: Double?, _ absent: Double) -> String { String(format: "%.2f", v ?? absent) }
@@ -73,8 +77,8 @@ enum CopySignature {
 /// Draw Things writes its iTXt XMP chunk before IDAT, so the reader stops at the first
 /// IDAT and seeks past nothing it doesn't need. A 12 MB render costs a few KB of I/O,
 /// which is what makes indexing 100,000 files on a USB drive practical.
-enum LibraryPNGReader {
-    struct Result {
+nonisolated enum LibraryPNGReader {
+    nonisolated struct Result {
         var chunks: [String: String] = [:]
         var width: Int?
         var height: Int?
@@ -143,8 +147,8 @@ enum LibraryPNGReader {
 /// sidecar beside each one whose `description` is Draw Things' copied parameter string:
 /// `<prompt>Steps: 4, Sampler: Euler A Trailing, Guidance Scale: 1.0, Seed: 3623645019, …`.
 /// 98% of the 126,000 Takeout images on the T9 have one (measured 2026-12-10).
-enum TakeoutSidecar {
-    struct Info: Equatable {
+nonisolated enum TakeoutSidecar {
+    nonisolated struct Info: Equatable {
         var meta: PNGMetadata?
         var taken: Double?
         static func == (a: Info, b: Info) -> Bool { a.taken == b.taken && a.meta?.prompt == b.meta?.prompt }
@@ -176,7 +180,7 @@ enum TakeoutSidecar {
     /// Sidecar names indexed once per folder. A Takeout album can hold thousands of
     /// images with a sidecar each (plus those in sibling parts), so comparing every
     /// image with every name made a large album quadratic: 15 files/s on the T9.
-    struct Index {
+    nonisolated struct Index {
         private var direct: [String: String] = [:]          // "photo.png" → "photo.png.json"
         private var byCounter: [String: Group] = [:]         // "" when there is no (n)
 
@@ -321,7 +325,7 @@ enum TakeoutSidecar {
 
 // MARK: - Building a record
 
-enum LibraryRecordReader {
+nonisolated enum LibraryRecordReader {
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "heic"]
 
     /// Reads one image. `sidecars` is `TakeoutSidecar.sidecarListing` for its folder
@@ -367,5 +371,5 @@ enum LibraryRecordReader {
 }
 
 private extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
+    nonisolated var nilIfEmpty: String? { isEmpty ? nil : self }
 }

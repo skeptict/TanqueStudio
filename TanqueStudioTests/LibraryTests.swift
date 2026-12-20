@@ -1,5 +1,6 @@
 import XCTest
 import SQLite3
+import os
 @testable import Tanque_Studio
 
 /// Labs → Library prototype: the metadata reading and index queries underneath the grid.
@@ -567,6 +568,30 @@ final class LibraryTests: XCTestCase {
         _ = await LibraryScanner.run(rootID: rootID, rootURL: root, db: db) { _ in }
         let paths = try await db.perform { try $0.items(LibraryIndex.Query(), limit: 9, offset: 0).map(\.relativePath) }
         XCTAssertEqual(paths, ["a.png"])
+    }
+
+    /// Adding a large folder froze the app: under the project's default MainActor
+    /// isolation the whole scan ran on the main thread (seen in a `sample`, 2026-12-20).
+    /// This test runs on the main actor and awaits the scan directly, the worst case.
+    func testScanRunsOffTheMainThread() async throws {
+        let root = try makeFolder(["a.png", "b.jpg", "sub/c.png"])
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: url) }
+        _ = idx
+        let db = try LibraryDatabase(url: url)
+        let rootID = try await db.perform { try $0.addRoot(path: root.standardizedFileURL.path, bookmark: nil) }
+
+        let reports = OSAllocatedUnfairLock(initialState: (count: 0, onMain: 0))
+        _ = await LibraryScanner.run(rootID: rootID, rootURL: root, db: db) { _ in
+            let main = pthread_main_np() != 0
+            reports.withLock { $0.count += 1; if main { $0.onMain += 1 } }
+        }
+        let seen = reports.withLock { $0 }
+        XCTAssertGreaterThan(seen.count, 0, "the scan reports progress")
+        XCTAssertEqual(seen.onMain, 0, "the scan's progress came from the main thread")
+
+        let paths = try await db.perform { try $0.items(LibraryIndex.Query(), limit: 9, offset: 0).map(\.relativePath) }
+        XCTAssertEqual(Set(paths), ["a.png", "b.jpg", "sub/c.png"], "and it still indexes everything")
     }
 
     /// `images.id` is a plain rowid: removing the newest folder frees its ids for the

@@ -10,14 +10,14 @@ import ImageIO
 
 // MARK: - Metadata Types
 
-enum PNGMetadataFormat: String {
+nonisolated enum PNGMetadataFormat: String {
     case a1111 = "A1111 / Forge"
     case drawThings = "Draw Things"
     case comfyUI = "ComfyUI"
     case unknown = "Unknown"
 }
 
-struct PNGMetadataLoRA {
+nonisolated struct PNGMetadataLoRA {
     var file: String
     var weight: Double
     var mode: String
@@ -29,7 +29,7 @@ struct PNGMetadataLoRA {
     }
 }
 
-struct PNGMetadata {
+nonisolated struct PNGMetadata {
     var prompt: String?
     var negativePrompt: String?
     var width: Int?
@@ -126,7 +126,7 @@ struct PNGMetadata {
 
 // MARK: - Parser
 
-struct PNGMetadataParser {
+nonisolated struct PNGMetadataParser {
 
     // MARK: - Public API
 
@@ -803,7 +803,7 @@ struct PNGMetadataParser {
 
 // MARK: - Bulk (index) entry point
 
-extension PNGMetadataParser {
+nonisolated extension PNGMetadataParser {
     /// Parses metadata from already-extracted PNG text chunks, with no file access.
     ///
     /// For the Library index, which reads tens of thousands of files and can't afford

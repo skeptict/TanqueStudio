@@ -7,15 +7,15 @@ import SQLite3
 /// Plain SQLite3 rather than SwiftData: the queries are filters over 100k+ rows with
 /// full-text search and grouped counts, which SwiftData can't express efficiently.
 /// One connection, used from one actor (`LibraryIndexActor`), so no locking here.
-final class LibraryIndex {
-    struct Root: Identifiable, Equatable {
+nonisolated final class LibraryIndex {
+    nonisolated struct Root: Identifiable, Equatable {
         let id: Int64
         var path: String
         var bookmark: Data?
         var name: String { (path as NSString).lastPathComponent }
     }
 
-    struct Item: Identifiable, Equatable, Hashable {
+    nonisolated struct Item: Identifiable, Equatable, Hashable {
         let id: Int64
         let rootID: Int64
         let relativePath: String
@@ -29,9 +29,9 @@ final class LibraryIndex {
 
     /// Lightroom-style review flags. Stored in the index only: rejecting never touches
     /// the file (moving rejects to a Cull folder is a separate step, `LibraryCull`).
-    enum Flag: Int, CaseIterable { case rejected = -1, none = 0, picked = 1 }
+    nonisolated enum Flag: Int, CaseIterable { case rejected = -1, none = 0, picked = 1 }
 
-    struct Detail: Equatable {
+    nonisolated struct Detail: Equatable {
         var item: Item
         var fileSize: Int64
         var prompt: String?
@@ -49,8 +49,8 @@ final class LibraryIndex {
         var keptCopy: Item?
     }
 
-    struct Query: Equatable, Codable {
-        enum Sort: String, CaseIterable, Codable { case newest = "Newest", oldest = "Oldest" }
+    nonisolated struct Query: Equatable, Codable {
+        nonisolated enum Sort: String, CaseIterable, Codable { case newest = "Newest", oldest = "Oldest" }
         var text = ""
         var model: String?
         var lora: String?
@@ -60,7 +60,7 @@ final class LibraryIndex {
         var to: Date?
         var onlyWithPrompt = false
         var sort: Sort = .newest
-        enum FlagFilter: String, CaseIterable, Codable { case any = "Any", picked = "Picked", rejected = "Rejected", unflagged = "Unflagged" }
+        nonisolated enum FlagFilter: String, CaseIterable, Codable { case any = "Any", picked = "Picked", rejected = "Rejected", unflagged = "Unflagged" }
         var flag: FlagFilter = .any
         /// Only images with an identical copy elsewhere (see `copyCondition`).
         var onlyCopies = false
@@ -77,7 +77,7 @@ final class LibraryIndex {
 
         // Smart projects store a Query as JSON. Every key is optional on the way in, so a
         // query saved by this build still opens after later builds add filters.
-        private enum CodingKeys: String, CodingKey {
+        nonisolated private enum CodingKeys: String, CodingKey {
             case text, model, lora, rootID, minSide, from, to, onlyWithPrompt, sort, flag, onlyCopies, projectID
         }
         init(from decoder: Decoder) throws {
@@ -100,7 +100,7 @@ final class LibraryIndex {
 
     /// A project: yours and overarching, not a Draw Things project file. Manual ones
     /// hold a list of images; smart ones (`rule` set) are a saved search.
-    struct Project: Identifiable, Equatable {
+    nonisolated struct Project: Identifiable, Equatable {
         let id: Int64
         var name: String
         var notes: String
@@ -113,9 +113,9 @@ final class LibraryIndex {
         var isSmart: Bool { rule != nil }
     }
 
-    struct Facet: Identifiable, Hashable { let name: String; let count: Int; var id: String { name } }
+    nonisolated struct Facet: Identifiable, Hashable { let name: String; let count: Int; var id: String { name } }
 
-    enum IndexError: Error { case open(String), sql(String) }
+    nonisolated enum IndexError: Error { case open(String), sql(String) }
 
     private var db: OpaquePointer?
 
@@ -328,7 +328,7 @@ final class LibraryIndex {
 
     // MARK: Culling
 
-    struct CullTally: Equatable {
+    nonisolated struct CullTally: Equatable {
         let rootID: Int64
         let count: Int
         let bytes: Int64
@@ -549,7 +549,7 @@ final class LibraryIndex {
     }
 
     func projects() throws -> [Project] {
-        struct Row { let id: Int64; let name: String; let notes: String; let rule: String?; let coverRoot: String?; let coverRel: String? }
+        nonisolated struct Row { let id: Int64; let name: String; let notes: String; let rule: String?; let coverRoot: String?; let coverRel: String? }
         let stored = try rows("SELECT id, name, notes, rule, cover_root, cover_rel FROM projects ORDER BY name COLLATE NOCASE, id", []) { s in
             Row(id: sqlite3_column_int64(s, 0), name: Self.text(s, 1) ?? "", notes: Self.text(s, 2) ?? "",
                 rule: Self.text(s, 3), coverRoot: Self.text(s, 4), coverRel: Self.text(s, 5))
@@ -645,7 +645,7 @@ final class LibraryIndex {
 
     // MARK: SQLite plumbing
 
-    enum Bind { case int(Int64), real(Double), text(String), blob(Data), null
+    nonisolated enum Bind { case int(Int64), real(Double), text(String), blob(Data), null
         static func optInt(_ v: Int?) -> Bind { v.map { .int(Int64($0)) } ?? .null }
         static func optText(_ v: String?) -> Bind { v.map { .text($0) } ?? .null }
     }
