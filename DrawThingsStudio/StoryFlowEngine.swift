@@ -497,6 +497,33 @@ final class StoryFlowEngine {
             currentPrompt = StorySceneLLMAssistant.stripThink(raw).trimmingCharacters(in: .whitespacesAndNewlines)
             log("  ✓ enhance → \(currentPrompt.prefix(80))\(currentPrompt.count > 80 ? "…" : "")")
 
+        case .passthrough where step.parameters["itemType"] == "interrogate":
+            // Mirrors the reference JS: `concat = concat + canvas.answer(askModel, value)`,
+            // a raw append like concat's, so spacing is the author's. Draw Things asks its
+            // own answer model; here it is the user's LLM preset, which must take images
+            // (a text-only one answers 400, surfaced as LLMError.modelRejectedImage).
+            let question = resolveTokens(Self.passthroughString(step.parameters["rawValueJSON"] ?? ""), variables: variables)
+            guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                log("  ⚠ interrogate: no question set — skipped")
+                return
+            }
+            guard let image = currentCanvasImage ?? lastGeneratedImage else {
+                log("  ⚠ interrogate: nothing on the canvas to ask about — skipped")
+                return
+            }
+            let raw = try await LLMService.runOperation(
+                systemPrompt: Self.interrogateSystemPrompt,
+                input: question,
+                model: AppSettings.shared.llmModelName,
+                baseURL: AppSettings.shared.llmEffectiveBaseURL,
+                provider: AppSettings.shared.llmProvider,
+                apiKey: AppSettings.shared.llmAPIKey,
+                images: [image],
+                timeout: Self.interrogateTimeout
+            )
+            currentPrompt = Self.appendingInterrogateAnswer(raw, to: currentPrompt)
+            log("  ✓ interrogate → \(currentPrompt.prefix(80))\(currentPrompt.count > 80 ? "…" : "")")
+
         case .passthrough where step.parameters["itemType"] == "wildcard":
             executeWildcard(step: step, at: currentIndex)
 
@@ -772,6 +799,27 @@ final class StoryFlowEngine {
         if let obj = parsed as? [String: Any] { return obj }
         guard let inner = parsed as? String, let innerData = inner.data(using: .utf8) else { return nil }
         return (try? JSONSerialization.jsonObject(with: innerData)) as? [String: Any]
+    }
+
+    // MARK: interrogate
+
+    /// Draw Things' answer model gets the question alone. A chat model, given only that,
+    /// tends to open with "The image shows…" or wrap the answer in markdown, which would
+    /// land in the render's prompt; this asks for the bare answer instead.
+    static let interrogateSystemPrompt = """
+        Answer the user's question about the attached image. Reply with the answer only: \
+        plain text, no preamble, no quotation marks, no markdown. It is appended to an \
+        image-generation prompt as is.
+        """
+
+    /// A vision model reading an image takes 10–18 s on an M4, and a thinking one far
+    /// longer; URLSession's 60 s default cut those off in Talk. Talk uses the same.
+    static let interrogateTimeout: TimeInterval = 180
+
+    /// `concat + answer`, raw like the reference JS, with any `<think>` block and the
+    /// answer's own surrounding whitespace removed. An empty answer leaves `concat` as is.
+    static func appendingInterrogateAnswer(_ raw: String, to concat: String) -> String {
+        concat + StorySceneLLMAssistant.stripThink(raw).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// A passthrough step's string value, unwrapped from its JSON quoting.
