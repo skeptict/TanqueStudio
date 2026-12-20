@@ -36,7 +36,7 @@ The card always compares against your settings as they are *now*. If you change 
 
 ## After applying
 
-- Talk applies its changes the same way a recipe load does, so you can undo them the same ways. See **Recipes** in Help.
+- Talk applies its changes the same way a recipe load does, so you can undo them the same ways. See **Recipes, change list & Undo** in Help.
 - Every setting Talk changed is marked in amber: an amber ring on its Recipe chip, a dot on its section's header, a tint on its row, and an amber border round the prompt box. A mark disappears as soon as you change that setting yourself, or when you ask Talk for something new.
 
 ## What it can change
