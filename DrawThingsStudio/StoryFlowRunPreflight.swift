@@ -76,7 +76,7 @@ struct StoryFlowRunPreflight {
     /// Kept beside the preflight so the banner and the engine cannot disagree
     /// about what actually executes.
     static let nativelyExecuted: Set<String> = [
-        "concat", "wildcard", "sweep", "enhance",
+        "concat", "wildcard", "sweep", "enhance", "interrogate",
         "size", "frames", "negPrompt", "adaptSize", "moodboardWeights",
         "framesDialog", "approve", "moodboardRemove", "inpaintTools",
         "xlMagic", "removeBkgd", "maskFG",

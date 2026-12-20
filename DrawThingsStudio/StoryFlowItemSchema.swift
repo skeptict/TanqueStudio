@@ -92,6 +92,10 @@ struct StoryFlowItemSchema: Equatable {
     /// or placeholder text where it has one.
     let summary: String
 
+    /// Instructions answered by an LLM, which runs on a different model in Tanque Studio
+    /// (the user's preset) than in Draw Things (its answer model). Their cards say so.
+    var asksAnLLM: Bool { itemType == "enhance" || itemType == "interrogate" }
+
     /// Accent from what the instruction *does*, not from the fact that it isn't
     /// executable yet.
     ///
@@ -148,8 +152,6 @@ extension StoryFlowItemSchema {
     ///   `loopEnd`, `generate`) — spec §8.2 lists `moodboardAdd` in the backlog, but
     ///   the codec has imported it since 260225; adding it here would give it two
     ///   competing homes.
-    /// - `interrogate` — Ned's scope call (§6.1): not authorable, not executed. It
-    ///   still round-trips as passthrough, so nothing is lost.
     /// - `end` — the codec emits it as the export terminator; it is not authored.
     static let all: [StoryFlowItemSchema] = [
 
@@ -190,7 +192,16 @@ extension StoryFlowItemSchema {
                              placeholder: "System prompt — the accumulated text is appended, and the answer replaces it",
                              prefix: nil, multiline: true),
               pipelineType: "string",
-              summary: "Rewrites the accumulated prompt using Draw Things' answer model."),
+              summary: "Rewrites the accumulated prompt with an LLM: your LLM preset when Tanque Studio runs it, Draw Things' answer model when Draw Things does."),
+
+        // Out of scope until 2026-12-20 (spec §6.1): it needed an image-capable LLM call,
+        // which Assist's describe-an-image has since added (c59a471).
+        .init(itemType: "interrogate", group: .prompt, icon: "eye",
+              shape: .string(default: "",
+                             placeholder: "Question about the canvas — the answer is appended to the accumulated text",
+                             prefix: nil, multiline: true),
+              pipelineType: "string",
+              summary: "Asks an LLM about the canvas image and appends the answer: your LLM preset (it needs a vision model) when Tanque Studio runs it, Draw Things' answer model when Draw Things does."),
 
         .init(itemType: "approve", group: .prompt, icon: "hand.raised",
               shape: .flag,

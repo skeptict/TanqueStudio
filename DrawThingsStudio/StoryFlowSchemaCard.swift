@@ -103,7 +103,17 @@ struct StoryFlowSchemaCard: View {
                     .fixedSize(horizontal: false, vertical: true)
 
             case .string(_, let placeholder, let prefix, let multiline):
-                stringField(placeholder: placeholder, prefix: prefix, multiline: multiline)
+                VStack(alignment: .leading, spacing: 4) {
+                    stringField(placeholder: placeholder, prefix: prefix, multiline: multiline)
+                    // The spec (Phase 4) asks the UI to say these run on Tanque Studio's
+                    // LLM, not Draw Things' answer model, so results differ between the two.
+                    if schema.asksAnLLM {
+                        Text(schema.summary)
+                            .font(TanqueDS.Font.mono(10.5))
+                            .foregroundStyle(DashboardDS.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
 
             case .number(_, let isInteger):
                 numberField(isInteger: isInteger)

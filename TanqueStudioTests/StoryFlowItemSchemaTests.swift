@@ -37,12 +37,13 @@ final class StoryFlowItemSchemaTests: XCTestCase {
         }
     }
 
-    /// `interrogate` is excluded by Ned's scope call (spec §6.1) — not authorable,
-    /// not executed, still round-trips as passthrough. `end` is the codec's export
-    /// terminator and is never authored.
-    func testTableExcludesInterrogateAndEnd() {
-        XCTAssertNil(StoryFlowItemSchema.schema(for: "interrogate"))
+    /// `end` is the codec's export terminator and is never authored. `interrogate` was
+    /// excluded until 2026-12-20 (spec §6.1) and is now an ordinary string instruction.
+    func testTableExcludesEndButAuthorsInterrogate() {
         XCTAssertNil(StoryFlowItemSchema.schema(for: "end"))
+        let interrogate = StoryFlowItemSchema.schema(for: "interrogate")
+        XCTAssertEqual(interrogate?.pipelineType, "string")
+        XCTAssertEqual(interrogate?.group, .prompt)
     }
 
     /// Every entry must be a key the pipeline actually accepts — a typo here produces
@@ -106,7 +107,7 @@ final class StoryFlowItemSchemaTests: XCTestCase {
         // frames8 has no pipeline key of its own, so it can't participate in a
         // comparison against the pipeline's key universe.
         let tableKeys = Set(StoryFlowItemSchema.all.map(\.itemType)).subtracting(["frames8"])
-        let deliberatelyExcluded: Set<String> = ["interrogate", "end"]
+        let deliberatelyExcluded: Set<String> = ["end"]
 
         let covered = firstClassKeys.union(tableKeys).union(deliberatelyExcluded)
         let universe = Set(Self.allowedKeys.keys)

@@ -422,6 +422,19 @@ struct StoryFlowVariableField: View {
                     .foregroundStyle(DashboardDS.text)
                     .scrollContentBackground(.hidden)
                     .tanqueResizableHeight($height, min: 44, max: 320, tint: DashboardDS.muted)
+                    // TextEditor has no placeholder of its own, so an empty multi-line
+                    // step (concat, enhance, interrogate) showed a blank box.
+                    .overlay(alignment: .topLeading) {
+                        if text.isEmpty {
+                            Text(placeholder)
+                                .font(TanqueDS.Font.mono(11.5))
+                                .foregroundStyle(DashboardDS.muted2)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     .background(DashboardDS.bg, in: RoundedRectangle(cornerRadius: 5))
                     .overlay(RoundedRectangle(cornerRadius: 5)
                         .strokeBorder(DashboardDS.border, lineWidth: 1))
