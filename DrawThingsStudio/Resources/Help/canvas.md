@@ -1,6 +1,6 @@
 ---
 title: Canvas modes & gestures
-order: 5
+order: 6
 ---
 
 # Canvas modes & gestures

@@ -1,6 +1,6 @@
 ---
 title: img2img & Moodboard
-order: 7
+order: 8
 ---
 
 # img2img & Moodboard

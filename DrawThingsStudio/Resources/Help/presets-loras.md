@@ -1,6 +1,6 @@
 ---
 title: Presets, LoRAs & pasted configs
-order: 6
+order: 7
 ---
 
 # Presets, LoRAs & pasted configs
