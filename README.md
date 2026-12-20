@@ -448,6 +448,7 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 
 ### Upcoming
 
+- [ ] **Film Finish (halation + LUTs)** — aimed at 0.9.67. Non-destructive finishing for renders, applied last, after any edit-model pass (edit models like Klein, Qwen Image and Fibo strip film character). Prototype in Labs → Film Finish: `.cube` 3D LUTs (looked up in sRGB) and a halation filter (highlight bloom with a red-orange fringe, radius relative to image size). Left for 0.9.67: tune the defaults on real renders, then check LUT loading, Export PNG and Hold to see Before in the app. Later: grain, glow, vignette, saved looks applied across a batch, and storing a finish on each image. Spec: `Docs/film-finish-spec.md`
 - [ ] **Custom Style Browser categories** — follow-up to your own styles (shipped in 0.9.54): your own categories alongside the bundled ten. The overlay file already has room for a category list, so this needs no migration
 - [ ] **Cast & Staging: keep the formatting inside an edited source file** — since 0.9.55, **Save Source** leaves a file whose content didn't change exactly as it was, so a cast-only edit no longer touches `configs.json`. A file you did edit is still rewritten through the structured serializer, which normalizes its whitespace (blank lines between blocks go, inline objects expand); content, keys and key order are unchanged. Fixing that means editing the source text in place rather than re-emitting the document
 

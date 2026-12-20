@@ -35,6 +35,7 @@ struct DashboardLabsPage: View {
         case library = "Library"
         case writingDesk = "Writing Desk"
         case ledger = "Ledger"
+        case filmFinish = "Film Finish"
 
         /// The tabs to offer. Writing Desk is built on `RealityView`, which
         /// needs macOS 15, so it is left out on macOS 14.
@@ -97,6 +98,8 @@ struct DashboardLabsPage: View {
                     }
                 case .ledger:
                     RenderLedgerView(onGoTo: goTo, onSendToGenerate: sendToGenerate)
+                case .filmFinish:
+                    FilmFinishLabView()
                 }
             }
         }
