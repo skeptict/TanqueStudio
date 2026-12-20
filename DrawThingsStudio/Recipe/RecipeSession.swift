@@ -104,6 +104,9 @@ final class RecipeSession {
     /// and changes made before it arrives get only the toast's Undo.
     @ObservationIgnored weak var undoManager: UndoManager?
 
+    /// How long a toast with Undo stays up. The Replace button's VoiceOver hint says it.
+    static let undoToastSeconds = 30
+
     private init() {}
 
     // MARK: Proposing
@@ -290,7 +293,7 @@ final class RecipeSession {
         // Long enough to read and reach for Undo; a hover keeps nothing alive, so it
         // errs long. After it goes, Edit ▸ Undo still takes the change back.
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(toast.undoState == nil ? 2.5 : 30))
+            try? await Task.sleep(for: .seconds(toast.undoState == nil ? 2.5 : Double(Self.undoToastSeconds)))
             guard !Task.isCancelled, let self, self.toast?.id == id else { return }
             self.toast = nil
         }

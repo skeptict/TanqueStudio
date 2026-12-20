@@ -77,7 +77,7 @@ struct LoadDiffView: View {
                     .buttonStyle(DashboardPrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .accessibilityLabel("Replace \(rows.count) setting\(rows.count == 1 ? "" : "s")")
-                    .accessibilityHint("Undo stays available for a few seconds afterwards")
+                    .accessibilityHint("Afterwards, Undo stays in the toast for \(RecipeSession.undoToastSeconds) seconds, then in the Edit menu")
             }
         }
     }
