@@ -6,11 +6,23 @@ import AppKit
 
 private struct AccordionLabel: View {
     let title: String
+    /// Something inside still holds a value Talk to the studio gave it.
+    var talkMarked = false
     var body: some View {
-        Text(title.uppercased())
-            .font(TanqueDS.Font.monoSemiBold(11.5))
-            .tracking(0.6)
-            .foregroundStyle(DashboardDS.text)
+        HStack(spacing: 6) {
+            Text(title.uppercased())
+                .font(TanqueDS.Font.monoSemiBold(11.5))
+                .tracking(0.6)
+                .foregroundStyle(DashboardDS.text)
+            if talkMarked {
+                Circle()
+                    .fill(DashboardDS.orange)
+                    .frame(width: 6, height: 6)
+                    .help("Changed by Talk")
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(talkMarked ? "\(title), changed by Talk" : title)
     }
 }
 
@@ -149,7 +161,7 @@ struct FocusRoomDrawer: View {
         DisclosureGroup(isExpanded: isExpanded) {
             content().padding(.top, 4).padding(.bottom, 14)
         } label: {
-            AccordionLabel(title: title).accordionHitTarget(isExpanded)
+            AccordionLabel(title: title, talkMarked: talkMarked(title)).accordionHitTarget(isExpanded)
         }
         .padding(.horizontal, 16)
         // 6 of the former 13 now lives inside the label, where it is clickable
@@ -160,6 +172,23 @@ struct FocusRoomDrawer: View {
         }
         .tint(DashboardDS.muted)
         .id(title)
+    }
+
+    /// Whether a section's header carries Talk's amber dot: the Prompt for a prompt it
+    /// wrote, the Recipe for anything, a settings section for its own settings.
+    private func talkMarked(_ title: String) -> Bool {
+        let marks = TalkMarks.shared
+        guard !marks.isEmpty else { return false }
+        let state = RecipeSession.state(of: vm)
+        switch title {
+        case "Prompt":
+            return marks.isPromptMarked(vm.prompt) || marks.isNegativePromptMarked(vm.negativePrompt)
+        case "Recipe":
+            return marks.anyMarked(in: state, prompt: vm.prompt, negativePrompt: vm.negativePrompt)
+        default:
+            guard let section = RecipeSection.allCases.first(where: { $0.title == title }) else { return false }
+            return marks.isMarked(section: section, in: state)
+        }
     }
 
     private var generateButton: some View {
@@ -237,6 +266,7 @@ struct PromptSection: View {
                 .padding(8)
                 .background(DashboardDS.surf2, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border, lineWidth: 1))
+                .talkMarkOutline(TalkMarks.shared.isPromptMarked(vm.prompt))
 
             TextEditor(text: $vm.negativePrompt)
                 .font(.system(size: 12.5))
@@ -245,6 +275,7 @@ struct PromptSection: View {
                 .padding(8)
                 .background(DashboardDS.surf2, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border, lineWidth: 1))
+                .talkMarkOutline(TalkMarks.shared.isNegativePromptMarked(vm.negativePrompt))
                 .tanqueTextActions($vm.negativePrompt, tint: DashboardDS.brass)
         }
         .sheet(isPresented: $showComposer) {
@@ -459,6 +490,7 @@ struct CanvasSizeSection: View {
             .help("Size tier. Rescales to a 768\u{00B2} / 1024\u{00B2} / 1280\u{00B2} / 1536\u{00B2} pixel budget at the current aspect ratio. The first three match Draw Things' own tiers.")
 
             sizeRow
+                .talkMark(TalkMarks.shared.isMarked("size", in: RecipeSession.state(of: vm)))
         }
     }
 
@@ -522,6 +554,7 @@ struct HiresFixSection: View {
                 .toggleStyle(.dashboardCheckbox)
             }
             .help("Render at a smaller size first, then upscale and re-diffuse to the full canvas size.")
+            .talkMark(TalkMarks.shared.isMarked("hiresFix", in: RecipeSession.state(of: vm)))
 
             if vm.config.hiresFix {
                 HStack {
@@ -995,6 +1028,7 @@ struct ParametersSection: View {
                 .help("Roll a new seed")
             }
             .padding(.top, 6)
+            .talkMark(talkMarked("seed"))
 
             Toggle("Randomize each run", isOn: $vm.randomizeSeed)
                 .font(TanqueDS.Font.mono(11.5))
@@ -1014,11 +1048,12 @@ struct ParametersSection: View {
                 .frame(maxWidth: Self.drawerPickerWidth, alignment: .trailing)
             }
             .padding(.top, 6)
+            .talkMark(talkMarked("seedMode"))
 
-            fieldRow("Steps", "\(vm.config.steps)")
+            fieldRow("Steps", "\(vm.config.steps)").talkMark(talkMarked("steps"))
             Slider(value: Binding(get: { Double(vm.config.steps) }, set: { vm.config.steps = Int($0) }), in: 1...150, step: 1)
                 .tint(DashboardDS.brass)
-            fieldRow("Text Guidance", String(format: "%.1f", vm.config.guidanceScale))
+            fieldRow("Text Guidance", String(format: "%.1f", vm.config.guidanceScale)).talkMark(talkMarked("guidanceScale"))
             Slider(value: $vm.config.guidanceScale, in: 0.5...20, step: 0.5)
                 .tint(DashboardDS.brass)
 
@@ -1056,6 +1091,7 @@ struct ParametersSection: View {
             }
             .padding(.top, 6)
             .help("Denoising sampler algorithm.")
+            .talkMark(talkMarked("sampler"))
 
             fieldRow("SSS", String(format: "%.2f", vm.config.stochasticSamplingGamma))
             Slider(value: $vm.config.stochasticSamplingGamma, in: 0...1, step: 0.01)
@@ -1086,6 +1122,7 @@ struct ParametersSection: View {
                         ? DrawThingsGenerationConfig.rdsComputedShift(
                             width: vm.config.width, height: vm.config.height)
                         : vm.config.shift))
+                .talkMark(talkMarked("shift"))
             Slider(value: $vm.config.shift, in: 0...10, step: 0.1)
                 .tint(DashboardDS.brass)
                 .disabled(rdsOn)
@@ -1126,6 +1163,7 @@ struct ParametersSection: View {
             }
             .padding(.top, 6)
             .help("Number of sequential renders to run per Generate tap.")
+            .talkMark(talkMarked("batchCount"))
 
             // Frames stays free-form, not a capped slider: DT's own client UI
             // stops at 121 but the gRPC server accepts more (e.g. 450).
@@ -1187,6 +1225,11 @@ struct ParametersSection: View {
             .help("Import from DT custom_configs.json")
             .padding(.top, 8)
         }
+    }
+
+    /// Whether a row still holds the value Talk to the studio gave it.
+    private func talkMarked(_ id: String) -> Bool {
+        TalkMarks.shared.isMarked(id, in: RecipeSession.state(of: vm))
     }
 
     private func fieldRow(_ key: String, _ value: String) -> some View {
@@ -1398,6 +1441,7 @@ struct Img2ImgMoodboardSection: View {
                         .font(TanqueDS.Font.mono(11.5)).foregroundStyle(DashboardDS.brass)
                     strengthNudge(+1, symbol: "chevron.right", help: "Raise strength by 0.01")
                 }
+                .talkMark(TalkMarks.shared.isMarked("strength", in: RecipeSession.state(of: vm)))
                 // 1% steps. Rounded to two decimals as it's set, so a step lands on
                 // 0.07 rather than 0.07000000000000001 in the config, metadata and request.
                 Slider(value: Binding(

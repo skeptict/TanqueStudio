@@ -10,6 +10,7 @@ struct FocusRoomView: View {
     let modelContext: ModelContext
     let onSelectImage: (TSImage) -> Void
     @State private var imageToDelete: TSImage?
+    @State private var talk = TalkController.shared
 
     var body: some View {
         HStack(spacing: 0) {
@@ -95,6 +96,17 @@ struct FocusRoomView: View {
 
             // Mode switcher + per-mode control bars sit above everything else.
             canvasModeToolbar
+            // Talk to the studio: view mode only, so it never sits on an edit mode's
+            // own controls at the canvas foot. A proposal waits there meanwhile.
+            if talk.isOpen && vm.canvasMode == .view {
+                VStack {
+                    Spacer()
+                    StudioTalkBar(vm: vm, modelContext: modelContext,
+                                  onClose: { talk.isOpen = false })
+                        // Clears the frame scrubber when a series is showing.
+                        .padding(.bottom, vm.isSeriesActive && !vm.isGenerating ? 76 : 16)
+                }
+            }
             if vm.canvasMode == .paint { paintControls }
             if vm.canvasMode == .crop { cropControls }
             if vm.canvasMode == .colorDraw { colorDrawControls }
@@ -158,6 +170,10 @@ struct FocusRoomView: View {
         VStack {
             HStack {
                 Spacer()
+                talkButton
+                    .padding(4)
+                    .dashboardSurface(cornerRadius: 10)
+                    .padding(.top, 16)
                 HStack(spacing: 2) {
                     modeButton(.view, system: "hand.draw", help: "View — pinch to zoom, drag to pan, double-click to reset")
                     modeButton(.paint, system: "paintbrush.pointed", help: "Paint a mask to inpaint — \u{2325}-drag to pan, \u{2318}Z to undo strokes")
@@ -171,6 +187,30 @@ struct FocusRoomView: View {
             }
             Spacer()
         }
+    }
+
+    /// Opens Talk to the studio (⌘L), leaving an edit mode for it; closes it again.
+    private var talkButton: some View {
+        Button {
+            if talk.isOpen && vm.canvasMode == .view {
+                talk.isOpen = false
+            } else {
+                if vm.canvasMode != .view { vm.exitEditMode() }
+                talk.isOpen = true
+            }
+        } label: {
+            Image(systemName: "text.bubble")
+                .font(.system(size: 13, weight: .medium))
+                .frame(width: 30, height: 26)
+                .background(talk.isOpen ? DashboardDS.brass.opacity(0.85) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+                .foregroundStyle(talk.isOpen ? DashboardDS.onBrass : DashboardDS.muted2)
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("l", modifiers: .command)
+        .help("Talk to the studio (\u{2318}L) \u{2014} say a change, see it before anything renders")
+        .accessibilityLabel(talk.isOpen ? "Close Talk to the studio" : "Talk to the studio")
     }
 
     private func modeButton(_ mode: GenerateViewModel.CanvasMode, system: String, help: String) -> some View {
