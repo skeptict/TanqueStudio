@@ -22,20 +22,29 @@ struct StoryStudioView: View {
     @State private var openProject: StoryProject?
 
     var body: some View {
-        if let project = openProject {
-            StoryStudioWorkspaceView(
-                project: project,
-                generateVM: generateVM,
-                onNavigateToGenerate: onNavigateToGenerate
-            ) { next in
-                openProject = next
-            }
-            .id(project.id)
-        } else {
-            StoryStudioLibraryView { project in
-                openProject = project
+        Group {
+            if let project = openProject {
+                StoryStudioWorkspaceView(
+                    project: project,
+                    generateVM: generateVM,
+                    onNavigateToGenerate: onNavigateToGenerate
+                ) { next in
+                    openProject = next
+                }
+                .id(project.id)
+            } else {
+                StoryStudioLibraryView { project in
+                    openProject = project
+                }
             }
         }
+        // Story Studio paints itself dark (TanqueDS surfaces) inside the Dashboard's
+        // light shell. The controls SwiftUI draws for itself — menu pickers, text-field
+        // placeholders, steppers — take their colours from the environment's scheme,
+        // not from any `.foregroundStyle`, so under the shell's light scheme they drew
+        // dark on dark: the scene's Setting picker read as an empty box that still
+        // opened. Same fix as PagesView, at the root so every editor gets it.
+        .environment(\.colorScheme, .dark)
     }
 }
 
