@@ -439,6 +439,7 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 
 ### Upcoming
 
+- [ ] **Talk to the studio** — say a change in plain words over the Focus Room canvas (⌘L: "warmer", "less busy", "4 seeds", "portrait") and your local LLM preset proposes exact settings changes, shown as old → new before anything renders; then Render, Apply without rendering, or Cancel. This pass covers the settings the recipe catalog lists plus the prompt, with clamping and dropped keys explained in plain words, Apply through the recipe drawer's Replace (toast Undo and Edit ▸ Undo) and amber marks on what changed. Still to come: model and LoRA swaps, requests that look at the image, multi-turn follow-ups, proposal history, the compare board
 - [ ] **Custom Style Browser categories** — follow-up to your own styles (shipped in 0.9.54): your own categories alongside the bundled ten. The overlay file already has room for a category list, so this needs no migration
 - [ ] **Cast & Staging: keep the formatting inside an edited source file** — since 0.9.55, **Save Source** leaves a file whose content didn't change exactly as it was, so a cast-only edit no longer touches `configs.json`. A file you did edit is still rewritten through the structured serializer, which normalizes its whitespace (blank lines between blocks go, inline objects expand); content, keys and key order are unchanged. Fixing that means editing the source text in place rather than re-emitting the document
 

@@ -429,3 +429,47 @@ enum StudioTalk {
         return nil
     }
 }
+
+// MARK: - What lands
+
+extension StudioTalk {
+
+    /// A proposal laid onto Generate as it is now, which may have moved on while the model
+    /// thought. Only the settings the proposal changes are copied across, each by the
+    /// catalog's own `copy`, so edits made meanwhile to anything else survive, and the
+    /// card's rows are exactly what Apply writes.
+    struct Landing {
+        let state: RecipeState
+        /// The settings rows against Generate's current settings.
+        let rows: [RecipeDiffRow]
+        /// Nil when the prompt would stay as it is.
+        let prompt: String?
+        let negativePrompt: String?
+        /// The prompt rows, for the toast's count and Undo: Replace counts its rows.
+        let promptRows: [RecipeDiffRow]
+
+        var renders: Int { state.config.batchCount }
+        var isEmpty: Bool { rows.isEmpty && promptRows.isEmpty }
+        var allRows: [RecipeDiffRow] { rows + promptRows }
+    }
+
+    static func landing(_ proposal: Proposal, onto current: RecipeState,
+                        prompt: String, negativePrompt: String) -> Landing {
+        var state = current
+        for row in proposal.rows {
+            RecipeCatalog.item(id: row.id)?.copy(proposal.state, &state)
+        }
+        let newPrompt = proposal.prompt.flatMap { $0 == prompt ? nil : $0 }
+        let newNegative = proposal.negativePrompt.flatMap { $0 == negativePrompt ? nil : $0 }
+        var promptRows: [RecipeDiffRow] = []
+        if let newPrompt {
+            promptRows.append(RecipeDiffRow(id: TalkMarks.promptID, label: "Prompt", old: prompt, new: newPrompt))
+        }
+        if let newNegative {
+            promptRows.append(RecipeDiffRow(id: TalkMarks.negativePromptID, label: "Negative Prompt",
+                                            old: negativePrompt, new: newNegative))
+        }
+        return Landing(state: state, rows: RecipeDiff.changes(from: current, to: state),
+                       prompt: newPrompt, negativePrompt: newNegative, promptRows: promptRows)
+    }
+}

@@ -271,4 +271,82 @@ final class StudioTalkTests: XCTestCase {
         guard case .failed(let failure) = talk.phase else { return XCTFail("\(talk.phase)") }
         XCTAssertTrue(failure.unreachable)
     }
+
+    // MARK: What lands (Part B)
+
+    /// Settings changed while the model thought survive: only what Talk changes is copied.
+    func testLandingKeepsEditsMadeWhileWaiting() throws {
+        let asked = state { $0.width = 1216; $0.height = 832 }
+        let p = try XCTUnwrap(proposal(#"{"changes":[{"key":"aspect","value":"portrait"}],"note":""}"#, asked))
+        let now = state { $0.width = 1216; $0.height = 832; $0.steps = 42 }
+        let landing = StudioTalk.landing(p, onto: now, prompt: prompt, negativePrompt: negative)
+        XCTAssertEqual(landing.state.config.steps, 42)
+        XCTAssertEqual(landing.state.config.width, 832)
+        XCTAssertEqual(landing.state.config.height, 1216)
+        XCTAssertEqual(landing.rows.map(\.id), ["size"])
+        XCTAssertTrue(landing.promptRows.isEmpty)
+    }
+
+    func testLandingCountsThePromptAndRendersAsRows() throws {
+        let p = try XCTUnwrap(proposal(#"{"changes":[],"renders":4,"prompt":"a lighthouse on a cliff at dusk, warm light","note":"warm"}"#))
+        let landing = StudioTalk.landing(p, onto: state(), prompt: prompt, negativePrompt: negative)
+        XCTAssertEqual(landing.renders, 4)
+        XCTAssertEqual(landing.allRows.map(\.id), ["batchCount", TalkMarks.promptID])
+        XCTAssertEqual(landing.promptRows.first?.old, prompt)
+        XCTAssertEqual(landing.prompt, "a lighthouse on a cliff at dusk, warm light")
+        XCTAssertNil(landing.negativePrompt)
+    }
+
+    /// A change already made by hand leaves nothing to apply.
+    func testLandingIsEmptyWhenGenerateAlreadyMatches() throws {
+        let p = try XCTUnwrap(proposal(#"{"changes":[{"key":"steps","value":30}],"note":""}"#))
+        let landing = StudioTalk.landing(p, onto: state { $0.steps = 30 }, prompt: prompt, negativePrompt: negative)
+        XCTAssertTrue(landing.isEmpty)
+    }
+
+    func testAMarkLastsUntilTheFieldIsEdited() throws {
+        let marks = TalkMarks()
+        let p = try XCTUnwrap(proposal(#"{"changes":[{"key":"steps","value":30}],"prompt":"a lighthouse, warm","note":""}"#))
+        let landing = StudioTalk.landing(p, onto: state(), prompt: prompt, negativePrompt: negative)
+        marks.record(landing.allRows)
+        XCTAssertTrue(marks.isMarked("steps", in: landing.state))
+        XCTAssertTrue(marks.isMarked(section: .parameters, in: landing.state))
+        XCTAssertFalse(marks.isMarked(section: .canvasSize, in: landing.state))
+        XCTAssertTrue(marks.isPromptMarked("a lighthouse, warm"))
+        XCTAssertTrue(marks.anyMarked(in: landing.state, prompt: prompt, negativePrompt: negative))
+
+        var edited = landing.state
+        edited.config.steps = 31
+        XCTAssertFalse(marks.isMarked("steps", in: edited))
+        XCTAssertFalse(marks.isPromptMarked("a lighthouse, warm, edited"))
+        XCTAssertFalse(marks.anyMarked(in: edited, prompt: prompt, negativePrompt: negative))
+
+        marks.clear()
+        XCTAssertFalse(marks.isMarked("steps", in: landing.state))
+        XCTAssertTrue(marks.isEmpty)
+    }
+
+    /// A preset labelled Ollama can front a server that refuses JSON mode with a 400.
+    func testA400ForJSONModeRetriesOnceWithoutIt() async {
+        var formats: [Bool] = []
+        let talk = TalkController(send: { request in
+            formats.append(request.responseFormat != nil)
+            if request.responseFormat != nil { throw LLMError.httpError(400) }
+            return #"Sure: {"changes":[],"renders":4,"note":"four seeds"}"#
+        })
+        await talk.ask("try 4 seeds", context: context(), endpoint: endpoint)?.value
+        XCTAssertEqual(formats, [true, false])
+        guard case .proposal(let p, _, _) = talk.phase else { return XCTFail("\(talk.phase)") }
+        XCTAssertEqual(p.renders, 4)
+    }
+
+    func testA400WithoutJSONModeIsNotRetried() async {
+        var calls = 0
+        let talk = TalkController(send: { _ in calls += 1; throw LLMError.httpError(400) })
+        let lmStudio = TalkController.Endpoint(provider: .lmStudio, baseURL: "http://localhost:1234",
+                                               apiKey: "", model: "m", displayName: "LM Studio")
+        await talk.ask("warmer", context: context(), endpoint: lmStudio)?.value
+        XCTAssertEqual(calls, 1)
+        guard case .failed = talk.phase else { return XCTFail("\(talk.phase)") }
+    }
 }

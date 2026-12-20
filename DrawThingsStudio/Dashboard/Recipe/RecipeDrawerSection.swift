@@ -153,6 +153,8 @@ struct RecipeDrawerSection: View {
                     dropEmptyText(item)
                 }
             })
+        // Talk to the studio changed it, and it still holds that value.
+        let talked = TalkMarks.shared.isMarked(item.id, in: current)
         return Button {
             isOpen.wrappedValue = true
         } label: {
@@ -166,13 +168,17 @@ struct RecipeDrawerSection: View {
                 .background(emphasized ? DashboardDS.brassSubtle : Color.clear,
                             in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(emphasized ? DashboardDS.brassDim : DashboardDS.border2, lineWidth: 1))
+                    .strokeBorder(talked ? DashboardDS.orange
+                                  : emphasized ? DashboardDS.brassDim : DashboardDS.border2,
+                                  lineWidth: talked ? 1.5 : 1))
                 .contentShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
-        .help("\(item.label): \(item.value(current)). Recommended: \(item.value(baseline.state))")
+        .help("\(item.label): \(item.value(current)). Recommended: \(item.value(baseline.state))"
+              + (talked ? ". Changed by Talk." : ""))
         .accessibilityLabel("\(item.label), \(item.value(current))")
-        .accessibilityValue(emphasized ? "differs from recommended \(item.value(baseline.state))" : "at recommended")
+        .accessibilityValue((emphasized ? "differs from recommended \(item.value(baseline.state))" : "at recommended")
+                            + (talked ? ", changed by Talk" : ""))
         .accessibilityHint(item.section.map {
             "Shows the recommended value, a quick edit, and a way to the \($0.title) section"
         } ?? "Shows the recommended value, a quick edit, and Remove")

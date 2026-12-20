@@ -30,6 +30,7 @@ enum HelpTopicID {
     static let storyFlow       = "storyflow"
     static let storyStudio     = "story-studio"
     static let troubleshooting = "troubleshooting"
+    static let talk            = "talk"
 }
 
 /// The Help window's scene id (see TanqueStudioApp).
@@ -63,6 +64,7 @@ enum HelpLibrary {
         HelpTopicID.storyFlow,
         HelpTopicID.storyStudio,
         HelpTopicID.troubleshooting,
+        HelpTopicID.talk,
     ]
 
     static let topics: [HelpTopic] = loadTopics()

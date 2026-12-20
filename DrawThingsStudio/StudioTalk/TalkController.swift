@@ -14,6 +14,10 @@ import Foundation
 @Observable
 final class TalkController {
 
+    /// The bar's controller. Lives past Focus Room's view, as Assist's does, so a request
+    /// still running when you leave Generate is there when you come back.
+    static let shared = TalkController()
+
     /// Which LLM to ask: the live LLM settings, and what to call them in an error.
     struct Endpoint {
         let provider: LLMProvider
@@ -43,6 +47,12 @@ final class TalkController {
         let provider: LLMProvider
         let apiKey: String
         let responseFormat: [String: Any]?
+
+        /// The same request with no `response_format`, for a server that refuses it.
+        func withoutResponseFormat() -> Request {
+            Request(systemPrompt: systemPrompt, input: input, model: model, baseURL: baseURL,
+                    provider: provider, apiKey: apiKey, responseFormat: nil)
+        }
     }
 
     /// A thinking model (qwen3-vl on an M4) spends 60–90 s reasoning before it answers,
@@ -70,6 +80,10 @@ final class TalkController {
     }
 
     private(set) var phase: Phase = .idle
+    /// Whether the canvas bar is showing.
+    var isOpen = false
+    /// When the request in flight began, for the bar's elapsed seconds.
+    private(set) var startedAt: Date?
 
     var isWorking: Bool { if case .working = phase { return true } else { return false } }
 
@@ -109,10 +123,13 @@ final class TalkController {
         generation += 1
         let run = generation
         phase = .working(instruction: text)
+        startedAt = Date()
 
         let task = Task { [weak self, send] in
             let outcome: Result<String, Error>
-            do { outcome = .success(try await send(request)) } catch { outcome = .failure(error) }
+            do {
+                outcome = .success(try await Self.sendAllowingNoJSONMode(request, send: send))
+            } catch { outcome = .failure(error) }
             guard let self, self.generation == run else { return }
             switch outcome {
             case .success(let reply):
@@ -134,6 +151,20 @@ final class TalkController {
         }
         runTask = task
         return task
+    }
+
+    /// Sends `request`; if it asked for JSON mode and the server answers 400, asks once
+    /// more without it. A preset labelled Ollama can point at another OpenAI-compatible
+    /// server ("Structured output is not supported"), and the system prompt already asks
+    /// for JSON, which the parser finds even inside prose.
+    static func sendAllowingNoJSONMode(_ request: Request,
+                                       send: (Request) async throws -> String) async throws -> String {
+        do {
+            return try await send(request)
+        } catch LLMError.httpError(400) where request.responseFormat != nil {
+            try Task.checkCancellation()
+            return try await send(request.withoutResponseFormat())
+        }
     }
 
     /// Cancels the request in flight. Shows nothing afterwards.
