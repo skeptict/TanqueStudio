@@ -30,6 +30,17 @@ final class StoryFlowInterrogateTests: XCTestCase {
         XCTAssertTrue(StoryFlowRunPreflight.nativelyExecuted.contains("interrogate"))
     }
 
+    /// A model its server says can't see would answer from the question alone, and that
+    /// answer would go into the prompt. Unknown (any non-Ollama server) still asks.
+    func testOnlyAModelKnownNotToSeeIsSkipped() {
+        let reason = StoryFlowEngine.interrogateSkipReason(seesImages: false, model: "llama3")
+        XCTAssertNotNil(reason)
+        XCTAssertTrue(reason?.contains("llama3") == true)
+        XCTAssertTrue(reason?.contains("skipped") == true)
+        XCTAssertNil(StoryFlowEngine.interrogateSkipReason(seesImages: true, model: "qwen3-vl"))
+        XCTAssertNil(StoryFlowEngine.interrogateSkipReason(seesImages: nil, model: "inkling"))
+    }
+
     func testTheSystemPromptAsksForTheBareAnswer() {
         let prompt = StoryFlowEngine.interrogateSystemPrompt
         XCTAssertTrue(prompt.contains("answer only"))

@@ -172,6 +172,10 @@ final class StoryFlowEngine {
 
     /// Current canvas image — set by generate and crop; used by crop, saveCanvas, clearCanvas.
     private var currentCanvasImage: NSImage?
+    /// What the LLM preset's server said about reading images, asked at the run's first
+    /// `interrogate` and kept for the run: a loop of them asks once. `.some(nil)` means
+    /// asked, and the server didn't say.
+    private var interrogateSeesImages: Bool??
 
     /// Viewport position for the next crop step.
     private var viewportPosition: CGPoint = .zero
@@ -196,6 +200,7 @@ final class StoryFlowEngine {
         savedCanvases = [:]
         lastGeneratedImage = nil
         currentCanvasImage = nil
+        interrogateSeesImages = nil
         viewportPosition = .zero
         viewportScale = 1.0
         activeMoodboard = []
@@ -511,6 +516,19 @@ final class StoryFlowEngine {
                 log("  ⚠ interrogate: nothing on the canvas to ask about — skipped")
                 return
             }
+            // A model that can't see answers anyway, from the question alone, and that
+            // invented answer would land in the render's prompt. Only Ollama says; any
+            // other server is asked as before.
+            let model = AppSettings.shared.llmModelName
+            if interrogateSeesImages == nil {
+                interrogateSeesImages = .some(await LLMService.seesImages(
+                    model: model, baseURL: AppSettings.shared.llmEffectiveBaseURL,
+                    provider: AppSettings.shared.llmProvider, apiKey: AppSettings.shared.llmAPIKey))
+            }
+            if let reason = Self.interrogateSkipReason(seesImages: interrogateSeesImages ?? nil, model: model) {
+                log("  ⚠ \(reason)")
+                return
+            }
             let raw = try await LLMService.runOperation(
                 systemPrompt: Self.interrogateSystemPrompt,
                 input: question,
@@ -815,6 +833,13 @@ final class StoryFlowEngine {
     /// A vision model reading an image takes 10–18 s on an M4, and a thinking one far
     /// longer; URLSession's 60 s default cut those off in Talk. Talk uses the same.
     static let interrogateTimeout: TimeInterval = 180
+
+    /// Why an `interrogate` step won't ask, or nil to ask: only when the server has said
+    /// the model can't read images. Unknown is asked, as before the check existed.
+    static func interrogateSkipReason(seesImages: Bool?, model: String) -> String? {
+        guard seesImages == false else { return nil }
+        return "interrogate: \u{201C}\(model)\u{201D} can\u{2019}t see images (its server says so), so it would answer without looking — skipped. Pick a vision model (qwen3-vl, gemma3, llava) in Settings ▸ LLM Assist."
+    }
 
     /// `concat + answer`, raw like the reference JS, with any `<think>` block and the
     /// answer's own surrounding whitespace removed. An empty answer leaves `concat` as is.
