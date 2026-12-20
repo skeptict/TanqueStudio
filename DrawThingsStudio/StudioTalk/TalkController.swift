@@ -27,6 +27,10 @@ final class TalkController {
         /// The preset's name, or "Ollama · host:port" for a hand-entered endpoint.
         let displayName: String
 
+        /// Which server and model this is: what a failure is "about". The key is left
+        /// out so it never sits in a view's change tracking.
+        var identity: String { "\(provider.rawValue)|\(baseURL)|\(model)" }
+
         @MainActor
         static func live() -> Endpoint {
             let settings = AppSettings.shared
@@ -87,6 +91,9 @@ final class TalkController {
 
     var isWorking: Bool { if case .working = phase { return true } else { return false } }
 
+    /// The endpoint the last ask went to, so a failure can be dropped once the user
+    /// points Talk somewhere else (Settings… and back) instead of naming the old model.
+    @ObservationIgnored private var askedEndpoint: String?
     @ObservationIgnored private var runTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private let send: (Request) async throws -> String
@@ -108,6 +115,7 @@ final class TalkController {
         let text = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         stop()
+        askedEndpoint = endpoint.identity
         guard !endpoint.model.trimmingCharacters(in: .whitespaces).isEmpty else {
             phase = .failed(Failure(message: "No LLM model is picked for \(endpoint.displayName). Choose one in Settings.",
                                     unreachable: true))
@@ -178,6 +186,13 @@ final class TalkController {
     /// Drops a proposal or error (Cancel, Esc, or after Apply).
     func dismiss() {
         stop()
+        phase = .idle
+    }
+
+    /// Drops a failure about some other server or model than `endpoint`: the user has
+    /// changed the LLM since, so the message no longer applies. A proposal is kept.
+    func dropFailure(unlessFor endpoint: Endpoint) {
+        guard case .failed = phase, askedEndpoint != endpoint.identity else { return }
         phase = .idle
     }
 

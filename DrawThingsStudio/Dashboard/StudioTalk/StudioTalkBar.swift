@@ -57,6 +57,8 @@ struct StudioTalkBar: View {
         .shadow(color: DashboardDS.text.opacity(0.12), radius: 10, y: 3)
         .padding(.horizontal, 24)
         .onAppear { fieldFocused = true }
+        // Back from Settings… with another model: the old error named the old one.
+        .onChange(of: endpoint.identity, initial: true) { talk.dropFailure(unlessFor: endpoint) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Talk to the studio")
     }
