@@ -253,6 +253,17 @@ final class StudioTalkTests: XCTestCase {
         XCTAssertEqual(listOnly.negativePrompt, "blurry, clutter")
     }
 
+    func testAFailureGoesOnceTheModelChangesButStaysForTheSameOne() async {
+        let talk = TalkController(send: { _ in throw LLMError.httpError(404) })
+        await talk.ask("warmer", context: context(), endpoint: endpoint)?.value
+        talk.dropFailure(unlessFor: endpoint)
+        guard case .failed = talk.phase else { return XCTFail("same endpoint: \(talk.phase)") }
+        let other = TalkController.Endpoint(provider: .ollama, baseURL: "http://localhost:11434",
+                                            apiKey: "", model: "qwen3-vl", displayName: "Home Ollama")
+        talk.dropFailure(unlessFor: other)
+        guard case .idle = talk.phase else { return XCTFail("other model: \(talk.phase)") }
+    }
+
     func testATimeoutIsSlowNotUnreachable() async {
         let talk = TalkController(send: { _ in throw URLError(.timedOut) })
         await talk.ask("warmer", context: context(), endpoint: endpoint)?.value

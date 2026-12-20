@@ -197,6 +197,11 @@ struct DashboardRootView: View {
             paletteBrowser.pendingExtraction = PaletteExtraction(image: image)
             navigate(to: .palettes)
         }
+        // "Settings…" in Assist's and Talk's can't-reach-the-LLM errors. Its listener
+        // lived in ContentView and went with it (fadc537), leaving both links dead.
+        .onReceive(NotificationCenter.default.publisher(for: .tanqueNavigateToSettings)) { _ in
+            navigate(to: .settings)
+        }
     }
 
     @ViewBuilder
