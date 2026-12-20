@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-order: 11
+order: 14
 ---
 
 # Troubleshooting

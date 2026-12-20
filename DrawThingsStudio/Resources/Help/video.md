@@ -1,6 +1,6 @@
 ---
 title: Video generations
-order: 6
+order: 8
 ---
 
 # Video generations

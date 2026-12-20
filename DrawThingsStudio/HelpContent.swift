@@ -21,6 +21,8 @@ struct HelpTopic: Identifiable, Hashable {
 enum HelpTopicID {
     static let connecting      = "connecting"
     static let generate        = "generate"
+    static let recipes         = "recipes"
+    static let commandBar      = "command-bar"
     static let canvas          = "canvas"
     static let presetsLoRAs    = "presets-loras"
     static let img2imgMoodboard = "img2img-moodboard"
@@ -29,6 +31,7 @@ enum HelpTopicID {
     static let styleBrowser    = "style-browser"
     static let storyFlow       = "storyflow"
     static let storyStudio     = "story-studio"
+    static let ledger          = "ledger"
     static let troubleshooting = "troubleshooting"
     static let talk            = "talk"
 }
@@ -55,6 +58,8 @@ enum HelpLibrary {
     static let topicSlugs = [
         HelpTopicID.connecting,
         HelpTopicID.generate,
+        HelpTopicID.recipes,
+        HelpTopicID.commandBar,
         HelpTopicID.canvas,
         HelpTopicID.presetsLoRAs,
         HelpTopicID.img2imgMoodboard,
@@ -63,6 +68,7 @@ enum HelpLibrary {
         HelpTopicID.styleBrowser,
         HelpTopicID.storyFlow,
         HelpTopicID.storyStudio,
+        HelpTopicID.ledger,
         HelpTopicID.troubleshooting,
         HelpTopicID.talk,
     ]

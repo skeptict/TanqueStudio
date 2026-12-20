@@ -1,6 +1,6 @@
 ---
 title: Style Browser
-order: 8
+order: 10
 ---
 
 # Style Browser

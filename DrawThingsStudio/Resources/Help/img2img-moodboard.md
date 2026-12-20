@@ -1,6 +1,6 @@
 ---
 title: img2img & Moodboard
-order: 5
+order: 7
 ---
 
 # img2img & Moodboard
@@ -17,6 +17,15 @@ Generates *from* a source image. Set the source in the **img2img** section of th
 - Color Draw's **Send to img2img** (flattened drawing).
 
 **Strength** controls how far the result may drift from the source: low values stay close, high values treat it as a loose suggestion. Clear the source with the × on its thumbnail.
+
+## Pattern source
+
+**Pattern…** in the *img2img & Moodboard* section makes a square or hexagonal star pattern at the canvas size, with a live preview, to use as the source.
+
+- Adjust the contact angle, repeats and line weight, and the ground and line colours. **Light** and **Dark** are presets.
+- **Use as Source** sets the pattern as the img2img source. If Strength is outside 0.85–0.90 it moves to 0.88 and says so, with **Revert**. Lower strengths copy the pattern; higher ones lose it.
+- The colours steer the material: a light ground tends to give a light render, a dark one a dark render.
+- Prompts for a flat, head-on surface — a wall panel, a tabletop — suit a pattern better than one seen in perspective, like a floor.
 
 ## Moodboard
 
