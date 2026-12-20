@@ -74,7 +74,9 @@ struct LLMService {
         baseURL: String,
         provider: LLMProvider,
         apiKey: String = "",
-        images: [NSImage] = []
+        images: [NSImage] = [],
+        responseFormat: [String: Any]? = nil,
+        timeout: TimeInterval? = nil
     ) async throws -> String {
         return try await chat(
             system: systemPrompt,
@@ -83,7 +85,9 @@ struct LLMService {
             baseURL: baseURL,
             provider: provider,
             apiKey: apiKey,
-            images: images
+            images: images,
+            responseFormat: responseFormat,
+            timeout: timeout
         )
     }
 
@@ -156,11 +160,11 @@ struct LLMService {
 
     // MARK: - Private
 
-    private static func chat(system: String, user: String, model: String, baseURL: String, provider: LLMProvider, apiKey: String = "", images: [NSImage] = []) async throws -> String {
+    private static func chat(system: String, user: String, model: String, baseURL: String, provider: LLMProvider, apiKey: String = "", images: [NSImage] = [], responseFormat: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> String {
         let urlString = normalizedURL(baseURL, path: "v1/chat/completions", provider: provider)
         guard let url = URL(string: urlString) else { throw LLMError.invalidURL }
 
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": model,
             "messages": [
                 ["role": "system", "content": system],
@@ -168,7 +172,12 @@ struct LLMService {
             ],
             "stream": false
         ]
+        // Only for servers known to accept it (see `StudioTalk.responseFormat`); nil for
+        // Assist, so its requests are unchanged.
+        if let responseFormat { body["response_format"] = responseFormat }
         var request = URLRequest(url: url)
+        // Nil keeps URLSession's 60 s, as Assist always had.
+        if let timeout { request.timeoutInterval = timeout }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if !apiKey.isEmpty {
