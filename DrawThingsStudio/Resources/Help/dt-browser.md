@@ -1,6 +1,6 @@
 ---
 title: DT Project Browser
-order: 7
+order: 10
 ---
 
 # DT Project Browser
@@ -26,7 +26,9 @@ Three columns: project list, thumbnail grid, and a detail column for the selecte
 
 ## Sending to Generate
 
-**Send to Generate** applies the full stored config to the Generate pane: prompt, negative, model, dimensions, steps, text guidance (CFG), seed, sampler, seed mode, strength, shift, and LoRAs — and sets the thumbnail as the img2img source. From there, regenerate or riff.
+**Send to Generate** applies the full stored config to the Generate pane: prompt, negative, model, dimensions, steps, text guidance (CFG), seed, sampler, seed mode, strength, shift, and LoRAs — and sets the thumbnail as the img2img source. LoRAs the render didn't use are cleared, so none of yours carry over. From there, regenerate or riff.
+
+Generate then says what it replaced — **Replaced 7 settings from Project Browser** — with **Undo**, which puts back your settings, prompt, negative prompt and img2img source. **Edit ▸ Undo** (⌘Z) does the same after the toast has gone. See *Recipes, change list & Undo*.
 
 ## Exporting
 

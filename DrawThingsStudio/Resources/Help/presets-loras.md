@@ -1,6 +1,6 @@
 ---
 title: Presets, LoRAs & pasted configs
-order: 4
+order: 7
 ---
 
 # Presets, LoRAs & pasted configs
@@ -28,4 +28,6 @@ The **LoRAs** section lists the active LoRAs with per-LoRA weight sliders. The +
 **Actions → Paste Config from DT** accepts a config JSON copied from Draw Things (or written by hand) and applies it to the left panel. Two things make this more than a convenience:
 
 - Values are passed through **without clamping to Draw Things' client UI limits**. `{"numFrames":450}` really renders 450 frames — the gRPC server accepts values the DT client's own sliders stop short of.
+- Pasted configs carry the settings added with **+ Parameter** too (CLIP Skip, TeaCache and the rest), and so does Copy Config for DT.
+- Pasting shows **This replaces N settings** first, with each old and new value, and **Undo** afterwards. Choose Config… → **Apply** works the same way. See *Recipes, change list & Undo*.
 - **Copy Config for DT** goes the other way: the current left-panel state as JSON, pasteable into Draw Things.

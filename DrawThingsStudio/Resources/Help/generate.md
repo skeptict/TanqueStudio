@@ -33,6 +33,7 @@ The 60 most recent gallery images, newest first. Click a cell to load the image 
 
 ## Settings drawer
 
+- **Recipe** — between *Assist* and *Model*: chips for each setting that differs from what Draw Things recommends for the model, your saved recipes, and **+ Parameter** for every other Draw Things setting. See *Recipes, change list & Undo*.
 - **Prompt / Negative prompt** — the two boxes at the top; drag their bottom edges to resize. **Assist** above them opens the drawer's *Assist* section to expand or enhance the prompt with your LLM (requires an LLM provider in Settings).
 - **Compose** — builds the prompt from sections (subject, lighting, style, what to avoid…), each with a **Library** menu of stock options. **Tags** joins them with commas, for SD 1.5 and SDXL; **Prose** has your LLM write them as sentences, for FLUX, Z Image, Qwen, Krea and video models. **Auto** picks one from the selected model. Sections marked negative build the negative prompt. **Apply** replaces the prompt rather than adding to it, and asks first if you've edited it since. The option lists are Markdown files you can edit — **Library → Open Library Folder**.
 - **Model** — the selected model is pinned at the top; search and pick from Draw Things' list below it. A model that isn't in that list is flagged, because Draw Things would render with a different one. With no list at all, check the connection (see *Connecting to Draw Things*). **Refiner** and **Refiner Start** sit at the bottom of the section.
@@ -49,12 +50,12 @@ The *Actions* section of the drawer works on the image on the canvas and the dra
 
 - **Save Image** — reads **Auto-saved** when renders are saved automatically (Settings); imported images still need saving.
 - **Copy Image** and **Extract Palette** (opens Palettes with the canvas image's colours).
-- **Copy Config for DT** / **Paste Config from DT** — exchange the drawer's settings with Draw Things through the clipboard, as the JSON Draw Things' own Copy/Paste Configuration uses. When the image on the canvas was made with different settings, an orange note says so and **Copy Image's Config** copies that image's settings instead.
+- **Copy Config for DT** / **Paste Config from DT** — exchange the drawer's settings with Draw Things through the clipboard, as the JSON Draw Things' own Copy/Paste Configuration uses. Paste shows what it will replace first, and can be undone. When the image on the canvas was made with different settings, an orange note says so and **Copy Image's Config** copies that image's settings instead.
 - **Copy CLI Command** — a `draw-things-cli` command for this prompt and settings: through Draw Things' server, with local models, or on Cloud Compute.
 - **Use as Story Studio Base…** — make these settings the base config of an existing Story Studio project, or start a new one with the canvas image as its cover.
-- **Send to Generate** — **Send All** (prompt and settings), **Send Prompt** or **Send Config** copy the canvas image's metadata into the drawer; Send All and Send Config also make it the img2img source. **Send to img2img** sets the canvas image as the img2img source; **Add to Moodboard** adds it to the moodboard.
+- **Send to Generate** — **Send All** (prompt and settings), **Send Prompt** or **Send Config** copy the canvas image's metadata into the drawer; Send All and Send Config also make it the img2img source. Each can be undone with the toast's **Undo** or **Edit ▸ Undo** (⌘Z). **Send to img2img** sets the canvas image as the img2img source; **Add to Moodboard** adds it to the moodboard.
 - With a video series selected: **Export Frames…**, **Export Movie…**, and **Score & Export Movie…** for a soundtrack from a loop or a YuE2 score (see *Video generations*).
 
 ## Status and messages
 
-There is no status bar. The connection badge in the top bar shows **connected**, **checking…** or **offline** and the Draw Things server in use — click it to switch server presets. When a render finishes, a toast in the bottom-right corner says **Generated** with the size and model; warnings appear there too.
+There is no status bar. While anything renders, the **activity strip** in the top bar shows what's running, what's queued and the time left (see *Render Ledger & activity strip*). **Do anything… ⌘K** beside it opens the command bar (see *⌘K command bar*). The connection badge in the top bar shows **connected**, **checking…** or **offline** and the Draw Things server in use — click it to switch server presets. When a render finishes, a toast in the bottom-right corner says **Generated** with the size and model; warnings appear there too.
