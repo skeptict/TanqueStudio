@@ -150,6 +150,24 @@ final class FilmFinishTests: XCTestCase {
         XCTAssertGreaterThan(min(centre.x, centre.y, centre.z), 0.95, "\(centre)")
     }
 
+    /// Export Halation PNG: full size, black where there is no glow, a red-orange
+    /// fringe beside the highlight, and none of the original image underneath.
+    func testHaloExportIsTheGlowAloneAtFullSize() throws {
+        let source = try XCTUnwrap(FilmFinishRenderer.context.createCGImage(brightSquare(), from: brightSquare().extent,
+                                                                           format: .RGBA8, colorSpace: sRGB))
+        let halo = try XCTUnwrap(FilmFinishRenderer.renderHalo(.default, cgImage: source))
+        XCTAssertEqual(halo.width, source.width)
+        XCTAssertEqual(halo.height, source.height)
+        let out = CIImage(cgImage: halo)
+        assertClose(pixel(out, 4, 4), SIMD3(0, 0, 0), tol: 0.02)
+        let edge = pixel(out, 128 - 24 - 3, 128)
+        XCTAssertGreaterThan(edge.x, 0.1, "expected glow beside the square, got \(edge)")
+        XCTAssertGreaterThan(edge.x, edge.z)
+        // The highlight itself is not copied into the layer as white.
+        let centre = pixel(out, 128, 128)
+        XCTAssertLessThan(min(centre.x, centre.y, centre.z), 0.95, "\(centre)")
+    }
+
     /// Radius is relative to the short side, so the same relative spot glows
     /// about the same at two resolutions (what lets the preview stand in for export).
     func testRadiusScalesWithResolution() {

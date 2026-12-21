@@ -76,7 +76,10 @@ struct FilmFinishLabView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Button("Open Image…") { pick([.png, .jpeg, .tiff, .heic]) { loadImage($0) } }
-                    Button("Export PNG…", action: export).disabled(sourceCG == nil)
+                    // Exports what the canvas shows: with "Show halation only" ticked,
+                    // the halation layer by itself.
+                    Button(exportsHalo ? "Export Halation PNG…" : "Export PNG…", action: export)
+                        .disabled(sourceCG == nil)
                 }
 
                 section("Halation", isOn: $halationOn) {
@@ -135,10 +138,40 @@ struct FilmFinishLabView: View {
 
     private func slider(_ label: String, _ value: Binding<Float>, _ range: ClosedRange<Float>,
                         format: String = "%.2f") -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack { Text(label); Spacer(); Text(String(format: format, value.wrappedValue)).monospacedDigit() }
+        // One arrow click moves the value by one unit in the last digit shown
+        // ("%.3f" → 0.001), like the arrows beside img2img's Strength.
+        let decimals = Int(format.filter(\.isNumber)) ?? 2
+        let step = Float(pow(10, -Double(decimals)))
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(label)
+                Spacer()
+                nudge(value, by: -step, in: range, symbol: "chevron.left", help: "Lower \(label.lowercased()) by \(String(format: format, step))")
+                Text(String(format: format, value.wrappedValue)).monospacedDigit()
+                nudge(value, by: step, in: range, symbol: "chevron.right", help: "Raise \(label.lowercased()) by \(String(format: format, step))")
+            }
             Slider(value: value, in: range)
         }
+    }
+
+    /// A small arrow that moves a slider's value by one step, rounded to that step and
+    /// clamped to its range. Matches `strengthNudge` in the Focus Room's img2img section.
+    private func nudge(_ value: Binding<Float>, by step: Float, in range: ClosedRange<Float>,
+                       symbol: String, help: String) -> some View {
+        let atEnd = step < 0 ? value.wrappedValue <= range.lowerBound : value.wrappedValue >= range.upperBound
+        return Button {
+            let next = ((value.wrappedValue + step) / abs(step)).rounded() * abs(step)
+            value.wrappedValue = min(range.upperBound, max(range.lowerBound, next))
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(DashboardDS.muted2)
+        .disabled(atEnd)
+        .help(help)
     }
 
     // MARK: Actions
@@ -188,16 +221,27 @@ struct FilmFinishLabView: View {
         }
     }
 
+    /// True while the canvas shows the halation layer on its own.
+    private var exportsHalo: Bool { haloOnly && halationOn }
+
     private func export() {
         guard let sourceCG, let sourceURL else { return }
+        let haloSettings = exportsHalo ? finish.halation : nil
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = sourceURL.deletingPathExtension().lastPathComponent + "-finished.png"
+        panel.nameFieldStringValue = sourceURL.deletingPathExtension().lastPathComponent
+            + (haloSettings != nil ? "-halation.png" : "-finished.png")
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         let finish = self.finish
         nonisolated(unsafe) let cg = sourceCG
         Task {
             let ok = await Task.detached(priority: .userInitiated) { () -> Bool in
+                if let haloSettings {
+                    // A layer, not a picture: no Draw Things metadata, so it never
+                    // opens as though it were the generation itself.
+                    guard let out = FilmFinishRenderer.renderHalo(haloSettings, cgImage: cg) else { return false }
+                    return FilmFinishRenderer.writePNG(out, to: dest)
+                }
                 guard let out = FilmFinishRenderer.render(finish, cgImage: cg) else { return false }
                 return FilmFinishRenderer.writePNG(out, to: dest, metadataFrom: sourceURL)
             }.value

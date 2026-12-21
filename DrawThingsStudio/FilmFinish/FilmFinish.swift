@@ -38,6 +38,13 @@ nonisolated enum FilmFinishRenderer {
         return context.createCGImage(output, from: output.extent, format: .RGBA8, colorSpace: sRGB)
     }
 
+    /// The halation layer on its own, at full size: the glow on black, no LUT. Meant
+    /// to be layered over the original in another app with Screen or Add.
+    static func renderHalo(_ settings: HalationSettings, cgImage: CGImage) -> CGImage? {
+        let output = HalationFilter.haloLayer(settings, for: CIImage(cgImage: cgImage))
+        return context.createCGImage(output, from: output.extent, format: .RGBA8, colorSpace: sRGB)
+    }
+
     /// Downscaled copy for interactive preview. Because the halation radius is
     /// relative to the short side, the preview matches the full-size export.
     static func previewSource(_ cgImage: CGImage, maxPixels: CGFloat = 1600) -> CIImage {
