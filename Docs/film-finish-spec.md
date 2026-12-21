@@ -1,6 +1,6 @@
 # Film Finish — halation + .cube LUT (prototype)
 
-**Status:** prototype on `feature/film-finish`, aimed at 0.9.67. Started 2026-11-23 (`e4a9f09`, written without a Mac); first built 2026-12-20 on main `e317e28`: compiles clean, all 16 `FilmFinishTests` pass, and halation was seen working in Labs → Film Finish.
+**Status:** phase 1 (halation + LUTs) ships in 0.9.67, from `feature/film-finish`. Started 2026-11-23 (`e4a9f09`, written without a Mac); first built 2026-12-20. Ned checked it in the app on 2026-12-20: halation and its slider arrows, LUT loading, Hold to see Before, Export PNG and Export Halation PNG. Defaults unchanged from this spec. 17 `FilmFinishTests`.
 
 ## Why
 
