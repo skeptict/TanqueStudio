@@ -11,22 +11,25 @@ import UniformTypeIdentifiers
 // judged on real renders.
 
 struct FilmFinishLabView: View {
-    @State private var sourceURL: URL?
-    @State private var sourceCG: CGImage?
-    @State private var previewInput: CIImage?
-    @State private var preview: NSImage?
+    /// Everything worth keeping (the image, the settings, the LUT) lives here, held by
+    /// DashboardRootView, so it survives switching Labs tabs or leaving Labs. Quitting
+    /// clears it. The properties below forward to it so the view reads as before.
+    @Bindable var session: FilmFinishSession
 
-    @State private var halationOn = true
-    @State private var halation = HalationSettings.default
-    @State private var tintColor = Color(.sRGB, red: 1.0, green: 0.55, blue: 0.3)
-    @State private var haloOnly = false
-
-    @State private var lut: CubeLUT?
-    @State private var lutName: String?
-    @State private var lutStrength: Float = 1
+    private var sourceURL: URL? { get { session.sourceURL } nonmutating set { session.sourceURL = newValue } }
+    private var sourceCG: CGImage? { get { session.sourceCG } nonmutating set { session.sourceCG = newValue } }
+    private var previewInput: CIImage? { get { session.previewInput } nonmutating set { session.previewInput = newValue } }
+    private var preview: NSImage? { get { session.preview } nonmutating set { session.preview = newValue } }
+    private var halationOn: Bool { get { session.halationOn } nonmutating set { session.halationOn = newValue } }
+    private var halation: HalationSettings { get { session.halation } nonmutating set { session.halation = newValue } }
+    private var tintColor: Color { get { session.tintColor } nonmutating set { session.tintColor = newValue } }
+    private var haloOnly: Bool { get { session.haloOnly } nonmutating set { session.haloOnly = newValue } }
+    private var lut: CubeLUT? { get { session.lut } nonmutating set { session.lut = newValue } }
+    private var lutName: String? { get { session.lutName } nonmutating set { session.lutName = newValue } }
+    private var lutStrength: Float { get { session.lutStrength } nonmutating set { session.lutStrength = newValue } }
+    private var message: String? { get { session.message } nonmutating set { session.message = newValue } }
 
     @State private var showBefore = false
-    @State private var message: String?
     @State private var renderTask: Task<Void, Never>?
 
     private var finish: FilmFinish {
@@ -82,18 +85,18 @@ struct FilmFinishLabView: View {
                         .disabled(sourceCG == nil)
                 }
 
-                section("Halation", isOn: $halationOn) {
-                    slider("Threshold", $halation.threshold, 0.05...1.5)
-                    slider("Softness", $halation.softness, 0...1)
-                    slider("Radius", $halation.radius, 0.001...0.05, format: "%.3f")
-                    slider("Strength", $halation.strength, 0...2)
-                    slider("Core protection", $halation.coreProtection, 0...1)
-                    ColorPicker("Tint", selection: $tintColor, supportsOpacity: false)
-                    Picker("Blend", selection: $halation.blend) {
+                section("Halation", isOn: $session.halationOn) {
+                    slider("Threshold", $session.halation.threshold, 0.05...1.5)
+                    slider("Softness", $session.halation.softness, 0...1)
+                    slider("Radius", $session.halation.radius, 0.001...0.05, format: "%.3f")
+                    slider("Strength", $session.halation.strength, 0...2)
+                    slider("Core protection", $session.halation.coreProtection, 0...1)
+                    ColorPicker("Tint", selection: $session.tintColor, supportsOpacity: false)
+                    Picker("Blend", selection: $session.halation.blend) {
                         ForEach(HalationSettings.Blend.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    Toggle("Show halation only", isOn: $haloOnly)
+                    Toggle("Show halation only", isOn: $session.haloOnly)
                     Button("Reset halation") {
                         halation = .default
                         tintColor = Color(.sRGB, red: 1.0, green: 0.55, blue: 0.3)
@@ -109,7 +112,7 @@ struct FilmFinishLabView: View {
                         if lut != nil { Button("Clear") { lut = nil; lutName = nil } }
                     }
                     Text(lutName ?? "None").font(TanqueDS.Font.mono(11)).foregroundStyle(DashboardDS.muted2)
-                    if lut != nil { slider("Strength", $lutStrength, 0...1) }
+                    if lut != nil { slider("Strength", $session.lutStrength, 0...1) }
                 }
 
                 Button {} label: { Text("Hold to see Before").frame(maxWidth: .infinity) }
@@ -258,4 +261,22 @@ struct FilmFinishLabView: View {
         }
         return SIMD3(lin(ns.redComponent), lin(ns.greenComponent), lin(ns.blueComponent))
     }
+}
+
+/// Film Finish's working state, kept for as long as the app runs (see FilmFinishLabView).
+@MainActor
+@Observable
+final class FilmFinishSession {
+    var sourceURL: URL? = nil
+    var sourceCG: CGImage? = nil
+    var previewInput: CIImage? = nil
+    var preview: NSImage? = nil
+    var halationOn: Bool = true
+    var halation: HalationSettings = HalationSettings.default
+    var tintColor: Color = Color(.sRGB, red: 1.0, green: 0.55, blue: 0.3)
+    var haloOnly: Bool = false
+    var lut: CubeLUT? = nil
+    var lutName: String? = nil
+    var lutStrength: Float = 1
+    var message: String? = nil
 }

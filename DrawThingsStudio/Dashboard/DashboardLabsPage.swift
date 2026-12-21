@@ -18,6 +18,8 @@ struct DashboardLabsPage: View {
     /// Owned by DashboardRootView: this page is rebuilt every time Labs is
     /// entered, and a running queue has to outlive that.
     let renderQueue: RenderQueueController
+    /// Film Finish's image and settings, held above this page so they survive leaving it.
+    let filmFinish: FilmFinishSession
     /// Held by DashboardRootView so Labs reopens on the tab it was left on —
     /// this page itself is rebuilt on every visit.
     @Binding var selectedTab: LabsTab
@@ -99,7 +101,7 @@ struct DashboardLabsPage: View {
                 case .ledger:
                     RenderLedgerView(onGoTo: goTo, onSendToGenerate: sendToGenerate)
                 case .filmFinish:
-                    FilmFinishLabView()
+                    FilmFinishLabView(session: filmFinish)
                 }
             }
         }
