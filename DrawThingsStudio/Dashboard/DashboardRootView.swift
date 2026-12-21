@@ -58,6 +58,9 @@ struct DashboardRootView: View {
     /// Here for the same reason: an Assist run keeps going after leaving Generate.
     @State private var assist = AssistController()
     @State private var renderQueue = RenderQueueController()
+    /// Held here, like the Palettes and Render Queue controllers, so Film Finish keeps its
+    /// image and settings when you switch Labs tabs or leave Labs.
+    @State private var filmFinish = FilmFinishSession()
     @State private var labsTab: DashboardLabsPage.LabsTab = .storyFlow
     // Deliberately nil until .task below: DTProjectBrowserViewModel's init()
     // synchronously enumerates + stats every bookmarked project folder
@@ -244,6 +247,7 @@ struct DashboardRootView: View {
                                   navigate(to: .styleBrowser)
                               },
                               renderQueue: renderQueue,
+                              filmFinish: filmFinish,
                               selectedTab: $labsTab,
                               onNavigate: { navigate(to: $0) })
         case .settings:
