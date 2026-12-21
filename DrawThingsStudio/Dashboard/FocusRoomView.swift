@@ -86,7 +86,7 @@ struct FocusRoomView: View {
             // GenerateView's errorBanner — neither this fork nor Command Deck
             // surfaced vm.errorMessage anywhere until now.
             if let error = vm.errorMessage {
-                errorBanner(error)
+                CanvasErrorBanner(message: error) { vm.errorMessage = nil }
             }
 
             // Frame scrubber — a video series is selected (view mode only).
@@ -111,7 +111,7 @@ struct FocusRoomView: View {
             if vm.canvasMode == .crop { cropControls }
             if vm.canvasMode == .colorDraw { colorDrawControls }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .canvasDoesNotSizeWindow()
         .contentShape(Rectangle())
         .overlay {
             if isDropTargeted {
@@ -447,32 +447,6 @@ struct FocusRoomView: View {
             .padding(12)
             .dashboardSurface(cornerRadius: 12)
             .padding(.bottom, 16)
-        }
-    }
-
-    private func errorBanner(_ message: String) -> some View {
-        VStack {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(DashboardDS.orange)
-                Text(message)
-                    .font(TanqueDS.Font.mono(11.5))
-                    .foregroundStyle(DashboardDS.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Button { vm.errorMessage = nil } label: {
-                    Image(systemName: "xmark").font(.caption)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(DashboardDS.muted2)
-            }
-            .padding(12)
-            .frame(maxWidth: 420)
-            .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DashboardDS.border2, lineWidth: 1))
-            .shadow(color: .black.opacity(0.1), radius: 8, y: 3)
-            .padding()
-            Spacer()
         }
     }
 
@@ -849,5 +823,64 @@ struct FocusRoomView: View {
         removeFile(at: tsImage.filePath)
         modelContext.delete(tsImage)
         try? modelContext.save()
+    }
+}
+
+extension View {
+    /// Fills the space offered, and reports a minimum size of zero.
+    ///
+    /// The main window takes its minimum size from its content
+    /// (`.windowResizability(.contentMinSize)`), so anything on the canvas that grows as
+    /// its width shrinks (wrapping text in the error banner or the Talk bar) can push the
+    /// window past the screen. On the Intel iMac, a missing image's error did exactly that.
+    /// The canvas never needs a minimum of its own: it fills what the side columns leave.
+    func canvasDoesNotSizeWindow() -> some View {
+        frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+    }
+}
+
+/// The canvas's error message, at the top of the Focus Room.
+///
+/// Its height must not depend on the width it is offered. The main window uses
+/// `.windowResizability(.contentMinSize)`, so this view's *minimum* height becomes the
+/// window's. Text set to grow vertically (`fixedSize(horizontal: false, vertical: true)`)
+/// reports one character per line at a near-zero width: a missing file's path measured
+/// 2,640 points tall, and on the Intel iMac the window grew past the bottom of the
+/// screen. Three lines, cut in the middle, keep it near 80 points at any width; the
+/// tooltip carries the whole message.
+struct CanvasErrorBanner: View {
+    let message: String
+    let onDismiss: () -> Void
+
+    /// Lines shown before the middle of the message is cut.
+    static let maxLines = 3
+
+    var body: some View {
+        VStack {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(DashboardDS.orange)
+                Text(message)
+                    .font(TanqueDS.Font.mono(11.5))
+                    .foregroundStyle(DashboardDS.text)
+                    .lineLimit(Self.maxLines)
+                    .truncationMode(.middle)
+                    .help(message)
+                Spacer(minLength: 8)
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark").font(.caption)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(DashboardDS.muted2)
+                .accessibilityLabel("Dismiss error")
+            }
+            .padding(12)
+            .frame(maxWidth: 420)
+            .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DashboardDS.border2, lineWidth: 1))
+            .shadow(color: .black.opacity(0.1), radius: 8, y: 3)
+            .padding()
+            Spacer()
+        }
     }
 }
