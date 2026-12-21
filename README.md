@@ -20,8 +20,8 @@ The app opens on a **Dashboard** home screen rather than dropping straight into 
 
 - **Continue card** — resume the last in-progress session with one click
 - **System card** — live Draw Things connection, LLM Assist status, storage used
-- **Quick Start** — preset prompts/models that jump straight into a fresh session
-- **Recent Generations** strip and **Projects** / **Labs** mini-lists
+- **Features** and **Labs** panels — one click to Project Browser, Style Browser, Palettes, and each Labs tool
+- **Recent Generations** strip and a **Projects** mini-list
 - A persistent top nav (**Generate** · **Project Browser** · **Style Browser** · **Palettes** · **Labs** · **Settings**) reachable from every screen, not just from the Dashboard. A small dot beside **Generate** or **Style Browser** means work is still running there — an Assist request, or a style batch
 
 Opening a session (or clicking any image) enters a **Focus Room**: a full-bleed canvas + filmstrip below it, with all generation controls tucked into a single collapsible drawer on the right (Prompt, Assist, then Model, LoRAs, Canvas Size, Parameters, Hires Fix and Tiling in the order Draw Things' own settings sidebar uses, then img2img & Moodboard and Actions) instead of stacked side panels. The feature set is the same one detailed below — same `GenerateViewModel`, same gRPC transport — just delivered through the drawer instead of dedicated left/right panels.
@@ -201,7 +201,7 @@ Batch rendering across a matrix of prompts, models, LoRAs, and settings — the 
 4. **Configure connection** via **Settings** in the top nav → Draw Things Connection  
    Default: `localhost:7859` (gRPC)
 5. **Test Connection** to verify connectivity
-6. Pick a **Quick Start** preset (or the **Continue** card to resume a prior session) to enter a Focus Room, type a prompt, and click **Generate**
+6. Click **Generate** in the top nav (or the **Continue** card to resume a prior session) to enter a Focus Room, type a prompt, and click **Generate**
 
 ### For Assist tab features (optional)
 
@@ -239,7 +239,7 @@ DrawThingsStudio/
 ├── Dashboard (default navigation as of v0.9.25)
 │   ├── DashboardRootView.swift        # WindowGroup root: mode switch (dashboard/focus/projects/styleBrowser/labs/settings)
 │   ├── DashboardTopBar.swift          # Wordmark, breadcrumb, persistent nav with a running-work dot
-│   ├── DashboardHomeView.swift        # Continue/System/Quick Start/Recent Generations/Projects+Labs cards
+│   ├── DashboardHomeView.swift        # Continue/System/Features/Labs/Recent Generations/Projects cards
 │   ├── FocusRoomView.swift            # Full-bleed canvas + filmstrip; Paint/Crop/Color-Draw edit modes, scrubber
 │   ├── DashboardFocusPanels.swift     # Focus Room's accordion drawer (Prompt/Assist/Model/Parameters/LoRAs/img2img/Actions)
 │   ├── DashboardLabsPage.swift        # Labs pill-tabs (StoryFlow / Cast & Staging / Story Studio / Render Queue)
@@ -352,6 +352,8 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 
 ### Completed
 
+- [x] **Dashboard: a panel for every Labs tool** — 0.9.68. One tile per Labs tab (StoryFlow, Cast & Staging, Story Studio, Render Queue, Library, Writing Desk, Ledger, Film Finish), each opening its own tab; Palettes added to Features. Quick Start's four preset panels and the bottom Labs card are gone.
+- [x] **Film Finish keeps its work** — 0.9.68. The image, settings and LUT survive switching Labs tabs or sections (held by the window, like the Palettes filters); quitting clears them.
 - [x] **Film Finish** — 0.9.67. Labs → Film Finish (and a Dashboard tile) finishes a copy of an image, applied last, after any edit-model pass (edit models like Klein, Qwen Image and Fibo strip film character). **Halation**: highlight bloom with a red-orange fringe, with threshold, softness, radius (relative to image size, so the preview matches the export), strength, core protection, tint and Screen/Add blend, each slider with step arrows. **LUTs**: 3D `.cube` files, looked up in sRGB, with their own strength. Hold to see Before; Export PNG keeps a render's Draw Things metadata; with Show halation only, Export Halation PNG saves the glow on black for layering elsewhere. Help topic added. Later: grain, glow, vignette, saved looks applied across a batch, and storing a finish on each image. Spec: `Docs/film-finish-spec.md`
 - [x] **A missing image's error no longer grows the window** — 0.9.67. On an Intel iMac, clicking a gallery thumbnail whose file was deleted pushed the window past the bottom of the screen: the error's long path, wrapping at a near-zero width, set the window's minimum height. The Generate canvas now never sets the window's size, and the error shows three lines with the middle of the path cut. Confirmed on the iMac.
 - [x] **Talk sees the render** — 0.9.66. An eye in the Talk bar sends the image on the canvas (or the video frame on screen) with your words, so "less busy" or "fix the lighting" is judged against the actual picture; a thumbnail shows exactly what goes, and an **improve this?** chip asks for suggestions. Off by default, per session, because it needs a vision model (qwen3-vl, gemma3, llava), takes longer, and some vision models refuse adult content. With an Ollama preset Talk asks the server whether the model can see images (`/api/show` capabilities) and greys the eye out if not; elsewhere a model that refuses the image gets **Ask without the image**. Design: `Docs/talk-sees-render-design.md`
