@@ -1,42 +1,12 @@
 import SwiftUI
 import SwiftData
 
-// MARK: - Quick Start presets
-//
-// TODO: confirm final wording with Ned — these 4 presets (name, description,
-// and prompt text) are placeholder copy for the spike, not signed off. Named
-// per design_handoff_layout_forks/README.md's Fork 4 spec (Portrait /
-// Landscape / Product Shot / Concept Art); prompt text is a reasonable
-// starting point so the interaction is testable, not final marketing copy.
-
-private struct QuickStartPreset: Identifiable {
-    let id = UUID()
-    let name: String
-    let description: String
-    let prompt: String
-    let aspect: (w: Int, h: Int)
-    let swatch: (String, String)
-}
-
-private let quickStarts: [QuickStartPreset] = [
-    .init(name: "Portrait", description: "Studio lighting, 85mm",
-          prompt: "studio portrait, softbox lighting, 85mm lens, shallow depth of field",
-          aspect: (3, 4), swatch: ("#d9c9a8", "#8b4a25")),
-    .init(name: "Landscape", description: "Golden hour, wide",
-          prompt: "wide landscape at golden hour, dramatic sky, cinematic",
-          aspect: (16, 9), swatch: ("#c9d9c0", "#3f8a5c")),
-    .init(name: "Product Shot", description: "Clean, softbox",
-          prompt: "product photography on seamless white background, softbox lighting, sharp focus",
-          aspect: (1, 1), swatch: ("#d0d0d8", "#5c5c78")),
-    .init(name: "Concept Art", description: "Painterly, dramatic",
-          prompt: "painterly concept art, dramatic lighting, detailed environment",
-          aspect: (4, 3), swatch: ("#d9b9a8", "#b5453f")),
-]
-
 // MARK: - Feature tiles
 //
-// One entry per tile. A Labs tile is shown only where its tab is offered
-// (`LabsTab.available`), so Writing Desk disappears on macOS 14 with its tab.
+// One entry per tile: Features for the top-bar sections, Labs for each Labs tab.
+// A Labs tile is shown only where its tab is offered (`LabsTab.available`), so
+// Writing Desk disappears on macOS 14 with its tab. (Quick Start's four preset
+// panels were removed in 0.9.68; Ned never used them.)
 
 private struct FeatureTile: Identifiable {
     enum Destination {
@@ -55,16 +25,32 @@ private let featureTiles: [FeatureTile] = [
           icon: "folder", destination: .mode(.projects)),
     .init(name: "Style Browser", description: "Render a prompt across styles",
           icon: "paintpalette", destination: .mode(.styleBrowser)),
+    .init(name: "Palettes", description: "Colour palettes from your images",
+          icon: "swatchpalette", destination: .mode(.palettes)),
+]
+
+/// One tile per Labs tab, in the tab bar's order, each opening its own tab.
+private let labsTiles: [FeatureTile] = [
+    .init(name: "StoryFlow", description: "Prompt workflows with steps and loops",
+          icon: "film.stack", destination: .labs(.storyFlow)),
+    .init(name: "Cast & Staging", description: "Cast tables for StoryFlow projects",
+          icon: "person.3", destination: .labs(.castStaging)),
+    .init(name: "Story Studio", description: "Scenes with consistent characters",
+          icon: "sparkles", destination: .labs(.storyStudio)),
+    .init(name: "Render Queue", description: "Expand a prompt into a batch of renders",
+          icon: "list.bullet.rectangle", destination: .labs(.renderQueue)),
+    .init(name: "Library", description: "Search your image folders",
+          icon: "photo.on.rectangle.angled", destination: .labs(.library)),
     .init(name: "Writing Desk", description: "Write in a 3D den",
           icon: "keyboard", destination: .labs(.writingDesk)),
+    .init(name: "Ledger", description: "Every render, with flags",
+          icon: "list.clipboard", destination: .labs(.ledger)),
     .init(name: "Film Finish", description: "Halation and LUTs",
           icon: "camera.filters", destination: .labs(.filmFinish)),
 ].filter { tile in
     if case .labs(let tab) = tile.destination { return DashboardLabsPage.LabsTab.available.contains(tab) }
     return true
 }
-
-// MARK: - Dashboard home
 
 struct DashboardHomeView: View {
     @Bindable var vm: GenerateViewModel
@@ -99,13 +85,13 @@ struct DashboardHomeView: View {
                 imageDropZone
 
                 VStack(alignment: .leading, spacing: 12) {
-                    DashboardCardLabel(text: "Quick Start")
-                    quickStartGrid
+                    DashboardCardLabel(text: "Features")
+                    tileGrid(featureTiles)
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
-                    DashboardCardLabel(text: "Features")
-                    featureGrid
+                    DashboardCardLabel(text: "Labs")
+                    tileGrid(labsTiles)
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -113,10 +99,7 @@ struct DashboardHomeView: View {
                     recentStrip
                 }
 
-                HStack(alignment: .top, spacing: 18) {
-                    projectsCard
-                    labsCard
-                }
+                projectsCard
             }
             .padding(EdgeInsets(top: 32, leading: 40, bottom: 60, trailing: 40))
             .frame(maxWidth: 1120)
@@ -259,9 +242,9 @@ struct DashboardHomeView: View {
 
     // MARK: Feature tiles
 
-    private var featureGrid: some View {
+    private func tileGrid(_ tiles: [FeatureTile]) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
-            ForEach(featureTiles) { tile in
+            ForEach(tiles) { tile in
                 Button {
                     switch tile.destination {
                     case .mode(let mode): onNavigate(mode)
@@ -289,37 +272,6 @@ struct DashboardHomeView: View {
                 }
                 .buttonStyle(.plain)
                 .help("\(tile.name) \u{2014} \(tile.description)")
-            }
-        }
-    }
-
-    // MARK: Quick Start
-
-    private var quickStartGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
-            ForEach(quickStarts) { preset in
-                Button {
-                    vm.prompt = preset.prompt
-                    vm.applyAspectRatio(w: preset.aspect.w, h: preset.aspect.h)
-                    onEnterFocus()
-                } label: {
-                    VStack(alignment: .leading, spacing: 10) {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(LinearGradient(colors: [Color(hex: preset.swatch.0), Color(hex: preset.swatch.1)],
-                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(height: 56)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(preset.name).font(TanqueDS.Font.monoSemiBold(12)).foregroundStyle(DashboardDS.text)
-                            Text(preset.description).font(.system(size: 11)).foregroundStyle(DashboardDS.muted)
-                        }
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(DashboardDS.border, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .help("\(preset.name) \u{2014} \(preset.description)")
             }
         }
     }
@@ -405,40 +357,5 @@ struct DashboardHomeView: View {
         }
         .dashboardCard()
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var labsCard: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            DashboardCardLabel(text: "Labs")
-            labsRow(icon: "film.stack", title: "StoryFlow")
-            labsRow(icon: "sparkles", title: "Story Studio")
-            Button("Open Labs") { onNavigate(.labs) }
-                .buttonStyle(DashboardGhostButtonStyle())
-                .padding(.top, 6)
-        }
-        .dashboardCard()
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func labsRow(icon: String, title: String) -> some View {
-        Button { onNavigate(.labs) } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8).fill(DashboardDS.brassSubtle)
-                    Image(systemName: icon).font(.system(size: 13)).foregroundStyle(DashboardDS.brass)
-                }
-                .frame(width: 30, height: 30)
-                HStack(spacing: 6) {
-                    Text(title).font(TanqueDS.Font.mono(12)).foregroundStyle(DashboardDS.text)
-                    DashboardLabsBadge()
-                }
-                Spacer()
-            }
-            .padding(.vertical, 8)
-        }
-        .buttonStyle(.dashboardPlain)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(DashboardDS.border).frame(height: 1)
-        }
     }
 }
