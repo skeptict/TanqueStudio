@@ -59,6 +59,10 @@ final class GenerateViewModel {
     // MARK: — Generation state
     var isGenerating: Bool = false
     var progress: GenerationProgress = .complete
+    /// Whether the last run put a new image on the canvas. False after a cancel, a failure, or
+    /// a result that went straight to the gallery: an image is showing then too, but not from
+    /// that run. What the "Generated" toast goes by.
+    var lastRunDelivered = false
     var errorMessage: String?
 
     /// Non-blocking warning surfaced as a toast by GenerateView (e.g. an imported
@@ -439,6 +443,7 @@ final class GenerateViewModel {
                 .compactMap { $0 }.joined(separator: " ")
         }
         errorMessage = nil
+        lastRunDelivered = false
         isGenerating = true
         progress = .starting
 
@@ -530,6 +535,7 @@ final class GenerateViewModel {
                             self.generatedImage = image     // canvas shows frame 0
                             self.currentMetadata = iterCfg.asPNGMetadata(prompt: capturedPrompt)
                             self.lastResolvedRender = (image, iterCfg)
+                            self.lastRunDelivered = true
                             self.currentImageSource = .generated
                             self.selectedRightTab = .metadata
                             self.seriesFrames = frames
@@ -553,6 +559,7 @@ final class GenerateViewModel {
                     self.generatedImage = image
                     self.currentMetadata = iterCfg.asPNGMetadata(prompt: capturedPrompt)
                     self.lastResolvedRender = (image, iterCfg)
+                    self.lastRunDelivered = true
                     self.currentImageSource = .generated
                     self.selectedRightTab = .metadata
                     if AppSettings.shared.autoSaveGenerated {
@@ -578,6 +585,7 @@ final class GenerateViewModel {
 
     func cancelGeneration() {
         generationTask?.cancel()
+        lastRunDelivered = false
         isGenerating = false
         progress = .complete
     }
@@ -890,6 +898,7 @@ final class GenerateViewModel {
         }
 
         errorMessage = nil
+        lastRunDelivered = false
         isGenerating = true
         progress = .starting
 
@@ -961,6 +970,7 @@ final class GenerateViewModel {
                 self.generatedImage = image
                 self.currentMetadata = resolved.asPNGMetadata(prompt: capturedPrompt)
                 self.lastResolvedRender = (image, resolved)
+                self.lastRunDelivered = true
                 self.currentImageSource = .generated
                 self.selectedRightTab = .metadata
                 if AppSettings.shared.autoSaveGenerated {
