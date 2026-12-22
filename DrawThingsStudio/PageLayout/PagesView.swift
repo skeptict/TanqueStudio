@@ -22,6 +22,9 @@ struct PagesView: View {
     @State private var dropMessage: String?
     @State private var showingExport = false
     @State private var mode: ChapterLayoutMode = .pages
+    @State private var lettering = false
+    @State private var selectedLetteringID: UUID?
+    @State private var letteringToDelete: LetteringItem?
 
     struct ReframeRequest: Identifiable {
         let panel: PagePanel
@@ -55,6 +58,10 @@ struct PagesView: View {
             VStack(spacing: 0) {
                 header
                 Rectangle().fill(TanqueDS.Color.surfaceBorder).frame(height: 1)
+                if lettering, let page = selectedPage, let geo = PageLayoutController.geometry(for: page, format: format) {
+                    letterBar(page: page, geometry: geo)
+                    Rectangle().fill(TanqueDS.Color.surfaceBorder).frame(height: 1)
+                }
                 canvas
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -75,7 +82,8 @@ struct PagesView: View {
             PageLayoutController.refreshAll(chapter, context: modelContext)
             if selectedPageID == nil { selectedPageID = pages.first?.id }
         }
-        .onChange(of: selectedPageID) { _, _ in selectedSlot = nil }
+        .onChange(of: selectedPageID) { _, _ in selectedSlot = nil; selectedLetteringID = nil }
+        .onChange(of: lettering) { _, _ in selectedLetteringID = nil }
         .sheet(isPresented: $showingPicker) {
             TemplatePickerSheet(format: format) { template in
                 let page = PageLayoutController.addPage(template, to: chapter, after: selectedPage, context: modelContext)
@@ -105,7 +113,19 @@ struct PagesView: View {
                 pageToDelete = nil
             }
         } message: { _ in
-            Text("This removes the page and its panel layout. Scenes and gallery images are kept. This cannot be undone.")
+            Text("This removes the page, its panel layout and its lettering. Scenes and gallery images are kept. This cannot be undone.")
+        }
+        .alert("Delete Lettering?", isPresented: Binding(
+            get: { letteringToDelete != nil }, set: { if !$0 { letteringToDelete = nil } }
+        ), presenting: letteringToDelete) { item in
+            Button("Cancel", role: .cancel) { letteringToDelete = nil }
+            Button("Delete", role: .destructive) {
+                if selectedLetteringID == item.id { selectedLetteringID = nil }
+                if let page = item.page { LetteringController.delete(item, from: page, context: modelContext) }
+                letteringToDelete = nil
+            }
+        } message: { item in
+            Text("This removes “\(item.text)”. This cannot be undone.")
         }
     }
 
@@ -197,7 +217,12 @@ struct PagesView: View {
             "\(p.slotID):\(p.sceneID?.uuidString ?? "-"):\(p.cropImageID?.uuidString ?? "-"):\(p.cropX),\(p.cropY),\(p.cropW)"
         }
         .sorted()
-        .joined(separator: "|") + page.templateID
+        .joined(separator: "|") + page.templateID + letteringKey(page)
+    }
+
+    private func letteringKey(_ page: StoryPage) -> String {
+        guard let geo = PageLayoutController.geometry(for: page, format: format), !page.lettering.isEmpty else { return "" }
+        return String(describing: LetteringController.compose(page, geometry: geo, style: .decode(project.letteringStyleJSON)))
     }
 
     private var pageActionBar: some View {
@@ -237,6 +262,8 @@ struct PagesView: View {
     private var header: some View {
         HStack(spacing: TanqueDS.Spacing.md) {
             ChapterLayoutModePicker(mode: $mode)
+            TanqueSegmented(selection: $lettering, options: [(false, "Layout"), (true, "Letter")])
+                .disabled(selectedPage == nil)
             if let page = selectedPage {
                 let numbers = PageLayoutController.pageNumbers(pages)
                 let range = numbers[page.id] ?? 1...1
@@ -281,12 +308,43 @@ struct PagesView: View {
         .background(TanqueDS.Color.surface1)
     }
 
+    private func letterBar(page: StoryPage, geometry: PageGeometry) -> some View {
+        HStack(spacing: TanqueDS.Spacing.md) {
+            Text("Add").foregroundStyle(TanqueDS.Color.textSecondary)
+            ForEach(LetteringKind.allCases) { kind in
+                Button {
+                    let item = LetteringController.add(kind, to: page, panel: selectedPanel, geometry: geometry,
+                                                       context: modelContext)
+                    selectedLetteringID = item.id
+                } label: {
+                    Label(kind.label, systemImage: kind.symbol).fixedSize()
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(TanqueDS.Color.brass)
+                .accessibilityLabel("Add \(kind.label)")
+            }
+            Text(selectedSlot.map { "to panel \($0)" } ?? "to the page")
+                .foregroundStyle(TanqueDS.Color.textMuted)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .font(TanqueDS.Font.bodySmall)
+        .padding(.horizontal, TanqueDS.Spacing.lg)
+        .padding(.vertical, TanqueDS.Spacing.sm)
+        .background(TanqueDS.Color.surface1)
+    }
+
     @ViewBuilder
     private var canvas: some View {
         if let page = selectedPage, let geo = PageLayoutController.geometry(for: page, format: format) {
             PageCanvasView(
                 page: page, geometry: geo, selectedSlot: selectedSlot, showGuides: showGuides,
-                onSelect: { slot in selectedSlot = slot },
+                letteringSelection: lettering ? $selectedLetteringID : nil,
+                onDeleteLettering: { letteringToDelete = $0 },
+                onSelect: { slot in
+                    selectedSlot = slot
+                    selectedLetteringID = nil
+                },
                 onDoubleClick: { slot in
                     selectedSlot = slot
                     beginReframe(page: page, slot: slot, geometry: geo)
@@ -382,7 +440,17 @@ struct PagesView: View {
 
     @ViewBuilder
     private var inspector: some View {
-        if let page = selectedPage, let slot = selectedSlot, let panel = page.panel(forSlot: slot),
+        if lettering, let page = selectedPage, let geo = PageLayoutController.geometry(for: page, format: format) {
+            if let item = page.lettering.first(where: { $0.id == selectedLetteringID }) {
+                LetteringInspectorView(item: item, page: page, project: project, geometry: geo, onDuplicate: {
+                    selectedLetteringID = LetteringController.duplicate(item, on: page, geometry: geo,
+                                                                        context: modelContext).id
+                }, onDelete: { letteringToDelete = item })
+                .id(item.id)
+            } else {
+                LetteringStyleInspectorView(page: page, project: project, geometry: geo)
+            }
+        } else if let page = selectedPage, let slot = selectedSlot, let panel = page.panel(forSlot: slot),
            let geo = PageLayoutController.geometry(for: page, format: format),
            let item = geo.panelRects.first(where: { $0.panel.id == slot }) {
             PanelInspectorView(panel: panel, chapter: chapter, project: project, geometry: geo, panelRect: item,

@@ -39,6 +39,8 @@ nonisolated struct ComposedCanvas: Sendable {
     var panels: [ComposedPanel]
     /// x of the fold, for splitting a spread into two pages.
     var foldX: CGFloat?
+    /// Drawn after panels and borders, back to front.
+    var lettering: [ComposedLettering] = []
 
     var pixelSize: (w: Int, h: Int) {
         (Int((size.width * scale).rounded()), Int((size.height * scale).rounded()))
@@ -164,6 +166,8 @@ nonisolated enum PageCompositor {
                 ctx.stroke(panel.rect.insetBy(dx: canvas.borderWidth / 2, dy: canvas.borderWidth / 2))
             }
         }
+
+        LetteringRenderer.draw(canvas.lettering, in: ctx)
     }
 
     // MARK: Scroll segments
@@ -205,13 +209,18 @@ nonisolated enum PageCompositor {
             q.rect = p.rect.offsetBy(dx: 0, dy: -range.lowerBound)
             return q
         }
+        out.lettering = canvas.lettering.compactMap { item in
+            let painted = LetteringRenderer.paintedRect(item)
+            guard painted.maxY > range.lowerBound, painted.minY < range.upperBound else { return nil }
+            return item.offsetBy(dx: 0, dy: -range.lowerBound)
+        }
         return out
     }
 
     // MARK: Single panels
 
     /// A canvas holding one panel alone, at the panel's on-page pixel size
-    /// (clipped to the trim), with no border.
+    /// (clipped to the trim), with no border and only its own lettering.
     static func panelCanvas(_ panel: ComposedPanel, from canvas: ComposedCanvas) -> ComposedCanvas {
         let visible = panel.rect.intersection(CGRect(origin: .zero, size: canvas.size))
         // Keep the crop's framing for the visible part of a bleeding panel.
@@ -228,6 +237,8 @@ nonisolated enum PageCompositor {
         p.crop = crop
         return ComposedCanvas(name: panel.name, size: visible.size, scale: canvas.scale,
                               pdfPointsPerUnit: canvas.pdfPointsPerUnit, borderWidth: 0,
-                              panels: [p], foldX: nil)
+                              panels: [p], foldX: nil,
+                              lettering: canvas.lettering.filter { $0.panelName == panel.name }
+                                  .map { $0.offsetBy(dx: -visible.minX, dy: -visible.minY) })
     }
 }

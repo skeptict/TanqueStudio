@@ -21,6 +21,9 @@ struct PageCanvasView: View {
     /// Thumbnails pass false: no hit testing, labels or drop targets.
     var interactive: Bool = true
     var imageMaxPixels: Int = 1600
+    /// Set in Letter mode: balloons take clicks, panels stop taking drops.
+    var letteringSelection: Binding<UUID?>? = nil
+    var onDeleteLettering: (LetteringItem) -> Void = { _ in }
     var onSelect: (String) -> Void = { _ in }
     var onDoubleClick: (String) -> Void = { _ in }
     var onDrop: ([URL], String) -> Bool = { _, _ in false }
@@ -64,6 +67,9 @@ struct PageCanvasView: View {
                         .frame(width: r.width, height: r.height)
                         .position(x: r.midX, y: r.midY)
                 }
+
+                LetteringLayerView(page: page, geometry: geometry, scale: scale, origin: origin,
+                                   selection: letteringSelection, onDelete: onDeleteLettering)
 
                 if showGuides {
                     guides(map: map, scale: scale)
@@ -121,7 +127,7 @@ struct PageCanvasView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Panel \(item.panel.id)")
         .accessibilityAddTraits(.isButton)
-        .modifier(PanelInteraction(enabled: interactive, slot: item.panel.id,
+        .modifier(PanelInteraction(enabled: interactive, letterMode: letteringSelection != nil, slot: item.panel.id,
                                    targetedSlot: $targetedSlot,
                                    onSelect: onSelect, onDoubleClick: onDoubleClick, onDrop: onDrop))
     }
@@ -185,6 +191,7 @@ struct PageCanvasView: View {
 /// non-interactive thumbnail path carries none of it.
 private struct PanelInteraction: ViewModifier {
     let enabled: Bool
+    let letterMode: Bool
     let slot: String
     @Binding var targetedSlot: String?
     let onSelect: (String) -> Void
@@ -192,7 +199,11 @@ private struct PanelInteraction: ViewModifier {
     let onDrop: ([URL], String) -> Bool
 
     func body(content: Content) -> some View {
-        if enabled {
+        if enabled && letterMode {
+            content
+                .onTapGesture { onSelect(slot) }
+                .accessibilityAction { onSelect(slot) }
+        } else if enabled {
             content
                 .onTapGesture(count: 2) { onDoubleClick(slot) }
                 .onTapGesture { onSelect(slot) }

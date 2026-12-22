@@ -63,6 +63,7 @@ struct PageExportOptions {
     var layout: PageExportLayout = .pages
     var splitSpreads = false
     var fileType: PageExportFileType = .png
+    var includeLettering = true
 }
 
 // MARK: - Planner
@@ -72,7 +73,8 @@ enum PageExportPlanner {
 
     /// A canvas for one page. Names are "ch01-p03" (or "ch01-p02-03" for a spread).
     static func canvas(for page: StoryPage, format: BookFormat, chapterNumber: Int,
-                       numbers: [UUID: ClosedRange<Int>], context: ModelContext) -> ComposedCanvas? {
+                       numbers: [UUID: ClosedRange<Int>], includeLettering: Bool = true,
+                       context: ModelContext) -> ComposedCanvas? {
         guard let geo = PageLayoutController.geometry(for: page, format: format) else { return nil }
         let range = numbers[page.id] ?? 1...1
         let stem = String(format: "ch%02d-p%02d", chapterNumber, range.lowerBound)
@@ -90,9 +92,13 @@ enum PageExportPlanner {
             panels.append(composed)
         }
         let border = format.borderWidth <= 0 ? 0 : (geo.isScroll ? format.borderWidth : format.borderWidth / 72)
+        let lettering = includeLettering
+            ? LetteringController.compose(page, geometry: geo, style: .decode(project?.letteringStyleJSON),
+                                          panelName: { "\(stem)-\($0)" })
+            : []
         return ComposedCanvas(name: stem, size: geo.trimSize, scale: geo.screenScale,
                               pdfPointsPerUnit: geo.isScroll ? 1 : 72, borderWidth: border,
-                              panels: panels, foldX: geo.foldX)
+                              panels: panels, foldX: geo.foldX, lettering: lettering)
     }
 
     /// Two single pages side by side.
@@ -105,6 +111,7 @@ enum PageExportPlanner {
             q.rect = p.rect.offsetBy(dx: left.size.width, dy: 0)
             return q
         }
+        out.lettering = left.lettering + right.lettering.map { $0.offsetBy(dx: left.size.width, dy: 0) }
         out.foldX = left.size.width
         return out
     }
@@ -114,6 +121,7 @@ enum PageExportPlanner {
         guard var out = canvases.first else { return nil }
         out.name = name
         out.panels = []
+        out.lettering = []
         out.foldX = nil
         var y: CGFloat = 0
         for (i, c) in canvases.enumerated() {
@@ -123,6 +131,7 @@ enum PageExportPlanner {
                 q.rect = p.rect.offsetBy(dx: 0, dy: y)
                 return q
             }
+            out.lettering += c.lettering.map { $0.offsetBy(dx: 0, dy: y) }
             y += c.size.height
         }
         out.size = CGSize(width: out.size.width, height: y)
@@ -150,7 +159,8 @@ enum PageExportPlanner {
                 break
             }
             let canvases = pages.compactMap {
-                canvas(for: $0, format: format, chapterNumber: chapterNumber, numbers: numbers, context: context)
+                canvas(for: $0, format: format, chapterNumber: chapterNumber, numbers: numbers,
+                       includeLettering: options.includeLettering, context: context)
             }
 
             switch options.layout {
@@ -161,7 +171,8 @@ enum PageExportPlanner {
             case .scroll:
                 let name = String(format: "ch%02d-scroll", chapterNumber)
                 if let col = column(canvases, gap: CGFloat(format.scrollGap), name: name) {
-                    let ranges = PageCompositor.scrollSegments(height: col.size.height, panels: col.panels.map(\.rect))
+                    let ranges = PageCompositor.scrollSegments(height: col.size.height, panels: col.panels.map(\.rect)
+                        + col.lettering.map(LetteringRenderer.paintedRect))
                     out += ranges.enumerated().map { i, r in
                         PageCompositor.segment(col, r, name: ranges.count == 1 ? name : "\(name)-\(i + 1)")
                     }
@@ -355,6 +366,12 @@ struct PageExportSheet: View {
                 TanqueSegmented(selection: $options.fileType, options: PageExportFileType.allCases.map { ($0, $0.label) })
             }
 
+            row("Lettering") {
+                Toggle("Include lettering", isOn: $options.includeLettering)
+                    .toggleStyle(.checkbox)
+                    .font(TanqueDS.Font.bodySmall)
+            }
+
             let canvases = preview
             Text(describe(canvases))
                 .font(TanqueDS.Font.bodySmall)
@@ -394,7 +411,7 @@ struct PageExportSheet: View {
             }
         }
         .padding(TanqueDS.Spacing.lg)
-        .frame(width: 520, height: 420)
+        .frame(width: 520, height: 450)
         .background(TanqueDS.Color.surface1)
         // System controls take their colours from the scheme, not from
         // TanqueDS; this sheet is painted dark, so tell them.

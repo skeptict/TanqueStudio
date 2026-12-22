@@ -324,6 +324,13 @@ enum PageLayoutController {
                 }
             }
         }
+        for chapter in project.chapters {
+            for page in chapter.pages {
+                if let template = swaps[page.id], let geo = geometry(for: page, format: old) {
+                    LetteringController.releaseLettering(on: page, keepingFirst: template.panels.count, geometry: geo)
+                }
+            }
+        }
         project.bookFormatJSON = format.json
         for chapter in project.chapters {
             for page in chapter.pages {

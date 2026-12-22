@@ -24,6 +24,8 @@ final class StoryProject {
     var modifiedAt: Date
     /// Page Layout book format (`BookFormat` as JSON). Nil = US comic, screen.
     var bookFormatJSON: String? = nil
+    /// Lettering defaults (`LetteringStyle` as JSON). Nil = the built-in style.
+    var letteringStyleJSON: String? = nil
 
     @Relationship(deleteRule: .cascade, inverse: \StoryCharacter.project)
     var characters: [StoryCharacter] = []

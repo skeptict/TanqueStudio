@@ -25,6 +25,9 @@ final class StoryPage {
     @Relationship(deleteRule: .cascade, inverse: \PagePanel.page)
     var panels: [PagePanel] = []
 
+    @Relationship(deleteRule: .cascade, inverse: \LetteringItem.page)
+    var lettering: [LetteringItem] = []
+
     init(template: PageTemplate, sortOrder: Int) {
         self.id = UUID()
         self.sortOrder = sortOrder
@@ -34,6 +37,8 @@ final class StoryPage {
     }
 
     var template: PageTemplate? { PageTemplate.decode(templateJSON) }
+
+    var readingLettering: [LetteringItem] { lettering.sorted { $0.readingOrder < $1.readingOrder } }
 
     func panel(forSlot slotID: String) -> PagePanel? {
         panels.first { $0.slotID == slotID }
