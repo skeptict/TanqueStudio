@@ -153,6 +153,15 @@ nonisolated struct RenderLedgerStore: Sendable {
         }
     }
 
+    /// Deletes every row and thumbnail. Both live in the ledger's own folder; saved
+    /// images are elsewhere and only pointed at, so they stay.
+    func clear() throws {
+        let fm = FileManager.default
+        for url in [fileURL, thumbsFolder] where fm.fileExists(atPath: url.path) {
+            try fm.removeItem(at: url)
+        }
+    }
+
     func thumbnailURL(_ name: String) -> URL {
         thumbsFolder.appendingPathComponent(name)
     }

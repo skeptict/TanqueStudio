@@ -15,6 +15,11 @@ import SwiftData
 struct GalleryTrayView: View {
     /// Nil when no panel is selected (click does nothing then; drag still works).
     let onPlace: ((TSImage) -> Void)?
+    /// The pages beside this tray may have shown what was deleted.
+    var onDeleted: () -> Void = {}
+
+    @Environment(\.modelContext) private var modelContext
+    @State private var deletion: GalleryDeletionRequest?
 
     @Query(sort: \TSImage.createdAt, order: .reverse) private var images: [TSImage]
 
@@ -37,6 +42,14 @@ struct GalleryTrayView: View {
         }
         .padding(TanqueDS.Spacing.md)
         .background(TanqueDS.Color.surface1)
+        .confirmsGalleryDeletion($deletion, onDeleted: onDeleted)
+    }
+
+    /// The whole clip when `image` is a frame of one, as in Generate's filmstrip.
+    private func ask(_ image: TSImage) {
+        let clip = image.batchID != nil && GalleryDeletion.isVideoFrame(image)
+            ? images.filter { $0.batchID == image.batchID } : []
+        deletion = clip.count > 1 ? .init(.clip, clip, context: modelContext) : .init(.image, [image], context: modelContext)
     }
 
     private func cell(_ image: TSImage) -> some View {
@@ -57,6 +70,10 @@ struct GalleryTrayView: View {
         }
         .buttonStyle(.plain)
         .draggable(URL(fileURLWithPath: image.filePath))
+        .contextMenu {
+            Button("Delete from Gallery…", role: .destructive) { ask(image) }
+        }
+        .accessibilityAction(named: "Delete from Gallery") { ask(image) }
         .accessibilityLabel("Gallery image \(image.createdAt.formatted(date: .abbreviated, time: .shortened))")
     }
 }

@@ -22,6 +22,17 @@ struct PagesView: View {
     @State private var dropMessage: String?
     @State private var showingExport = false
     @State private var mode: ChapterLayoutMode = .pages
+    @State private var lettering = false
+    @State private var selectedLetteringID: UUID?
+    @State private var letteringToDelete: LetteringItem?
+    @State private var panelToEmpty: PagePanel?
+    /// Goes up when gallery images are deleted here, so pages that showed one redraw.
+    @State private var galleryVersion = 0
+    @State private var takeToRemove: TakeRemoval?
+    @State private var showingScript = false
+    @State private var languageCode: String?
+    @State private var translating = false
+    @State private var painting: PaintRequest?
 
     struct ReframeRequest: Identifiable {
         let panel: PagePanel
@@ -31,9 +42,25 @@ struct PagesView: View {
         var id: UUID { panel.id }
     }
 
+    struct TakeRemoval {
+        let takeID: UUID
+        let scene: StoryScene
+    }
+
+    struct PaintRequest: Identifiable {
+        let panel: PagePanel
+        let page: StoryPage
+        let scene: StoryScene
+        let geometry: PageGeometry
+        var id: UUID { panel.id }
+    }
+
     private var format: BookFormat { BookFormat.decode(project.bookFormatJSON) }
     private var pages: [StoryPage] { chapter.sortedPages }
     private var selectedPage: StoryPage? { pages.first { $0.id == selectedPageID } }
+
+    /// Nil = the source language.
+    private var language: LetteringLanguage? { project.letteringLanguages.first { $0.code == languageCode } }
 
     var body: some View {
         Group {
@@ -55,6 +82,10 @@ struct PagesView: View {
             VStack(spacing: 0) {
                 header
                 Rectangle().fill(TanqueDS.Color.surfaceBorder).frame(height: 1)
+                if lettering, let page = selectedPage, let geo = PageLayoutController.geometry(for: page, format: format) {
+                    letterBar(page: page, geometry: geo)
+                    Rectangle().fill(TanqueDS.Color.surfaceBorder).frame(height: 1)
+                }
                 canvas
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -65,7 +96,7 @@ struct PagesView: View {
                 Rectangle().fill(TanqueDS.Color.surfaceBorder).frame(height: 1)
                 GalleryTrayView(onPlace: selectedPanel == nil ? nil : { image in
                     if let panel = selectedPanel { place(image, prompt: nil, title: nil, in: panel) }
-                })
+                }, onDeleted: { galleryVersion += 1 })
                 .frame(height: 230)
             }
             .frame(width: 270)
@@ -75,15 +106,28 @@ struct PagesView: View {
             PageLayoutController.refreshAll(chapter, context: modelContext)
             if selectedPageID == nil { selectedPageID = pages.first?.id }
         }
-        .onChange(of: selectedPageID) { _, _ in selectedSlot = nil }
+        .onChange(of: selectedPageID) { _, _ in selectedSlot = nil; selectedLetteringID = nil }
+        .onChange(of: lettering) { _, _ in selectedLetteringID = nil }
         .sheet(isPresented: $showingPicker) {
             TemplatePickerSheet(format: format) { template in
                 let page = PageLayoutController.addPage(template, to: chapter, after: selectedPage, context: modelContext)
                 selectedPageID = page.id
             }
         }
+        .sheet(isPresented: $showingScript) {
+            if let page = selectedPage, let geo = PageLayoutController.geometry(for: page, format: format) {
+                LetterFromScriptSheet(page: page, project: project, geometry: geo) { added in
+                    selectedLetteringID = added.count == 1 ? added.first?.id : nil
+                }
+            }
+        }
+        .sheet(item: $painting) { req in
+            PaintLetteringSheet(panel: req.panel, page: req.page, scene: req.scene, project: project,
+                                geometry: req.geometry, language: language, onShowLanguage: show)
+        }
         .sheet(isPresented: $showingExport) {
-            PageExportSheet(project: project, chapter: chapter, page: selectedPage)
+            PageExportSheet(project: project, chapter: chapter, page: selectedPage,
+                            startLanguage: language?.code)
         }
         .sheet(item: $reframing) { req in
             ReframeSheet(
@@ -105,8 +149,49 @@ struct PagesView: View {
                 pageToDelete = nil
             }
         } message: { _ in
-            Text("This removes the page and its panel layout. Scenes and gallery images are kept. This cannot be undone.")
+            Text("This removes the page, its panel layout and its lettering. Scenes and gallery images are kept. This cannot be undone.")
         }
+        .alert("Delete Lettering?", isPresented: Binding(
+            get: { letteringToDelete != nil }, set: { if !$0 { letteringToDelete = nil } }
+        ), presenting: letteringToDelete) { item in
+            Button("Cancel", role: .cancel) { letteringToDelete = nil }
+            Button("Delete", role: .destructive) {
+                if selectedLetteringID == item.id { selectedLetteringID = nil }
+                if let page = item.page { LetteringController.delete(item, from: page, context: modelContext) }
+                letteringToDelete = nil
+            }
+        } message: { item in
+            Text("This removes “\(item.text)”. This cannot be undone.")
+        }
+        .alert("Remove from Panel?", isPresented: Binding(
+            get: { panelToEmpty != nil }, set: { if !$0 { panelToEmpty = nil } }
+        ), presenting: panelToEmpty) { panel in
+            Button("Cancel", role: .cancel) { panelToEmpty = nil }
+            Button("Remove", role: .destructive) {
+                PageLayoutController.place(nil, in: panel, context: modelContext)
+                panelToEmpty = nil
+            }
+        } message: { panel in
+            Text("This empties panel \(panel.slotID) and forgets its framing. The scene stays in the outline and its images stay in your gallery.")
+        }
+        .alert("Remove Take?", isPresented: Binding(
+            get: { takeToRemove != nil }, set: { if !$0 { takeToRemove = nil } }
+        ), presenting: takeToRemove) { removal in
+            Button("Cancel", role: .cancel) { takeToRemove = nil }
+            Button("Remove", role: .destructive) {
+                PageLayoutController.removeTake(removal.takeID, from: removal.scene, context: modelContext)
+                takeToRemove = nil
+            }
+        } message: { removal in
+            Text(Self.removalMessage(removal))
+        }
+    }
+
+    private static func removalMessage(_ removal: TakeRemoval) -> String {
+        let scene = removal.scene.title.isEmpty ? "this scene" : "“\(removal.scene.title)”"
+        let painted = PageLayoutController.takesRemoved(with: removal.takeID, from: removal.scene).count - 1
+        let also = painted == 0 ? "" : painted == 1 ? " and the copy with lettering painted into it" : " and the \(painted) copies with lettering painted into them"
+        return "This removes the take\(also) from \(scene), on every page that uses it. Images stay in your gallery."
     }
 
     // MARK: Page list
@@ -164,7 +249,8 @@ struct PagesView: View {
         let label = range.count > 1 ? "\(range.lowerBound)–\(range.upperBound)" : "\(range.lowerBound)"
         return VStack(alignment: .leading, spacing: 3) {
             if let geo = PageLayoutController.geometry(for: page, format: format) {
-                PageCanvasView(page: page, geometry: geo, showGuides: false, interactive: false, imageMaxPixels: 320)
+                PageCanvasView(page: page, geometry: geo, showGuides: false, interactive: false, imageMaxPixels: 320,
+                               language: language)
                     .frame(height: page.isSpread ? 70 : 110)
                     // List rows are reused table cells and didn't redraw when a
                     // panel changed; keying on the contents forces it.
@@ -197,7 +283,13 @@ struct PagesView: View {
             "\(p.slotID):\(p.sceneID?.uuidString ?? "-"):\(p.cropImageID?.uuidString ?? "-"):\(p.cropX),\(p.cropY),\(p.cropW)"
         }
         .sorted()
-        .joined(separator: "|") + page.templateID
+        .joined(separator: "|") + page.templateID + (languageCode ?? "") + "#\(galleryVersion)" + letteringKey(page)
+    }
+
+    private func letteringKey(_ page: StoryPage) -> String {
+        guard let geo = PageLayoutController.geometry(for: page, format: format), !page.lettering.isEmpty else { return "" }
+        return String(describing: LetteringController.compose(page, geometry: geo, style: .decode(project.letteringStyleJSON),
+                                                              language: language))
     }
 
     private var pageActionBar: some View {
@@ -237,17 +329,20 @@ struct PagesView: View {
     private var header: some View {
         HStack(spacing: TanqueDS.Spacing.md) {
             ChapterLayoutModePicker(mode: $mode)
+            TanqueSegmented(selection: $lettering, options: [(false, "Layout"), (true, "Letter")])
+                .disabled(selectedPage == nil)
             if let page = selectedPage {
                 let numbers = PageLayoutController.pageNumbers(pages)
                 let range = numbers[page.id] ?? 1...1
                 Text(range.count > 1 ? "Pages \(range.lowerBound)–\(range.upperBound)" : "Page \(range.lowerBound)")
                     .font(TanqueDS.Font.bodyMedium)
                     .foregroundStyle(TanqueDS.Color.textPrimary)
+                    .lineLimit(1)
+                    .fixedSize()
                 Text("· \(page.template?.name ?? page.templateID)")
                     .font(TanqueDS.Font.body)
                     .foregroundStyle(TanqueDS.Color.textSecondary)
                     .lineLimit(1)
-                    .fixedSize()
             } else {
                 Text(chapter.title.isEmpty ? "Pages" : "\(chapter.title) · Pages")
                     .font(TanqueDS.Font.bodyMedium)
@@ -260,6 +355,8 @@ struct PagesView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(-1)
+            LetteringLanguageMenu(project: project, chapter: chapter, page: selectedPage, code: $languageCode,
+                                  translating: $translating)
             Toggle("Guides", isOn: $showGuides)
                 .toggleStyle(.checkbox)
                 .font(TanqueDS.Font.bodySmall)
@@ -281,17 +378,89 @@ struct PagesView: View {
         .background(TanqueDS.Color.surface1)
     }
 
+    /// Drops to icons when the labels don't fit, so it never widens the window's layout.
+    private func letterBar(page: StoryPage, geometry: PageGeometry) -> some View {
+        ViewThatFits(in: .horizontal) {
+            letterBarRow(page: page, geometry: geometry).labelStyle(.titleAndIcon)
+            letterBarRow(page: page, geometry: geometry).labelStyle(.iconOnly)
+        }
+        .font(TanqueDS.Font.bodySmall)
+        .padding(.horizontal, TanqueDS.Spacing.lg)
+        .padding(.vertical, TanqueDS.Spacing.sm)
+        .background(TanqueDS.Color.surface1)
+    }
+
+    private func letterBarRow(page: StoryPage, geometry: PageGeometry) -> some View {
+        HStack(spacing: TanqueDS.Spacing.md) {
+            Text("Add").foregroundStyle(TanqueDS.Color.textSecondary)
+            ForEach(LetteringKind.allCases) { kind in
+                Button {
+                    let item = LetteringController.add(kind, to: page, panel: selectedPanel, geometry: geometry,
+                                                       context: modelContext)
+                    selectedLetteringID = item.id
+                } label: {
+                    Label(kind.label, systemImage: kind.symbol).fixedSize()
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(TanqueDS.Color.brass)
+                .accessibilityLabel("Add \(kind.label)")
+                .help("Add \(kind.label)")
+            }
+            Text(selectedSlot.map { "to panel \($0)" } ?? "to the page")
+                .foregroundStyle(TanqueDS.Color.textMuted)
+                .lineLimit(1)
+                .fixedSize()
+            Spacer(minLength: 0)
+            let toPlace = page.readingLettering.filter(\.needsPlacing)
+            if !toPlace.isEmpty {
+                Button("\(toPlace.count) to place") {
+                    let current = toPlace.firstIndex { $0.id == selectedLetteringID }
+                    selectedLetteringID = toPlace[current.map { ($0 + 1) % toPlace.count } ?? 0].id
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(TanqueDS.Color.brass)
+                .fixedSize()
+                .help("Select the next balloon that still needs placing.")
+            }
+            Button { beginPainting(page: page, geometry: geometry) } label: {
+                Label("Paint…", systemImage: "paintbrush").fixedSize()
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(canPaint ? TanqueDS.Color.brass : TanqueDS.Color.textMuted)
+            .disabled(!canPaint)
+            .accessibilityLabel("Paint with Model…")
+            .help(canPaint ? "Paint with Model: have Draw Things paint this panel’s lettering into the art"
+                           : "Select a panel with a take to paint its lettering")
+            Button { showingScript = true } label: {
+                Label("From Script…", systemImage: "text.badge.plus").fixedSize()
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(TanqueDS.Color.brass)
+            .accessibilityLabel("From Script…")
+            .help("Letter from Script")
+        }
+    }
+
     @ViewBuilder
     private var canvas: some View {
         if let page = selectedPage, let geo = PageLayoutController.geometry(for: page, format: format) {
             PageCanvasView(
                 page: page, geometry: geo, selectedSlot: selectedSlot, showGuides: showGuides,
-                onSelect: { slot in selectedSlot = slot },
+                letteringSelection: lettering ? $selectedLetteringID : nil, language: language,
+                onDeleteLettering: { letteringToDelete = $0 },
+                onSelect: { slot in
+                    selectedSlot = slot
+                    selectedLetteringID = nil
+                },
                 onDoubleClick: { slot in
                     selectedSlot = slot
                     beginReframe(page: page, slot: slot, geometry: geo)
                 },
-                onDrop: { urls, slot in handleDrop(urls, slot: slot, page: page) }
+                onDrop: { urls, slot in handleDrop(urls, slot: slot, page: page) },
+                onRemove: { slot in
+                    selectedSlot = slot
+                    panelToEmpty = page.panel(forSlot: slot)
+                }
             )
             .id(page.id)
             .overlay(alignment: .bottom) {
@@ -373,20 +542,52 @@ struct PagesView: View {
     private func beginReframe(page: StoryPage, slot: String, geometry: PageGeometry) {
         guard let panel = page.panel(forSlot: slot),
               let item = geometry.panelRects.first(where: { $0.panel.id == slot }),
-              let take = PageLayoutController.take(for: panel, project: project, context: modelContext),
+              let take = PageLayoutController.take(for: panel, project: project, language: language, context: modelContext),
               let image = PageImageCache.shared.image(id: take.id, path: take.filePath, maxPixels: 2000) else { return }
         reframing = ReframeRequest(panel: panel, take: take, image: image, ratio: item.ratio)
+    }
+
+    private var canPaint: Bool {
+        PageLayoutController.scene(selectedPanel?.sceneID, in: project).flatMap(PageLayoutController.takeID) != nil
+    }
+
+    private func beginPainting(page: StoryPage, geometry: PageGeometry) {
+        guard let panel = selectedPanel, let scene = PageLayoutController.scene(panel.sceneID, in: project) else { return }
+        painting = PaintRequest(panel: panel, page: page, scene: scene, geometry: geometry)
+    }
+
+    /// Turn the page to `code`, so a painting just placed is the one on screen.
+    private func show(_ code: String) {
+        languageCode = code == project.letteringSourceLanguage ? nil : code
     }
 
     // MARK: Inspector
 
     @ViewBuilder
     private var inspector: some View {
-        if let page = selectedPage, let slot = selectedSlot, let panel = page.panel(forSlot: slot),
+        if lettering, let page = selectedPage, let geo = PageLayoutController.geometry(for: page, format: format) {
+            if let item = page.lettering.first(where: { $0.id == selectedLetteringID }), let language {
+                LetteringTranslationInspectorView(item: item, page: page, project: project, geometry: geo, language: language,
+                                                  onTranslate: { translating = true })
+                    .id("\(item.id) \(language.code)")
+            } else if let item = page.lettering.first(where: { $0.id == selectedLetteringID }) {
+                LetteringInspectorView(item: item, page: page, project: project, geometry: geo, onDuplicate: {
+                    selectedLetteringID = LetteringController.duplicate(item, on: page, geometry: geo,
+                                                                        context: modelContext).id
+                }, onDelete: { letteringToDelete = item })
+                .id(item.id)
+            } else {
+                LetteringStyleInspectorView(page: page, project: project, geometry: geo)
+            }
+        } else if let page = selectedPage, let slot = selectedSlot, let panel = page.panel(forSlot: slot),
            let geo = PageLayoutController.geometry(for: page, format: format),
            let item = geo.panelRects.first(where: { $0.panel.id == slot }) {
             PanelInspectorView(panel: panel, chapter: chapter, project: project, geometry: geo, panelRect: item,
-                               onReframe: { beginReframe(page: page, slot: slot, geometry: geo) })
+                               language: language, onShowLanguage: show,
+                               onReframe: { beginReframe(page: page, slot: slot, geometry: geo) },
+                               onPaint: { beginPainting(page: page, geometry: geo) },
+                               onRemove: { panelToEmpty = panel },
+                               onRemoveTake: { takeToRemove = TakeRemoval(takeID: $0, scene: $1) })
                 .id(panel.id)
         } else {
             VStack(alignment: .leading, spacing: 8) {
@@ -417,7 +618,12 @@ struct PanelInspectorView: View {
     let project: StoryProject
     let geometry: PageGeometry
     let panelRect: PageGeometry.PanelRect
+    var language: LetteringLanguage?
+    var onShowLanguage: (String) -> Void = { _ in }
     var onReframe: () -> Void = {}
+    var onPaint: () -> Void = {}
+    var onRemove: () -> Void = {}
+    var onRemoveTake: (UUID, StoryScene) -> Void = { _, _ in }
 
     @Environment(\.modelContext) private var modelContext
 
@@ -440,6 +646,15 @@ struct PanelInspectorView: View {
                         .buttonStyle(.borderless)
                         .foregroundStyle(TanqueDS.Color.brass)
                         .accessibilityLabel("Reframe Panel")
+                        Button {
+                            onPaint()
+                        } label: {
+                            Label("Paint with Model…", systemImage: "paintbrush")
+                                .font(TanqueDS.Font.bodyMedium)
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(TanqueDS.Color.brass)
+                        .help("Have Draw Things paint balloons, a sign or a sound effect into the art")
                     }
                 }
                 sizes
@@ -467,7 +682,7 @@ struct PanelInspectorView: View {
                 Divider()
                 Button("New Scene") { newScene() }
                 if panel.sceneID != nil {
-                    Button("Empty This Panel") { PageLayoutController.place(nil, in: panel, context: modelContext) }
+                    Button("Remove from Panel…", action: onRemove)
                 }
             } label: {
                 HStack {
@@ -507,7 +722,8 @@ struct PanelInspectorView: View {
     // MARK: Takes
 
     private func takes(_ scene: StoryScene) -> some View {
-        let current = PageLayoutController.takeID(for: scene)
+        let current = PaintedTakes.shownTakeID(scene, language: language?.code ?? project.letteringSourceLanguage)
+        let painted = Dictionary(scene.paintedLettering.map { ($0.takeID, $0) }) { first, _ in first }
         let ids = scene.variantImageIDs
         return VStack(alignment: .leading, spacing: 4) {
             Text(ids.isEmpty ? "Takes: none yet" : "Takes (\(ids.count))")
@@ -518,6 +734,7 @@ struct PanelInspectorView: View {
                     ForEach(Array(ids.enumerated()), id: \.element) { index, id in
                         Button {
                             PageLayoutController.setTake(id, for: scene, panel: panel, context: modelContext)
+                            if let painted = painted[id] { onShowLanguage(painted.language) }
                         } label: {
                             thumbnail(id)
                                 .frame(width: 52, height: 52)
@@ -525,15 +742,33 @@ struct PanelInspectorView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 3)
                                     .strokeBorder(id == current ? TanqueDS.Color.brass : TanqueDS.Color.surfaceBorder,
                                                   lineWidth: id == current ? 2 : 1))
+                                .overlay(alignment: .bottomTrailing) {
+                                    if let painted = painted[id] {
+                                        Text(painted.language.uppercased())
+                                            .font(TanqueDS.Font.badgeLabel)
+                                            .foregroundStyle(.black)
+                                            .padding(.horizontal, 3)
+                                            .background(TanqueDS.Color.brass)
+                                            .padding(3)
+                                    }
+                                }
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Take \(index + 1)\(id == current ? ", placed" : "")")
-                        .help(id == current ? "Placed take" : "Place this take")
+                        .accessibilityLabel("Take \(index + 1)\(paintedLabel(painted[id]))\(id == current ? ", placed" : "")")
+                        .help((id == current ? "Placed take" : "Place this take") + paintedLabel(painted[id]))
+                        .contextMenu {
+                            Button("Remove Take…", role: .destructive) { onRemoveTake(id, scene) }
+                        }
+                        .accessibilityAction(named: "Remove Take") { onRemoveTake(id, scene) }
                     }
                 }
             }
         }
+    }
+
+    private func paintedLabel(_ painting: PaintedLettering?) -> String {
+        painting.map { ", lettering painted in \(LetteringLanguage(code: $0.language).name)" } ?? ""
     }
 
     @ViewBuilder
@@ -557,7 +792,7 @@ struct PanelInspectorView: View {
     private var sizes: some View {
         let ratio = panelRect.ratio
         let render = PageCrop.renderSize(panelRatio: ratio)
-        let take = PageLayoutController.take(for: panel, project: project, context: modelContext)
+        let take = PageLayoutController.take(for: panel, project: project, language: language, context: modelContext)
         let screenW = panelRect.rect.width * geometry.screenScale
         let screenH = panelRect.rect.height * geometry.screenScale
         return VStack(alignment: .leading, spacing: 5) {

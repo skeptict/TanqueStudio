@@ -148,6 +148,7 @@ struct ReframeSheet: View {
             .offset(x: -CGFloat(crop.x) * fullW, y: -CGFloat(crop.y) * fullH)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .clipped()
+            .allowsHitTesting(false)    // the clipped-off part would still take clicks
             .overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1))
             .frame(width: 200, height: 200)
     }

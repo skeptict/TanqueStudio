@@ -29,16 +29,10 @@ final class RequestLogger {
             try? "TanqueStudio Request Log\n".write(to: url, atomically: true, encoding: .utf8)
         }
 
-        // Turn on the gRPC client's own request/response logging. It reports
-        // per-response detail (image count, chunk state, signposts, tags) that
-        // nothing else surfaces. Note it goes to os_log under subsystem
-        // "com.drawthings.client" — NOT "com.drawthings.kit" as that package's
-        // README claims — and every message is a dynamic string logged without
-        // `privacy: .public`, so an outside reader (`log stream`) sees
-        // `<private>` unless private-data logging is enabled system-wide. It is
-        // readable in Xcode's console. The stage trace written to this file is
-        // the version that needs no such setup.
-        DrawThingsClientLogger.minimumLevel = .debug
+        // Warnings and errors only. The gRPC client's debug messages include the whole
+        // prompt and are logged `privacy: .public`, and prompts don't belong in the
+        // system log (see `append`). The stage trace in this file covers the rest.
+        DTLogger.minimumLevel = .warning
     }
 
     // MARK: - HTTP
@@ -194,9 +188,17 @@ final class RequestLogger {
 
     // MARK: - Utilities
 
-    func clearLog() {
+    /// Empties the log. On the write queue, so entries already waiting to be written
+    /// are cleared too rather than landing just after.
+    func clearLog() async throws {
         guard let url = logFileURL else { return }
-        try? "TanqueStudio Request Log\n".write(to: url, atomically: true, encoding: .utf8)
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            writeQueue.async(qos: .userInitiated, flags: .enforceQoS) {
+                continuation.resume(with: Result {
+                    try "TanqueStudio Request Log\n".write(to: url, atomically: true, encoding: .utf8)
+                })
+            }
+        }
     }
 
     func openLog() {

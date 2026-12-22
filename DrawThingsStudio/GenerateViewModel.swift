@@ -31,6 +31,17 @@ final class GenerateViewModel {
             if AppSettings.shared.randomizeSeed { saved.seed = config.seed }
             config = saved
         }
+        // Images can be deleted from other screens (the Pages gallery) while this one
+        // still has them selected; a deleted record must not be read again.
+        NotificationCenter.default.addObserver(forName: .tanqueGalleryWillDelete, object: nil, queue: nil) { [weak self] note in
+            guard let ids = note.object as? Set<UUID> else { return }
+            MainActor.assumeIsolated { self?.forgetSelection(of: ids) }
+        }
+    }
+
+    private func forgetSelection(of ids: Set<UUID>) {
+        if let selected = selectedGalleryID, ids.contains(selected) { selectedGalleryID = nil }
+        if seriesFrames.contains(where: { ids.contains($0.id) }) { clearSeriesSelection() }
     }
 
     // MARK: — Current image & metadata
@@ -796,22 +807,6 @@ final class GenerateViewModel {
 
     func cancelSeriesExport() {
         seriesExportTask?.cancel()
-    }
-
-    /// Deletes every frame of a series (files + records). The confirmation lives in
-    /// the gallery UI — this method assumes the user already said yes once.
-    func deleteSeries(_ frames: [TSImage], in context: ModelContext) {
-        if frames.contains(where: { $0.id == selectedGalleryID }) {
-            selectedGalleryID = nil
-        }
-        if let batchID = frames.first?.batchID, seriesFrames.first?.batchID == batchID {
-            clearSeriesSelection()
-        }
-        for frame in frames {
-            try? FileManager.default.removeItem(atPath: frame.filePath)
-            context.delete(frame)
-        }
-        try? context.save()
     }
 
     /// Filename slug from the series' prompt (first frame's configJSON), e.g.

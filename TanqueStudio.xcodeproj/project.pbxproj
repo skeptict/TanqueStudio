@@ -684,7 +684,7 @@
 			repositoryURL = "https://github.com/euphoriacyberware-ai/DT-gRPC-Swift-Client.git";
 			requirement = {
 				kind = revision;
-				revision = 2e44f4f99e742709eb90cfd96ff3fe10198421c1;
+				revision = fad6095aba0ab32be8deee4227873b635648459a;
 			};
 		};
 		FDC0DE000000000000000011 /* XCRemoteSwiftPackageReference "TanqueLoopsCore" */ = {

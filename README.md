@@ -76,7 +76,7 @@ LLM operations system. Operations are Markdown files with YAML frontmatter store
 - Saved images shown newest-first
 - Color-coded border (green = generated, gray = imported)
 - Tap to load image and metadata
-- Context menu: Reveal in Finder, Copy, Delete
+- Context menu: Reveal in Finder, Copy, Delete (files go to the Trash, with a warning if Story Studio scenes use the image)
 - Keyboard navigation in immersive mode (arrow keys, Escape)
 
 ---
@@ -164,6 +164,10 @@ Chapter-and-scene project structure for multi-render stories with assembled prom
 - Compiles to a StoryFlow workflow per scene or per chapter, with variant approval on each render
 - Per-field LLM enhance, plus a one-shot narrative writer for scene text
 - Chapter contact-sheet export — image sequence, storyboard, or comic grid, as PNG or PDF
+- **Pages** — lay a chapter out as comic pages from templates, frame each panel, and export PNG, PDF or a 16:9 Showcase slideshow
+- **Lettering** — speech, thought, caption and sound-effect balloons that stay editable, added by hand or from a script
+- **Lettering languages** — translate with your LLM or by hand, switch the page between languages, and export a folder per language or a lettering package for a reader app
+- **Paint with Model** — have an edit model (FLUX.3 Klein recommended) paint typed balloons, signs or sound effects into the art; every result is a new take
 - Base Config is a saved Draw Things config (or a sensible built-in default) that's easy to change: "Use a saved config…" in Project Info, and a Settings toggle for what new projects start from
 
 ### Render Queue (Labs)
@@ -181,6 +185,7 @@ Batch rendering across a matrix of prompts, models, LoRAs, and settings — the 
 - **Draw Things connection** — host, port, shared secret, history dropdown, test connection (gRPC)
 - **LLM provider** — Ollama / LM Studio / Jan; host with history dropdown, model, max tokens, test connection
 - **Save folder** — default save location (security-scoped bookmark)
+- **Diagnostics** — open or clear the request log, clear the render history
 - **Appearance** — panel width defaults
 
 ---
@@ -298,7 +303,16 @@ DrawThingsStudio/
 │   ├── StoryStudioView.swift          # Library ↔ workspace shell, outline column
 │   ├── StoryStudioEditors.swift       # Project Info / chapter / character / setting editors
 │   ├── StorySceneEditor.swift         # Scene editor + LLM-assist bar
-│   └── StoryStudioRenderController.swift  # Compiles a scene/chapter to StoryFlow, runs it, routes results
+│   ├── StoryStudioRenderController.swift  # Compiles a scene/chapter to StoryFlow, runs it, routes results
+│   └── PageLayout/
+│       ├── PagesView.swift            # Page editor: page list, canvas, Layout/Letter bars, panel inspector
+│       ├── PageCompositor.swift       # Draws a page's panels and lettering, on screen and for export
+│       ├── PageExport.swift           # PNG, PDF and lettering-package export
+│       ├── LetteringRenderer.swift    # Balloon shapes, tails and text fitting
+│       ├── LetteringScript*.swift     # Letter from Script: parsing and placing
+│       ├── LetteringTranslat*.swift   # Languages, translations and the LLM translator
+│       ├── LetteringPaint*.swift      # Paint with Model: prompts, paste-back, render runs
+│       └── PaintedLettering.swift     # Which painted take a page shows in each language
 │
 ├── Render Queue (Labs)
 │   ├── RenderQueueModels.swift        # SwiftData axis/job models + UserDefaults-backed base settings
@@ -352,6 +366,10 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 
 ### Completed
 
+- [x] **Removing and deleting images** — 0.9.69. In Pages, right-click a panel (or press Delete) to empty it, a take to remove it from its scene, or a gallery image to delete it. Deleted files now go to the Trash, the question says how many Story Studio scenes use the image, and Generate's **⋯** menu can delete only the images no story uses
+- [x] **Clear the request log and render history** — 0.9.69. Settings → Diagnostics has a **Clear…** button for each; both keep prompts on disk
+- [x] **Qwen Image 2.1 renders no longer come out pink** — 0.9.69. Its finished pixels were being decoded as an SDXL latent
+- [x] **Pages lettering** — 0.9.69. The page editor's Letter mode adds speech, thought, caption and sound-effect balloons over the art, with a project-wide style and per-balloon changes. **From Script…** makes them from a pasted lettering block or the scenes' Narrator and Dialogue. Lettering can be translated (LLM, by hand, or strings files out and back) and exported per language, or as a package for a reader app. **Paint with Model…** has an edit model paint the balloons, or anything you describe, into a new take, one per language.
 - [x] **Dashboard: a panel for every Labs tool** — 0.9.68. One tile per Labs tab (StoryFlow, Cast & Staging, Story Studio, Render Queue, Library, Writing Desk, Ledger, Film Finish), each opening its own tab; Palettes added to Features. Quick Start's four preset panels and the bottom Labs card are gone.
 - [x] **Film Finish keeps its work** — 0.9.68. The image, settings and LUT survive switching Labs tabs or sections (held by the window, like the Palettes filters); quitting clears them.
 - [x] **Film Finish** — 0.9.67. Labs → Film Finish (and a Dashboard tile) finishes a copy of an image, applied last, after any edit-model pass (edit models like Klein, Qwen Image and Fibo strip film character). **Halation**: highlight bloom with a red-orange fringe, with threshold, softness, radius (relative to image size, so the preview matches the export), strength, core protection, tint and Screen/Add blend, each slider with step arrows. **LUTs**: 3D `.cube` files, looked up in sRGB, with their own strength. Hold to see Before; Export PNG keeps a render's Draw Things metadata; with Show halation only, Export Halation PNG saves the glow on black for layering elsewhere. Help topic added. Later: grain, glow, vignette, saved looks applied across a batch, and storing a finish on each image. Spec: `Docs/film-finish-spec.md`
@@ -448,7 +466,7 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 - [x] **Cast & Staging (Labs) — authoring a two-phase project without hand-writing JSON** — a cast table and a staging panel over a project folder's `bible.json` + `configs.json`, emitting the StoryFlow project and its Draw Things instruction array from them. The design decision underneath it is that the bible stays canonical and the emitted `.json` stays a build artifact: there is no editor for the emitted project, because hand-editing it is the only way this format's two silent failures get in. Validation ports every check into the panel, and a failure blocks emission rather than warning, since each one produces a finished, plausible-looking, wrong set of renders. The Python generator stays as the headless path and the fixture writer, pinned to the Swift emitter by a test that compares the emitted files **byte for byte** — a structural comparison would pass while the two disagreed on key order inside a wildcard's value string, and that string is the artifact
 - [x] **Video handling — the general pass** — closes out the item. The two open scoping questions (a wider look at series outside the DT Project Browser; whether "expandable in place" from spec §7 is still wanted) were reviewed and dropped — the concerns they were tracking are already addressed by the clip playback, detail scrubber, and grouped browser cells shipped earlier. The one concretely-scoped piece — `VideoAssembler.swift`, the frame scrubber, the Export Frames/Export Video/Delete Series menu items, and `numFrames`'s clamping — is done: exported movies now embed the same DT-compatible metadata JSON a still PNG carries (the plumbing existed, neither call site was passing it); GenerateView's and FocusRoomView's near-identical scrubbers are now one shared `SeriesScrubberView`; "Export Video" is "Export Movie" everywhere, matching the DT Project Browser's existing vocabulary, and "Delete Series" states its frame count consistently; StoryFlow's word-count-derived frame count is capped at 257, Draw Things' own UI ceiling, while Generate's free-form field and JSON-paste path stay deliberately uncapped
 
-- [x] **Palettes** — unreleased. A top-bar section after Style Browser for Sanzo Wada's 348 colour combinations (bundled from mattdesl/dictionary-of-colour-combinations, MIT): filters, colour values with Copy, Send to Generate's moodboard or canvas as a colour-block image, stars, palettes of your own with RGB/HSB/LAB sliders, and Extract Palette from an image with the closest Wada match by LAB distance
+- [x] **Palettes** — 0.9.59. A top-bar section after Style Browser for Sanzo Wada's 348 colour combinations (bundled from mattdesl/dictionary-of-colour-combinations, MIT): filters, colour values with Copy, Send to Generate's moodboard or canvas as a colour-block image, stars, palettes of your own with RGB/HSB/LAB sliders, and Extract Palette from an image with the closest Wada match by LAB distance
 
 ### Upcoming
 

@@ -40,9 +40,20 @@ Pages turn a chapter's scenes into comic pages. Each chapter in the outline has 
 - **Add Page** picks a template that suits the format: Splash, Three tiers, Grid, Inset, Tall strip, Panorama spread and others. Your own templates are JSON files in the templates folder (**Reveal Templates Folder** in the picker); a template with a mistake is skipped and the picker says why.
 - **Placing images.** Drag a scene from the outline onto a panel, drag an image from the gallery tray or from Finder, or select a panel and click a gallery image. A file from Finder is copied into your image folder unchanged, so its Draw Things settings come with it, and becomes a scene if the panel was empty. **Add Images as Scenes…** in the Chapter editor does the same for a whole folder of renders, in filename order (1.2 before 1.10).
 - **Takes and framing.** The panel inspector shows the scene's takes; click one to use it. **Reframe…** (or double-click a panel) opens the take whole: drag to move the frame, scroll or use the slider to zoom. The frame always keeps the panel's shape, and the full take is kept, so you can reframe again later.
+- **Removing images.** To empty a panel, right-click it and choose **Remove from Panel…**, or select it and press Delete. The scene stays in the outline. To take one image out of a scene, right-click it under **Takes** and choose **Remove Take…**; every page using it switches to another take. Removing a take also removes the copies with lettering painted into it. The images stay in your gallery either way.
+- **Deleting from the gallery.** Right-click an image in the gallery tray and choose **Delete from Gallery…**. It is the same gallery as in Generate, so the image goes from there and from every scene that uses it; the question says how many. The file goes to the Trash. To delete many at once, use **⋯** at the end of Generate's filmstrip, which can keep the images your stories use.
 - **Re-render flag.** When a panel's shape is far from its take's (more than 15% apart), the panel is marked *re-render* and the inspector shows the size a matching render would be. Rendering for panels comes in a later version.
 - **Switching format.** Changing the format in Project Info offers to swap each page's template for its partner (Splash ↔ Wide splash, Grid 2×3 ↔ Grid 3×2 and so on): **Switch & Swap**, **Switch Only** or **Cancel**. Either way every frame is recentred for its panel's new shape.
 - **Spreads** take two page numbers and should start on an even (left-hand) page; a warning icon shows when one doesn't.
+
+### Using a page you've already generated
+
+A panel shows one image, so an image that already has several panels in it isn't split up for you. There are two ways to use one:
+
+- **Keep it whole**, for example to add lettering. Add a **Splash** page and drag the image onto its one panel. The image is cropped to fill the page. To show all of it, choose **Custom** in Book Format, set a trim width and height in the image's proportions, and set Bleed to 0. Book Format applies to the whole project.
+- **Rebuild it as separate panels.** Add a page with a similar layout and drag the image onto the first panel, which makes a scene. Drag that scene from the outline onto the other panels, then **Reframe…** each one to its own part of the image. The app draws its own borders and gutters, so frame just inside the ones in the image.
+
+If you have a separate image for each panel, drag each one onto its own panel.
 
 ### Export
 
@@ -51,3 +62,49 @@ Pages turn a chapter's scenes into comic pages. Each chapter in the outline has 
 ### Showcase
 
 The **Pages | Showcase** switch at the top of the page editor turns the chapter into a 16:9 slideshow: one slide per scene with an image, captioned with its narrator and dialogue text. Reframe a slide the same way as a panel; its 16:9 framing is separate from any panel's. **Export Showcase…** writes `index.html` and an `images` folder: open the page in a browser and use the arrow keys, click, or swipe. Slides are never enlarged, so a small take stays small; the inspector warns about slides under 1280 px wide.
+
+## Lettering
+
+Switch the page editor from **Layout** to **Letter** to add balloons, captions and sound effects. They sit on top of the art and stay editable; the images themselves don't change.
+
+- **Add** Speech, Thought, Caption or Sound effect from the bar above the page. It goes to the selected panel, or to the page if none is selected.
+- **Edit.** Drag a balloon to move it, the round handle at its side to change its width, and the end of its tail to point at the speaker. The arrow keys nudge it 1 pt, or 10 pt with ⇧. The inspector on the right has the words, speaker, font, size, rotation, reading order and layer. ⌘D duplicates; Delete asks first.
+- **Lettering Style** shows when no balloon is selected. It sets the fonts, sizes and colours for the whole project. A balloon you've changed keeps its own look until you click **Use Project Style** on it.
+
+### Letter from Script
+
+**From Script…** makes balloons from text, either pasted or taken from the Narrator and Dialogue of the scenes on the page. Paste one line per balloon:
+
+```
+- **Caption (panel 2):** Meanwhile…
+- **Hob:** Nobody gets out tonight.
+- **Hob (thought):** I hope.
+- **Sound effect:** Boom!
+```
+
+If the text has a **Lettering** heading, only that block is read, so you can paste a whole page of script. Check the panel for each line, then click **Add**. New balloons are marked for placing: **to place** in the bar steps through them. Lines already on the page aren't added twice.
+
+### Languages
+
+The globe menu beside **Guides** chooses the language the page shows.
+
+- **Add Language** adds one to the project and opens **Translate…**, which uses the LLM set up in Settings. Adding a language translates nothing until you click **Translate** there. You can also type translations yourself, there or in the balloon inspector.
+- Until a balloon is translated, the page shows its original text. If the original changes later, the translation is marked out of date.
+- Translating again skips lines you wrote or marked **Reviewed**.
+- Text is fitted to its balloon in each language. If a translation is still too long, the inspector says so. Position and style are shared by every language.
+- **Export Strings** saves a language as a JSON file for a translator, and **Import Strings…** reads it back.
+
+### Paint with Model
+
+**Paint with Model…**, in the panel inspector (or **Paint…** in Letter mode), has Draw Things paint lettering into the art itself. Every result is saved as a new take, and the original take stays.
+
+- **Typed balloons** paints the panel's own balloons where you placed them. Only the area around the lettering changes. Tick more than one language to get a painting for each; a language needs its translations first.
+- **Instruction** paints something you describe, such as a sign. **Start From** has examples. Drag a box on the picture to change only that part; without a box the whole take is repainted, and small details may shift.
+- **Variants** makes up to 4 versions, so you can pick the best. Click a result to see it large, then **Use This** to put it on the page. Check the spelling: a model can still slip.
+- Placed paintings follow the page's language, and the typed balloons they replace aren't drawn on top. To change the words, edit the balloon and paint again, or click the original take to go back to typed balloons.
+- Words painted from an instruction stay the same in every language.
+- **FLUX.3 Klein** is the recommended model, because it follows exact boxes. Other edit models only get a rough position. The model must be installed in Draw Things.
+
+### Exporting lettering
+
+**Export…** draws the lettering into the pages. Untick **Include lettering** for clean art. With more than one language ticked, each gets its own folder. The **Lettering package** file type saves clean art, balloon positions and a strings file per language, for a reader app or web page that draws the balloons itself.

@@ -48,88 +48,48 @@ private func migrateAppSupportDirectoryIfNeeded() {
     try? fm.copyItem(at: oldDir, to: newDir)
 }
 
-/// Removes a SQLite store and its WAL/SHM siblings.
-private func wipeSQLiteStore(_ modelConfiguration: ModelConfiguration) {
-    let storeURL = modelConfiguration.url
-    let appSupport = storeURL.deletingLastPathComponent()
-    let fm = FileManager.default
-    let candidates: [URL] = [
-        storeURL,
-        appSupport.appendingPathComponent("default.store"),
-    ]
-    for base in candidates {
-        for suffix in ["", "-shm", "-wal"] {
-            try? fm.removeItem(at: URL(fileURLWithPath: base.path + suffix))
-        }
-    }
-}
-
-/// Copies the SQLite store and its WAL/SHM siblings into
-/// `Application Support/TanqueStudio/StoreBackups/<label>-<timestamp>/` before a
-/// schema migration. The container-open path below wipes the store if opening
-/// fails, so this copy is the only way back from a bad migration. Never throws:
-/// a failed backup is logged and the launch carries on.
-private func backupSQLiteStore(_ modelConfiguration: ModelConfiguration, label: String) {
-    let storeURL = modelConfiguration.url
-    let fm = FileManager.default
-    print("[TanqueStudio] SwiftData store: \(storeURL.path)")
-    guard fm.fileExists(atPath: storeURL.path),
-          let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
-    let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-    let folder = appSupport
-        .appendingPathComponent("TanqueStudio", isDirectory: true)
-        .appendingPathComponent("StoreBackups", isDirectory: true)
-        .appendingPathComponent("\(label)-\(stamp)", isDirectory: true)
-    do {
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        for suffix in ["", "-shm", "-wal"] {
-            let source = URL(fileURLWithPath: storeURL.path + suffix)
-            guard fm.fileExists(atPath: source.path) else { continue }
-            try fm.copyItem(at: source, to: folder.appendingPathComponent(source.lastPathComponent))
-        }
-        print("[TanqueStudio] Store backed up to \(folder.path)")
-    } catch {
-        print("[TanqueStudio] Store backup failed: \(error)")
-    }
-}
-
 // MARK: - App
 
 @main
 struct TanqueStudioApp: App {
     var sharedModelContainer: ModelContainer = {
+        // Unit tests launch the app as their host. They, and `-scratchStore YES`
+        // launches, get a throwaway store and leave the real one alone.
+        if let url = ModelStore.scratchURL() {
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                return try ModelContainer(for: ModelStore.schema,
+                                          configurations: [ModelConfiguration("TanqueStudio", schema: ModelStore.schema, url: url)])
+            } catch {
+                fatalError("Could not create the scratch store: \(error)")
+            }
+        }
+
         migrateUserDefaultsKeys()
         migrateAppSupportDirectoryIfNeeded()
 
         // Schema versioning:
         // currentSchemaVersion — bump on every schema change
         // lastDestructiveVersion — bump only when a store wipe is required
-        let currentSchemaVersion = 4
+        let currentSchemaVersion = 5
         let lastDestructiveVersion = 1
         let schemaVersionKey = "tanqueStudio.schemaVersion"
 
-        let schema = Schema([
-            TSImage.self,
-            StoryProject.self,
-            StoryCharacter.self,
-            StorySetting.self,
-            StoryChapter.self,
-            StoryScene.self,
-            SceneCharacterPresence.self,
-            RenderQueueAxis.self,
-            RenderQueueJob.self,
-            StoryPage.self,
-            PagePanel.self,
-        ])
         let modelConfiguration = ModelConfiguration(
-            "TanqueStudio", schema: schema, isStoredInMemoryOnly: false)
+            "TanqueStudio", schema: ModelStore.schema, isStoredInMemoryOnly: false)
 
         let storedVersion = UserDefaults.standard.integer(forKey: schemaVersionKey)
         if storedVersion > 0 && storedVersion < currentSchemaVersion {
-            backupSQLiteStore(modelConfiguration, label: "before-schema-v\(currentSchemaVersion)")
+            do {
+                try ModelStore.backUp(modelConfiguration.url, label: "before-schema-v\(currentSchemaVersion)",
+                                      into: ModelStore.backupsFolder)
+            } catch {
+                print("[TanqueStudio] Store backup failed: \(error)")
+            }
         }
         if storedVersion < lastDestructiveVersion {
-            wipeSQLiteStore(modelConfiguration)
+            ModelStore.wipe(modelConfiguration.url)
             UserDefaults.standard.set(true, forKey: needsBackupRestoreKey)
         }
         if storedVersion < currentSchemaVersion {
@@ -137,16 +97,11 @@ struct TanqueStudioApp: App {
         }
 
         do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            print("[TanqueStudio] ModelContainer failed to open, wiping store: \(error)")
-            wipeSQLiteStore(modelConfiguration)
-            UserDefaults.standard.set(true, forKey: needsBackupRestoreKey)
-            do {
-                return try ModelContainer(for: schema, configurations: [modelConfiguration])
-            } catch {
-                fatalError("Could not create ModelContainer even after recovery wipe: \(error)")
+            return try ModelStore.open(modelConfiguration, backups: ModelStore.backupsFolder) {
+                UserDefaults.standard.set(true, forKey: needsBackupRestoreKey)
             }
+        } catch {
+            fatalError("Could not open or recover the store at \(modelConfiguration.url.path): \(error)")
         }
     }()
 

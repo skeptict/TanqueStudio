@@ -69,7 +69,7 @@ struct GalleryStripView: View {
             }
             Button("Cancel", role: .cancel) { imageToDelete = nil }
         } message: {
-            Text("This image will be removed from the gallery and deleted from disk.")
+            Text("This image will be removed from the gallery and moved to the Trash.")
         }
         .confirmationDialog(
             "Delete Video Series",
@@ -80,12 +80,12 @@ struct GalleryStripView: View {
             titleVisibility: .visible
         ) {
             Button("Delete \(seriesToDelete?.count ?? 0) Frames", role: .destructive) {
-                if let frames = seriesToDelete { vm.deleteSeries(frames, in: modelContext) }
+                if let frames = seriesToDelete { Task { _ = await GalleryDeletion.delete(frames, context: modelContext) } }
                 seriesToDelete = nil
             }
             Button("Cancel", role: .cancel) { seriesToDelete = nil }
         } message: {
-            Text("All frames of this video series will be removed from the gallery and deleted from disk.")
+            Text("All frames of this video series will be removed from the gallery and moved to the Trash.")
         }
     }
 
@@ -245,10 +245,7 @@ struct GalleryStripView: View {
     }
 
     private func deleteImage(_ tsImage: TSImage) {
-        if tsImage.id == vm.selectedGalleryID { vm.selectedGalleryID = nil }
-        try? FileManager.default.removeItem(atPath: tsImage.filePath)
-        modelContext.delete(tsImage)
-        try? modelContext.save()
+        Task { _ = await GalleryDeletion.delete([tsImage], context: modelContext) }
     }
 }
 

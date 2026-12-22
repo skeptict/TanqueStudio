@@ -36,6 +36,8 @@ final class RenderLedger {
     /// The first image of recent renders, so a save anywhere in the app can be linked
     /// back to the render that produced it (`noteSaved`).
     @ObservationIgnored private var recentImages: [(image: WeakImage, id: UUID)] = []
+    /// Set by `clear()`, so rows still loading from the file at that point don't come back.
+    @ObservationIgnored private var wasCleared = false
     @ObservationIgnored private let writeQueue = DispatchQueue(label: "com.tanquestudio.renderledger", qos: .utility)
 
     final class WeakImage {
@@ -61,6 +63,7 @@ final class RenderLedger {
 
     /// Rows recorded before the file finished loading stay on top.
     private func mergeLoaded(_ loaded: [LedgerRow]) {
+        guard !wasCleared else { isLoaded = true; return }
         let fresh = Set(rows.map(\.id))
         rows += loaded.reversed().filter { !fresh.contains($0.id) }
         isLoaded = true
@@ -155,6 +158,24 @@ final class RenderLedger {
             if let thumbnail { _ = store.writeThumbnail(thumbnail, id: id) }
             try? store.append(data)
         }
+    }
+
+    // MARK: - Clearing
+
+    /// Forgets every finished render: rows, prompts and thumbnails. Renders still
+    /// running stay, and are recorded when they finish. Saved images aren't touched.
+    func clear() async throws {
+        // Only what's here now: a render can finish while the files are being deleted,
+        // and its row is written after them.
+        let cleared = Set(rows.map(\.id))
+        wasCleared = true
+        if let store {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                writeQueue.async { continuation.resume(with: Result { try store.clear() }) }
+            }
+        }
+        rows.removeAll { cleared.contains($0.id) }
+        recentImages.removeAll { cleared.contains($0.id) }
     }
 
     // MARK: - What's new since the Ledger was last shown
