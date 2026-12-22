@@ -37,6 +37,23 @@ nonisolated struct ComposedLettering: Sendable, Equatable {
     var unitsPerPoint: CGFloat
     /// The `ComposedPanel.name` this is anchored to; nil = the page.
     var panelName: String?
+    /// BCP 47 code of `text`.
+    var language = "en"
+    /// Fonts for characters `fontName` lacks, best first.
+    var fallbackFonts: [String] = []
+    var rightToLeft = false
+    var status: Status = []
+
+    /// What a translated balloon still needs.
+    struct Status: OptionSet, Sendable {
+        let rawValue: Int
+        /// No translation: showing the source text.
+        static let untranslated = Status(rawValue: 1)
+        /// The source text changed after this was translated.
+        static let outOfDate = Status(rawValue: 2)
+        /// Too long, even at the widest balloon and smallest text allowed.
+        static let doesNotFit = Status(rawValue: 4)
+    }
 
     func offsetBy(dx: CGFloat, dy: CGFloat) -> ComposedLettering {
         var out = self
@@ -56,6 +73,8 @@ nonisolated enum LetteringRenderer {
         }
         var size: CGSize
         var lines: [Line]
+        /// A word was too long for its line and got cut in two.
+        var breaksWord = false
     }
 
     // MARK: Fonts
@@ -87,7 +106,8 @@ nonisolated enum LetteringRenderer {
     private static let captionPadding: CGFloat = 5
 
     static func layout(_ item: ComposedLettering) -> Layout {
-        let font = font(item.fontName, size: item.fontSize, kind: item.kind)
+        let base = font(item.fontName, size: item.fontSize, kind: item.kind)
+        let font = item.fallbackFonts.isEmpty ? base : cascading(base, to: item.fallbackFonts)
         let width = max(item.width, 20)
         let textWidth: CGFloat
         switch item.kind {
@@ -99,18 +119,37 @@ nonisolated enum LetteringRenderer {
         let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
+            // Picks the Chinese, Japanese or Korean form of a shared character.
+            NSAttributedString.Key(kCTLanguageAttributeName as String): item.language,
+            NSAttributedString.Key(kCTParagraphStyleAttributeName as String): paragraphStyle(rightToLeft: item.rightToLeft),
         ]
         let string = NSAttributedString(string: item.text, attributes: attributes)
         let typesetter = CTTypesetterCreateWithAttributedString(string)
         var lines: [CTLine] = []
         var start = 0
+        var breaksWord = false
         while start < string.length {
             let count = max(1, CTTypesetterSuggestLineBreak(typesetter, start, Double(textWidth)))
-            lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
+            if start + count < string.length { breaksWord = breaksWord || splitsWord(string.string as NSString, at: start + count) }
+            var length = count
+            // Core Text puts a right-to-left line's trailing space on either side,
+            // so leave it out rather than guess which way to shift.
+            if item.rightToLeft {
+                while length > 1, let scalar = Unicode.Scalar((string.string as NSString).character(at: start + length - 1)),
+                      CharacterSet.whitespacesAndNewlines.contains(scalar) { length -= 1 }
+            }
+            lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: length)))
             start += count
         }
 
-        let ascent = CTFontGetAscent(font), descent = CTFontGetDescent(font)
+        // A fallback font can stand taller than the comic font.
+        var ascent = CTFontGetAscent(font), descent = CTFontGetDescent(font)
+        for line in lines {
+            var a: CGFloat = 0, d: CGFloat = 0
+            _ = CTLineGetTypographicBounds(line, &a, &d, nil)
+            ascent = max(ascent, a)
+            descent = max(descent, d)
+        }
         let lineHeight = (ascent + descent) * 1.02
         let textHeight = lineHeight * CGFloat(max(1, lines.count))
 
@@ -125,14 +164,77 @@ nonisolated enum LetteringRenderer {
         let placed = lines.enumerated().map { index, line in
             let visible = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil) - CTLineGetTrailingWhitespaceWidth(line))
             let x: CGFloat
-            switch item.alignment {
-            case .leading: x = -textWidth / 2
-            case .center: x = -visible / 2
-            case .trailing: x = textWidth / 2 - visible
+            switch (item.alignment, item.rightToLeft) {
+            case (.center, _): x = -visible / 2
+            case (.leading, false), (.trailing, true): x = -textWidth / 2
+            case (.trailing, false), (.leading, true): x = textWidth / 2 - visible
             }
             return Layout.Line(line: line, origin: CGPoint(x: x, y: -textHeight / 2 + CGFloat(index) * lineHeight + ascent))
         }
-        return Layout(size: CGSize(width: width, height: height), lines: placed)
+        return Layout(size: CGSize(width: width, height: height), lines: placed, breaksWord: breaksWord)
+    }
+
+    private static func cascading(_ font: CTFont, to names: [String]) -> CTFont {
+        let list = names.map { CTFontDescriptorCreateWithNameAndSize($0 as CFString, 0) }
+        let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontCascadeListAttribute: list] as CFDictionary)
+        return CTFontCreateCopyWithAttributes(font, 0, nil, descriptor)
+    }
+
+    private static func paragraphStyle(rightToLeft: Bool) -> CTParagraphStyle {
+        var direction: CTWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
+        return withUnsafePointer(to: &direction) { pointer in
+            var setting = CTParagraphStyleSetting(spec: .baseWritingDirection,
+                                                  valueSize: MemoryLayout<CTWritingDirection>.size, value: pointer)
+            return CTParagraphStyleCreate(&setting, 1)
+        }
+    }
+
+    /// Whether a break here cuts a word. Chinese, Japanese, Korean and Thai may break
+    /// between any two letters, so they never count.
+    private static func splitsWord(_ text: NSString, at index: Int) -> Bool {
+        func joins(_ unit: unichar) -> Bool {
+            guard let scalar = Unicode.Scalar(unit), CharacterSet.alphanumerics.contains(scalar) else { return false }
+            switch scalar.value {
+            case 0x0E00...0x0EFF, 0x1000...0x109F, 0x1780...0x17FF, 0x3000...0x9FFF, 0xAC00...0xD7AF: return false
+            default: return true
+            }
+        }
+        return joins(text.character(at: index - 1)) && joins(text.character(at: index))
+    }
+
+    // MARK: Fitting a translation
+
+    static let widestStretch: CGFloat = 1.4
+    static let smallestText: CGFloat = 0.85
+    /// Points. Text is never shrunk below this.
+    static let readableSize: CGFloat = 6
+
+    /// Make a translation take no more lines than `source` does: widen the balloon
+    /// while it stays inside `anchor`, then shrink the text.
+    static func fit(_ item: ComposedLettering, to source: ComposedLettering, anchor: CGRect) -> ComposedLettering {
+        let lines = max(1, layout(source).lines.count)
+        func fits(_ candidate: ComposedLettering) -> Bool {
+            let layout = layout(candidate)
+            return !layout.breaksWord && layout.lines.count <= lines
+        }
+        var out = item
+        if fits(out) { return out }
+        for step in 1...8 {
+            var wider = item
+            wider.width = item.width * (1 + (widestStretch - 1) * CGFloat(step) / 8)
+            let body = bodyRect(wider)
+            guard body.minX >= anchor.minX, body.maxX <= anchor.maxX else { break }
+            out = wider
+            if fits(out) { return out }
+        }
+        for step in 1...3 {
+            let size = item.fontSize * (1 - (1 - smallestText) * CGFloat(step) / 3)
+            guard size >= readableSize else { break }
+            out.fontSize = size
+            if fits(out) { return out }
+        }
+        out.status.insert(.doesNotFit)
+        return out
     }
 
     /// The body's rectangle in canvas units, rotation included, tail excluded.

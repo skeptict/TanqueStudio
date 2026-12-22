@@ -26,6 +26,8 @@ struct PagesView: View {
     @State private var selectedLetteringID: UUID?
     @State private var letteringToDelete: LetteringItem?
     @State private var showingScript = false
+    @State private var languageCode: String?
+    @State private var translating = false
 
     struct ReframeRequest: Identifiable {
         let panel: PagePanel
@@ -38,6 +40,9 @@ struct PagesView: View {
     private var format: BookFormat { BookFormat.decode(project.bookFormatJSON) }
     private var pages: [StoryPage] { chapter.sortedPages }
     private var selectedPage: StoryPage? { pages.first { $0.id == selectedPageID } }
+
+    /// Nil = the source language.
+    private var language: LetteringLanguage? { project.letteringLanguages.first { $0.code == languageCode } }
 
     var body: some View {
         Group {
@@ -99,7 +104,8 @@ struct PagesView: View {
             }
         }
         .sheet(isPresented: $showingExport) {
-            PageExportSheet(project: project, chapter: chapter, page: selectedPage)
+            PageExportSheet(project: project, chapter: chapter, page: selectedPage,
+                            startLanguage: language?.code)
         }
         .sheet(item: $reframing) { req in
             ReframeSheet(
@@ -192,7 +198,8 @@ struct PagesView: View {
         let label = range.count > 1 ? "\(range.lowerBound)–\(range.upperBound)" : "\(range.lowerBound)"
         return VStack(alignment: .leading, spacing: 3) {
             if let geo = PageLayoutController.geometry(for: page, format: format) {
-                PageCanvasView(page: page, geometry: geo, showGuides: false, interactive: false, imageMaxPixels: 320)
+                PageCanvasView(page: page, geometry: geo, showGuides: false, interactive: false, imageMaxPixels: 320,
+                               language: language)
                     .frame(height: page.isSpread ? 70 : 110)
                     // List rows are reused table cells and didn't redraw when a
                     // panel changed; keying on the contents forces it.
@@ -230,7 +237,8 @@ struct PagesView: View {
 
     private func letteringKey(_ page: StoryPage) -> String {
         guard let geo = PageLayoutController.geometry(for: page, format: format), !page.lettering.isEmpty else { return "" }
-        return String(describing: LetteringController.compose(page, geometry: geo, style: .decode(project.letteringStyleJSON)))
+        return String(describing: LetteringController.compose(page, geometry: geo, style: .decode(project.letteringStyleJSON),
+                                                              language: language))
     }
 
     private var pageActionBar: some View {
@@ -296,6 +304,8 @@ struct PagesView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(-1)
+            LetteringLanguageMenu(project: project, chapter: chapter, page: selectedPage, code: $languageCode,
+                                  translating: $translating)
             Toggle("Guides", isOn: $showGuides)
                 .toggleStyle(.checkbox)
                 .font(TanqueDS.Font.bodySmall)
@@ -376,7 +386,7 @@ struct PagesView: View {
         if let page = selectedPage, let geo = PageLayoutController.geometry(for: page, format: format) {
             PageCanvasView(
                 page: page, geometry: geo, selectedSlot: selectedSlot, showGuides: showGuides,
-                letteringSelection: lettering ? $selectedLetteringID : nil,
+                letteringSelection: lettering ? $selectedLetteringID : nil, language: language,
                 onDeleteLettering: { letteringToDelete = $0 },
                 onSelect: { slot in
                     selectedSlot = slot
@@ -478,7 +488,11 @@ struct PagesView: View {
     @ViewBuilder
     private var inspector: some View {
         if lettering, let page = selectedPage, let geo = PageLayoutController.geometry(for: page, format: format) {
-            if let item = page.lettering.first(where: { $0.id == selectedLetteringID }) {
+            if let item = page.lettering.first(where: { $0.id == selectedLetteringID }), let language {
+                LetteringTranslationInspectorView(item: item, page: page, project: project, geometry: geo, language: language,
+                                                  onTranslate: { translating = true })
+                    .id("\(item.id) \(language.code)")
+            } else if let item = page.lettering.first(where: { $0.id == selectedLetteringID }) {
                 LetteringInspectorView(item: item, page: page, project: project, geometry: geo, onDuplicate: {
                     selectedLetteringID = LetteringController.duplicate(item, on: page, geometry: geo,
                                                                         context: modelContext).id

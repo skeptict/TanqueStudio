@@ -23,6 +23,8 @@ struct PageCanvasView: View {
     var imageMaxPixels: Int = 1600
     /// Set in Letter mode: balloons take clicks, panels stop taking drops.
     var letteringSelection: Binding<UUID?>? = nil
+    /// The language balloons show; nil = the source language.
+    var language: LetteringLanguage? = nil
     var onDeleteLettering: (LetteringItem) -> Void = { _ in }
     var onSelect: (String) -> Void = { _ in }
     var onDoubleClick: (String) -> Void = { _ in }
@@ -69,7 +71,8 @@ struct PageCanvasView: View {
                 }
 
                 LetteringLayerView(page: page, geometry: geometry, scale: scale, origin: origin,
-                                   selection: letteringSelection, onDelete: onDeleteLettering)
+                                   selection: letteringSelection, language: language, showsStatus: interactive,
+                                   onDelete: onDeleteLettering)
 
                 if showGuides {
                     guides(map: map, scale: scale)

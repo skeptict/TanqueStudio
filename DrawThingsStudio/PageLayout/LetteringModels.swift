@@ -94,6 +94,10 @@ final class LetteringItem {
 
     var page: StoryPage?
 
+    /// One per language, deleted with the balloon.
+    @Relationship(deleteRule: .cascade, inverse: \LetteringTranslation.item)
+    var translations: [LetteringTranslation] = []
+
     init(kind: LetteringKind) {
         self.id = UUID()
         self.textID = UUID()

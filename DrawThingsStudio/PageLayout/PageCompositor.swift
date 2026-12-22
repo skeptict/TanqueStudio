@@ -41,6 +41,8 @@ nonisolated struct ComposedCanvas: Sendable {
     var foldX: CGFloat?
     /// Drawn after panels and borders, back to front.
     var lettering: [ComposedLettering] = []
+    /// Subfolder the file goes in, e.g. "de"; nil = the export folder itself.
+    var folder: String?
 
     var pixelSize: (w: Int, h: Int) {
         (Int((size.width * scale).rounded()), Int((size.height * scale).rounded()))
@@ -239,6 +241,7 @@ nonisolated enum PageCompositor {
                               pdfPointsPerUnit: canvas.pdfPointsPerUnit, borderWidth: 0,
                               panels: [p], foldX: nil,
                               lettering: canvas.lettering.filter { $0.panelName == panel.name }
-                                  .map { $0.offsetBy(dx: -visible.minX, dy: -visible.minY) })
+                                  .map { $0.offsetBy(dx: -visible.minX, dy: -visible.minY) },
+                              folder: canvas.folder)
     }
 }

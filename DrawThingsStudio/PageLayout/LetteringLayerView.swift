@@ -18,6 +18,10 @@ struct LetteringLayerView: View {
     let origin: CGPoint
     /// Nil outside Letter mode: draw only.
     var selection: Binding<UUID?>?
+    /// Nil = the source language.
+    var language: LetteringLanguage?
+    /// Mark balloons that need a translator's attention.
+    var showsStatus = false
     var onDelete: (LetteringItem) -> Void = { _ in }
 
     private enum Handle { case body, tail, width }
@@ -29,7 +33,7 @@ struct LetteringLayerView: View {
     private var style: LetteringStyle { .decode(page.chapter?.project?.letteringStyleJSON) }
 
     var body: some View {
-        let items = LetteringController.compose(page, geometry: geometry, style: style).map(dragged)
+        let items = LetteringController.compose(page, geometry: geometry, style: style, language: language).map(dragged)
         ZStack(alignment: .topLeading) {
             Canvas { context, _ in
                 context.withCGContext { cg in
@@ -49,7 +53,41 @@ struct LetteringLayerView: View {
                     selectionHandles(composed)
                 }
             }
+            if showsStatus {
+                ForEach(items.filter { !$0.status.isEmpty }, id: \.id) { composed in
+                    let size = viewSize(composed), center = view(composed.center)
+                    let left = center.x - size.width / 2
+                    // Beside the balloon, not on its first letter, unless that is off the canvas.
+                    Color.clear.frame(width: 0, height: 0)
+                        .overlay(alignment: left > 44 ? .trailing : .leading) { statusBadge(composed.status) }
+                        .position(x: left - (left > 44 ? 1 : 0), y: center.y - size.height / 2 + 8)
+                }
+            }
         }
+    }
+
+    // MARK: Translation status
+
+    private func statusBadge(_ status: ComposedLettering.Status) -> some View {
+        HStack(spacing: 2) {
+            if status.contains(.untranslated) { Image(systemName: "globe") }
+            if status.contains(.outOfDate) { Image(systemName: "clock.arrow.circlepath") }
+            if status.contains(.doesNotFit) { Image(systemName: "textformat.size") }
+        }
+        .font(.system(size: 9, weight: .semibold))
+        .foregroundStyle(.black)
+        .padding(3)
+        .background(TanqueDS.Color.brass)
+        .fixedSize()
+        // The balloon under it takes the click, and its label says the same.
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func statusText(_ status: ComposedLettering.Status) -> String {
+        (status.contains(.untranslated) ? ", not translated" : "")
+            + (status.contains(.outOfDate) ? ", translation out of date" : "")
+            + (status.contains(.doesNotFit) ? ", too long for its balloon" : "")
     }
 
     // MARK: Handles
@@ -94,7 +132,7 @@ struct LetteringLayerView: View {
                                     onMove: { if let item { nudge(item, $0) } },
                                     onDelete: { if let item { onDelete(item) } }))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(composed.kind.label): \(composed.text)\(overflows ? ", runs past its panel" : "")\(item?.needsPlacing == true ? ", to place" : "")")
+            .accessibilityLabel("\(composed.kind.label): \(composed.text)\(overflows ? ", runs past its panel" : "")\(item?.needsPlacing == true ? ", to place" : "")\(statusText(composed.status))")
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { selection.wrappedValue = composed.id }
             .position(center)
@@ -167,7 +205,13 @@ struct LetteringLayerView: View {
         case .body: LetteringController.moveBody(item, by: delta, on: page, geometry: geometry)
         case .tail: LetteringController.moveTail(item, by: delta, on: page, geometry: geometry)
         case .width:
-            item.width = newWidth(item.width, rotation: item.rotation, delta)
+            let shown = LetteringController.compose(item, on: page, geometry: geometry, style: style, language: language)
+            let width = newWidth(Double(shown.width), rotation: item.rotation, delta)
+            if let language, let translation = item.translation(language.code) {
+                translation.width = width
+            } else {
+                item.width = width
+            }
             LetteringController.touch(page)
         }
     }

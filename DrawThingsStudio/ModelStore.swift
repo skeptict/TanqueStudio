@@ -24,6 +24,7 @@ enum ModelStore {
         StoryPage.self,
         PagePanel.self,
         LetteringItem.self,
+        LetteringTranslation.self,
     ])
 
     /// Where this launch should keep its store instead of the real one: a fresh

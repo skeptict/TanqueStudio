@@ -173,6 +173,110 @@ struct LetteringInspectorView: View {
     }
 }
 
+// MARK: - Translation
+
+/// One balloon in another language: its text, and a size for that language alone.
+struct LetteringTranslationInspectorView: View {
+    @Bindable var item: LetteringItem
+    let page: StoryPage
+    let project: StoryProject
+    let geometry: PageGeometry
+    let language: LetteringLanguage
+    let onTranslate: () -> Void
+
+    @Environment(\.modelContext) private var modelContext
+
+    var body: some View {
+        let composed = LetteringController.compose(item, on: page, geometry: geometry,
+                                                   style: .decode(project.letteringStyleJSON), language: language)
+        let translation = item.translation(language.code)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("\(item.kind.label) · \(language.name)").tanqueSectionLabel()
+                Text(item.text)
+                    .foregroundStyle(TanqueDS.Color.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                TextEditor(text: LetteringTranslations.binding(item, language.code, modelContext))
+                    .font(TanqueDS.Font.body)
+                    .scrollContentBackground(.hidden)
+                    .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
+                    .padding(4)
+                    .frame(height: 84)
+                    .background(TanqueDS.Color.surface2)
+                    .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.inputCornerRadius))
+                    .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.inputCornerRadius)
+                        .strokeBorder(TanqueDS.Color.surfaceBorder, lineWidth: 1))
+                    .accessibilityLabel("\(language.name) Text")
+
+                if composed.status.contains(.untranslated) {
+                    warning("Not translated yet, so the page shows the original.", "globe")
+                    Button("Translate…", action: onTranslate)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(TanqueDS.Color.brass)
+                }
+                if composed.status.contains(.doesNotFit) {
+                    warning("Too long for this balloon. Shorten it, or set a width or size below.", "textformat.size")
+                }
+                if let translation {
+                    if translation.isOutOfDate {
+                        warning("The original has changed since: “\(translation.madeFrom)”", "clock.arrow.circlepath")
+                        Button("Still Right") { translation.madeFrom = item.text; LetteringController.touch(page) }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(TanqueDS.Color.brass)
+                    }
+                    Text(translation.originLabel).foregroundStyle(TanqueDS.Color.textSecondary)
+                    Toggle("Reviewed", isOn: Binding(get: { translation.reviewed }, set: {
+                        translation.reviewed = $0
+                        LetteringController.touch(page)
+                    }))
+                    .toggleStyle(.checkbox)
+
+                    Divider()
+                    LetteringNumberRow("Width", unit: "pt", value: Binding(
+                        get: { Double(composed.width) }, set: { set(\.width, to: $0, shown: composed.width, on: translation) }
+                    ), range: 30...800)
+                    LetteringNumberRow("Size", unit: "pt", value: Binding(
+                        get: { Double(composed.fontSize) }, set: { set(\.fontSize, to: $0, shown: composed.fontSize, on: translation) }
+                    ), range: 4...200)
+                    if translation.width != nil || translation.fontSize != nil {
+                        Button("Fit Automatically") {
+                            translation.width = nil
+                            translation.fontSize = nil
+                            LetteringController.touch(page)
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(TanqueDS.Color.brass)
+                    }
+                }
+                Divider()
+                Text("Position and style are the same in every language. Switch to the original to change style.")
+                    .foregroundStyle(TanqueDS.Color.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(TanqueDS.Font.bodySmall)
+            .padding(TanqueDS.Spacing.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(TanqueDS.Color.surface1)
+    }
+
+    /// A field writes its rounded value back when it loses focus; only a real change
+    /// turns automatic fitting off.
+    private func set(_ key: ReferenceWritableKeyPath<LetteringTranslation, Double?>, to value: Double, shown: CGFloat,
+                     on translation: LetteringTranslation) {
+        guard abs(value - Double(shown)) >= 0.1 else { return }
+        translation[keyPath: key] = value
+        LetteringController.touch(page)
+    }
+
+    private func warning(_ text: String, _ symbol: String) -> some View {
+        Label(text, systemImage: symbol)
+            .foregroundStyle(TanqueDS.Color.brass)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 // MARK: - Project style
 
 struct LetteringStyleInspectorView: View {

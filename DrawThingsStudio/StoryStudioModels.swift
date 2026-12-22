@@ -26,6 +26,10 @@ final class StoryProject {
     var bookFormatJSON: String? = nil
     /// Lettering defaults (`LetteringStyle` as JSON). Nil = the built-in style.
     var letteringStyleJSON: String? = nil
+    /// The language balloons are written in (BCP 47).
+    var letteringSourceLanguage: String = "en"
+    /// The languages the lettering is translated to (`[LetteringLanguage]` as JSON).
+    var letteringLanguagesJSON: String? = nil
 
     @Relationship(deleteRule: .cascade, inverse: \StoryCharacter.project)
     var characters: [StoryCharacter] = []

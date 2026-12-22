@@ -46,19 +46,24 @@ enum LetteringController {
     /// The page's lettering, back to front. `panelName` maps a slot to the
     /// export's panel name.
     static func compose(_ page: StoryPage, geometry: PageGeometry, style: LetteringStyle,
+                        language: LetteringLanguage? = nil,
                         panelName: (String) -> String = { $0 }) -> [ComposedLettering] {
         page.lettering
             .sorted { ($0.layerOrder, $0.readingOrder) < ($1.layerOrder, $1.readingOrder) }
-            .map { compose($0, on: page, geometry: geometry, style: style, panelName: panelName) }
+            .map { compose($0, on: page, geometry: geometry, style: style, language: language, panelName: panelName) }
     }
 
+    /// `language` nil = the source language.
     static func compose(_ item: LetteringItem, on page: StoryPage, geometry: PageGeometry, style: LetteringStyle,
+                        language: LetteringLanguage? = nil,
                         panelName: (String) -> String = { $0 }) -> ComposedLettering {
         let kind = item.kind
         let rect = anchorRect(item, on: page, geometry: geometry)
-        return ComposedLettering(
+        let sourceLanguage = LetteringLanguage(code: page.chapter?.project?.letteringSourceLanguage ?? "en")
+        let upper = item.uppercase ?? style.uppercase
+        let source = ComposedLettering(
             id: item.id, kind: kind,
-            text: (item.uppercase ?? style.uppercase) ? item.text.uppercased() : item.text,
+            text: upper ? item.text.uppercased(with: sourceLanguage.locale) : item.text,
             fontName: item.fontName ?? style.font(for: kind),
             fontSize: CGFloat(item.fontSize ?? style.size(for: kind)),
             alignment: item.alignment ?? style.alignment(for: kind),
@@ -70,7 +75,31 @@ enum LetteringController {
             center: point(item.centerX, item.centerY, in: rect),
             tail: point(item.tailX, item.tailY, in: rect),
             unitsPerPoint: unitsPerPoint(geometry),
-            panelName: slot(of: item, on: page).map(panelName))
+            panelName: slot(of: item, on: page).map(panelName),
+            language: sourceLanguage.code, fallbackFonts: sourceLanguage.fallbackFonts,
+            rightToLeft: sourceLanguage.isRightToLeft)
+        guard let language, language.code != sourceLanguage.code else { return source }
+
+        guard let translation = item.translation(language.code) else {
+            var out = source
+            out.status = .untranslated
+            return out
+        }
+        var out = source
+        out.text = upper ? translation.text.uppercased(with: language.locale) : translation.text
+        out.language = language.code
+        out.fallbackFonts = language.fallbackFonts
+        out.rightToLeft = language.isRightToLeft
+        if item.fontName == nil, let font = language.font { out.fontName = font }
+        if translation.isOutOfDate { out.status = .outOfDate }
+        // A hand-set size is taken as it is.
+        if translation.width != nil || translation.fontSize != nil {
+            if let width = translation.width { out.width = CGFloat(width) }
+            if let size = translation.fontSize { out.fontSize = CGFloat(size) }
+            if LetteringRenderer.layout(out).breaksWord { out.status.insert(.doesNotFit) }
+            return out
+        }
+        return LetteringRenderer.fit(out, to: source, anchor: rect)
     }
 
     /// The body runs past its anchor's edge (or the trim, for a page item).
@@ -129,6 +158,14 @@ enum LetteringController {
         copy.strokeHex = item.strokeHex
         copy.textHex = item.textHex
         copy.outlineWidth = item.outlineWidth
+        for t in item.translations {
+            let translation = LetteringTranslation(language: t.language, text: t.text, origin: t.origin, madeFrom: t.madeFrom)
+            translation.reviewed = t.reviewed
+            translation.width = t.width
+            translation.fontSize = t.fontSize
+            context.insert(translation)
+            translation.item = copy
+        }
         copy.layerOrder = (page.lettering.map(\.layerOrder).max() ?? -1) + 1
         insert(copy, on: page, context: context)
         var order = page.readingLettering.filter { $0.id != copy.id }
