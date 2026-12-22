@@ -385,21 +385,12 @@ enum RenderQueueModelCheck {
         return missing
     }
 
-    /// The notice shown above Expand. Names the models rather than saying "a
-    /// model", because the whole failure mode is not knowing which one Draw
-    /// Things quietly swapped out.
-    ///
-    /// Worded for a genuine ambiguity: it says what *may* be wrong and how to
-    /// tell, rather than asserting a failure that often will not happen. A notice
-    /// that cries wolf on every Bridge Mode render is one nobody reads.
+    /// The notice shown above Expand. Worded for a genuine ambiguity: it says what *may* be
+    /// wrong and how to tell. A notice that cries wolf on every Bridge Mode render is one
+    /// nobody reads.
     static func warningMessage(for unconfirmed: [String]) -> String {
         guard !unconfirmed.isEmpty else { return "" }
-        let names = unconfirmed.map { "“\($0)”" }.joined(separator: ", ")
-        let subject = unconfirmed.count == 1
-            ? "Model \(names) isn't" : "Models \(names) aren't"
-        return "\(subject) on the Draw Things server. Bridge Mode may still fetch "
-             + "it — but if it can't, Draw Things renders with a different model and "
-             + "says nothing, and these jobs land in the gallery labelled with a model "
-             + "that never made them. Worth a single test render before a long run."
+        return ModelAvailability.unlistedWarning(for: unconfirmed, outputs: "these images")
+             + " Worth a single test render before a long run."
     }
 }

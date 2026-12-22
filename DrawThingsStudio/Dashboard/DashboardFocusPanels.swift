@@ -411,9 +411,13 @@ struct ModelSection: View {
                 // renders with a different model rather than failing. Say so here,
                 // where the name is, rather than leaving the list with no highlight.
                 if selectedModel == nil && !vm.models.isEmpty {
-                    Text("Not in Draw Things\u{2019} model list")
+                    let place = ModelAvailability.place(of: filename, onServer: vm.models)
+                    Text(place == .dtPlus ? "Not on this server. DT+ has it, if Bridge Mode is on."
+                         : place == .neither ? "Not on this server or on DT+" : "Not on this server")
                         .font(TanqueDS.Font.mono(10.5))
-                        .foregroundStyle(DashboardDS.muted)
+                        .foregroundStyle(place == .neither ? DashboardDS.orange : DashboardDS.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(place.help)
                 }
             }
         }

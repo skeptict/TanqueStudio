@@ -229,6 +229,8 @@ Batch rendering across a matrix of prompts, models, LoRAs, and settings — the 
 
 Tanque Studio downloads Draw Things' own preset list (`https://models.drawthings.ai/configs.json`, the file Draw Things itself reads) at most once a day. `DrawThingsStudio/Resources/community_models_configs.json` is a copy of it, used on a first launch or offline. The presets appear under **Draw Things presets** wherever recipes are listed, beside your own recipes and the configs from your `custom_configs.json`, and the recipe drawer takes its recommended settings from them.
 
+It also asks Draw Things' cloud server (`compute.drawthings.ai`) for its file list at most once a day, to mark which recipes DT+ can serve. That request carries no account, shared secret or settings. Whether Bridge Mode is on can't be read over gRPC, so the app always says "if Bridge Mode is on".
+
 Bundled copy retrieved 2026-12-22 (68 presets). Each preset names a specific model file (e.g. `flux_1_dev_q5p.ckpt`) and renders only if Draw Things has that model.
 
 ---
@@ -367,6 +369,7 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 ### Completed
 
 - [x] **Recipes: current presets, paste, one list** — 0.9.70. Draw Things' presets are downloaded from its own list once a day (the bundled copy was from June, with no Qwen Image 2.1), and the drawer's recommended settings follow. **Paste as Recipe…** saves a config copied in Draw Things without touching Generate's settings. "Saved configs" are now "recipes" everywhere, and Choose Recipe…, Use a recipe… and Cast & Staging's Assign… all list the same three groups. StoryFlow's import of `custom_configs.json` no longer skips every config
+- [x] **Which models DT+ has** — 0.9.70. Recipes are marked **On this server**, **On DT+** or **Not found on either**, from the connected server's list and the cloud's own. Warnings about a missing model now say which case it is, and a DT+ model is always stated as a condition on Bridge Mode. The Render Ledger reads **ok if via DT+** for those renders instead of flagging them
 - [x] **Removing and deleting images** — 0.9.69. In Pages, right-click a panel (or press Delete) to empty it, a take to remove it from its scene, or a gallery image to delete it. Deleted files now go to the Trash, the question says how many Story Studio scenes use the image, and Generate's **⋯** menu can delete only the images no story uses
 - [x] **Clear the request log and render history** — 0.9.69. Settings → Diagnostics has a **Clear…** button for each; both keep prompts on disk
 - [x] **Qwen Image 2.1 renders no longer come out pink** — 0.9.69. Its finished pixels were being decoded as an SDXL latent

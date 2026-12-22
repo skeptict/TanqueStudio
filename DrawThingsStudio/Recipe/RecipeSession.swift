@@ -220,7 +220,7 @@ final class RecipeSession {
         vm.config = config
         vm.randomizeSeed = state.randomizeSeed
         if !ModelAvailability.isAvailable(config.model, in: vm.models) {
-            vm.transientWarning = "Model '\(config.model)' isn't in Draw Things' model list."
+            vm.transientWarning = ModelAvailability.shortNotice(for: config.model)
         }
     }
 

@@ -33,6 +33,9 @@ struct RecipeEntry: Identifiable {
         return (object?["model"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// Where the recipe's model is, for the server in use now.
+    var place: ModelAvailability.Place { ModelAvailability.placeOnCurrentServer(of: model) }
+
     /// The provenance line a load from this entry records.
     var provenance: String {
         switch kind {
@@ -95,6 +98,18 @@ enum RecipeLibrary {
                 dict["sampler"] == nil ? nil : config.sampler,
                 dict["steps"] == nil ? nil : "\(config.steps) steps"]
             .compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    /// `entries` grouped by where their model is, in a fixed order, each group keeping its
+    /// own. One untitled group when nothing could be checked.
+    static func groupedByPlace(_ entries: [RecipeEntry],
+                               place: (RecipeEntry) -> ModelAvailability.Place = \.place)
+        -> [(title: String?, entries: [RecipeEntry])] {
+        let groups = Dictionary(grouping: entries, by: place)
+        if groups.keys.allSatisfy({ $0 == .unknown }) { return [(nil, entries)] }
+        return ModelAvailability.Place.allCases.compactMap { place in
+            groups[place].map { (place.groupTitle, $0) }
+        }
     }
 
     // MARK: Loading

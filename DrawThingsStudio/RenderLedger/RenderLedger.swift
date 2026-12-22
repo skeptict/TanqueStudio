@@ -90,7 +90,7 @@ final class RenderLedger {
         let configJSON = (try? JSONEncoder().encode(config)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let entry = LiveRender(
             ticket: ticket, startedAt: now(), asked: asked, server: server, presetName: presetName,
-            modelListed: modelListed(config.model, server: server),
+            modelListed: modelListed(config.model, server: server), onDTPlus: Self.onDTPlus(config.model),
             prompt: prompt, negativePrompt: config.negativePrompt, configJSON: configJSON,
             timeoutSeconds: timeoutSeconds, ledger: self)
         live.append(entry)
@@ -100,6 +100,17 @@ final class RenderLedger {
     /// Remembers what a server listed, so the funnel can check a model without another RPC.
     func noteModelList(_ models: [DrawThingsModel], host: String, port: Int) {
         modelLists["\(host):\(port)"] = models
+    }
+
+    /// The last list a server gave; empty if it never gave one.
+    func modelList(host: String, port: Int) -> [DrawThingsModel] {
+        modelLists["\(host):\(port)"] ?? []
+    }
+
+    /// nil when DT+'s list couldn't be checked.
+    private static func onDTPlus(_ model: String) -> Bool? {
+        let files = DTPlusCatalog.shared.files
+        return files.isEmpty ? nil : ModelAvailability.onlyNeedsBridge([model], dtPlus: files)
     }
 
     /// nil when the list couldn't be checked: never fetched, or empty (an unreachable
@@ -116,7 +127,7 @@ final class RenderLedger {
             id: entry.id, surface: entry.ticket.surface, label: entry.ticket.label,
             startedAt: entry.startedAt, finishedAt: end, server: entry.server,
             presetName: entry.presetName, asked: entry.asked, outcome: outcome,
-            modelListed: entry.modelListed, stages: entry.closedSpans(at: end),
+            modelListed: entry.modelListed, onDTPlus: entry.onDTPlus, stages: entry.closedSpans(at: end),
             prompt: entry.prompt, negativePrompt: entry.negativePrompt, configJSON: entry.configJSON)
 
         var thumbData: Data?
@@ -234,6 +245,7 @@ final class LiveRender: Identifiable {
     let server: String
     let presetName: String?
     let modelListed: Bool?
+    let onDTPlus: Bool?
     let prompt: String
     let negativePrompt: String
     let configJSON: String
@@ -255,7 +267,7 @@ final class LiveRender: Identifiable {
     nonisolated var id: UUID { ticket.id }
 
     fileprivate init(ticket: RenderTicket, startedAt: Date, asked: RenderAsked, server: String,
-                     presetName: String?, modelListed: Bool?, prompt: String, negativePrompt: String,
+                     presetName: String?, modelListed: Bool?, onDTPlus: Bool?, prompt: String, negativePrompt: String,
                      configJSON: String, timeoutSeconds: Int, ledger: RenderLedger) {
         self.ticket = ticket
         self.startedAt = startedAt
@@ -263,6 +275,7 @@ final class LiveRender: Identifiable {
         self.server = server
         self.presetName = presetName
         self.modelListed = modelListed
+        self.onDTPlus = onDTPlus
         self.prompt = prompt
         self.negativePrompt = negativePrompt
         self.configJSON = configJSON

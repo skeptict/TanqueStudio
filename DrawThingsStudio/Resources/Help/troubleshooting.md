@@ -17,9 +17,15 @@ The server accepted the request but produced nothing. The usual causes, in order
 
 A connection or shared-secret problem — see *Connecting to Draw Things*. It is not a sign of a broken install.
 
-## "Model '…' isn't in Draw Things' model list"
+## A model isn't on this server
 
-The config names a model the connected server doesn't have. Pick an installed model from the picker, or download the named one in Draw Things.
+The config names a model the connected Draw Things doesn't have. The message says where else Tanque Studio looked:
+
+- **"DT+ has it, if Bridge Mode is on"** — Draw Things' cloud lists the model. It renders correctly only if Bridge Mode is on in Draw Things and your DT+ plan covers the render. Tanque Studio can't see whether Bridge Mode is on.
+- **"isn't on this server or on DT+"** — neither lists it. Pick another model, or download this one in Draw Things.
+- **"DT+ couldn't be checked"** — Tanque Studio hasn't been able to get DT+'s list.
+
+You're never stopped from rendering, and Tanque Studio never swaps the model itself. When Draw Things can't find a model, though, it renders with a different one and doesn't say so.
 
 ## Inpaint won't start
 

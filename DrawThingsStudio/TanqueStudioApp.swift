@@ -133,10 +133,15 @@ struct TanqueStudioApp: App {
             DashboardRootView()
                 .ignoresSafeArea()
                 // At launch, and on coming back to an app left open for days. The list
-                // itself limits this to one download a day.
-                .task { await DrawThingsPresets.shared.refreshIfNeeded() }
+                // itself limits this to one download a day, and so does DT+'s.
+                .task {
+                    async let presets: Void = DrawThingsPresets.shared.refreshIfNeeded()
+                    async let dtPlus: Void = DTPlusCatalog.shared.refreshIfNeeded()
+                    _ = await (presets, dtPlus)
+                }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     Task { await DrawThingsPresets.shared.refreshIfNeeded() }
+                    Task { await DTPlusCatalog.shared.refreshIfNeeded() }
                 }
         }
         .modelContainer(sharedModelContainer)

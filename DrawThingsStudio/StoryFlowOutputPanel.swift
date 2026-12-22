@@ -64,10 +64,12 @@ struct StoryFlowOutputPanel: View {
                     // Draw Things renders with another model, silently, when it can't
                     // serve the one asked for — so say so where it can't be missed.
                     if !vm.engine.unconfirmedModels.isEmpty {
+                        let onlyBridge = ModelAvailability.onlyNeedsBridge(vm.engine.unconfirmedModels)
                         stateBanner(
                             text: ModelAvailability.unlistedWarning(
                                 for: vm.engine.unconfirmedModels, outputs: "these renders"),
-                            color: DashboardDS.orange, icon: "exclamationmark.triangle.fill")
+                            color: onlyBridge ? DashboardDS.brass : DashboardDS.orange,
+                            icon: onlyBridge ? "cloud" : "exclamationmark.triangle.fill")
                     }
                     if vm.engine.sentKreaTiledDecoding {
                         stateBanner(text: DrawThingsGenerationConfig.tiledDecodingCrashWarningForConfigs,

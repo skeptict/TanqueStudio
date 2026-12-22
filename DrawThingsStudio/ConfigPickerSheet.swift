@@ -81,6 +81,15 @@ struct ConfigPickerSheet: View {
         .padding(.horizontal)
         .padding(.vertical, 8)
 
+        if !DTPlusCatalog.shared.files.isEmpty {
+            Text("Recipes marked On DT+ need Bridge Mode turned on in Draw Things.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
+        }
+
         Divider()
 
         let groups = [(RecipeLibrary.savedTitle, saved), (RecipeLibrary.customTitle, custom),
@@ -122,6 +131,12 @@ struct ConfigPickerSheet: View {
                 }
             }
             Spacer()
+            if let label = entry.place.label {
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(entry.place.isDoubtful ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .help(entry.place.help)
+            }
             Button("Load") { load(entry) }
                 .font(.callout)
                 .accessibilityLabel("Load \(entry.name)")

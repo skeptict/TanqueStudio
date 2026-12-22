@@ -29,6 +29,17 @@ Click a chip to see **Now** and **Recommended** side by side. From there you can
 
 After a load, the section says where the settings came from: **From recipe "…"**, **From your Draw Things config "…"**, **From Draw Things preset "…"**, or **From a recipe since deleted**. Once you change something by hand it reads **Edited in Generate**.
 
+## Where a recipe's model is
+
+Recipes are marked with where Tanque Studio found their model:
+
+- **On this server** — the connected Draw Things has it.
+- **On DT+** — it isn't on this server, but Draw Things' cloud has it. It renders correctly only if **Bridge Mode is on** in Draw Things. Tanque Studio can't see that setting, so check it there. Your DT+ plan may also limit what you can render.
+- **Not found on either** — Draw Things may render with a different model and say nothing.
+- **Not on this server** — DT+'s list couldn't be checked.
+
+The mark is about the main model, not LoRAs. No mark means nothing could be checked. Tanque Studio asks Draw Things' cloud for its list at most once a day, without your account, and never changes a recipe's model itself. In the Render Ledger, a render whose model was only on DT+ reads **ok if via DT+**.
+
 ## The change list
 
 Anything that loads settings into the drawer first shows **This replaces N settings**, with each old and new value, before it touches anything:

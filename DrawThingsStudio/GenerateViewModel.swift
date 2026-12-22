@@ -432,7 +432,7 @@ final class GenerateViewModel {
         // would prevent all StoryFlow → Generate cross-pane workflows. DT returns
         // its own error if the model is genuinely absent.
         if !ModelAvailability.isAvailable(config.model, in: models) {
-            transientWarning = "'\(config.model)' isn't in the local model list — generating anyway (may be a DT+ cloud model)."
+            transientWarning = ModelAvailability.shortNotice(for: config.model)
         }
         if config.tiledDecodingCrashesDrawThings {
             transientWarning = [transientWarning, DrawThingsGenerationConfig.tiledDecodingCrashWarning]
@@ -872,7 +872,7 @@ final class GenerateViewModel {
         // reached in 0.9.46, which this was never updated to match. Draw Things
         // returns its own error if the model is genuinely missing.
         if !ModelAvailability.isAvailable(config.model, in: models) {
-            transientWarning = "'\(config.model)' isn't in the local model list — inpainting anyway (may be a DT+ cloud model)."
+            transientWarning = ModelAvailability.shortNotice(for: config.model)
         }
         if config.tiledDecodingCrashesDrawThings {
             transientWarning = [transientWarning, DrawThingsGenerationConfig.tiledDecodingCrashWarning]
@@ -1084,7 +1084,7 @@ final class GenerateViewModel {
     /// fetch the inventory, which is a connection problem, not an unknown model.
     private func warnIfModelUnknown(_ modelName: String) {
         guard !ModelAvailability.isAvailable(modelName, in: models) else { return }
-        transientWarning = "Model '\(modelName)' isn't in Draw Things' model list."
+        transientWarning = ModelAvailability.shortNotice(for: modelName)
     }
 
     /// Applies a PNGMetadata snapshot to the current config as a REFRESH.

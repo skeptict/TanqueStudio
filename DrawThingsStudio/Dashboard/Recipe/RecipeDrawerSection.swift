@@ -294,15 +294,15 @@ struct RecipeDrawerSection: View {
                 if custom.isEmpty {
                     Button("Pick custom_configs.json\u{2026}") { vm.showConfigPicker = true }
                 } else {
-                    ForEach(RecipeLibrary.entries(from: custom, kind: .drawThingsCustom)) { entry in
-                        Button(entry.name) { load(entry) }
+                    Menu("\(custom.count) config\(custom.count == 1 ? "" : "s")") {
+                        RecipePlaceGroups(entries: RecipeLibrary.entries(from: custom, kind: .drawThingsCustom),
+                                          choose: load)
                     }
                 }
             }
             Menu(RecipeLibrary.presetsTitle) {
-                ForEach(RecipeLibrary.entries(from: DrawThingsPresets.shared.configs, kind: .drawThingsPreset)) { entry in
-                    Button(entry.name) { load(entry) }
-                }
+                RecipePlaceGroups(entries: RecipeLibrary.entries(from: DrawThingsPresets.shared.configs,
+                                                                 kind: .drawThingsPreset), choose: load)
             }
         } label: {
             Text("More")
@@ -338,6 +338,13 @@ struct RecipeDrawerSection: View {
                                     .font(TanqueDS.Font.mono(9.5))
                                     .foregroundStyle(DashboardDS.muted)
                             }
+                            Spacer(minLength: 0)
+                            if let label = entry.place.label {
+                                Text(label)
+                                    .font(TanqueDS.Font.mono(9.5))
+                                    .foregroundStyle(entry.place.isDoubtful ? DashboardDS.orange : DashboardDS.muted)
+                                    .fixedSize()
+                            }
                         }
                         if let note = entry.notes?.split(separator: "\n").first {
                             Text(String(note))
@@ -351,8 +358,8 @@ struct RecipeDrawerSection: View {
                     .padding(.horizontal, 4)
                 }
                 .buttonStyle(.dashboardPlain)
-                .help("Load \u{201C}\(entry.name)\u{201D}. Shows what changes first.")
-                .accessibilityLabel("Load recipe \(entry.name)")
+                .help("Load \u{201C}\(entry.name)\u{201D}. Shows what changes first. \(entry.place.help)")
+                .accessibilityLabel(["Load recipe \(entry.name)", entry.place.label].compactMap { $0 }.joined(separator: ", "))
                 .accessibilityHint(entry.isDeletable ? "Shows what changes first. Delete is in the context menu." : "Shows what changes first.")
                 .contextMenu {
                     Button("Load") { load(entry) }
