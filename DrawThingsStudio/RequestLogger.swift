@@ -188,9 +188,17 @@ final class RequestLogger {
 
     // MARK: - Utilities
 
-    func clearLog() {
+    /// Empties the log. On the write queue, so entries already waiting to be written
+    /// are cleared too rather than landing just after.
+    func clearLog() async throws {
         guard let url = logFileURL else { return }
-        try? "TanqueStudio Request Log\n".write(to: url, atomically: true, encoding: .utf8)
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            writeQueue.async(qos: .userInitiated, flags: .enforceQoS) {
+                continuation.resume(with: Result {
+                    try "TanqueStudio Request Log\n".write(to: url, atomically: true, encoding: .utf8)
+                })
+            }
+        }
     }
 
     func openLog() {
