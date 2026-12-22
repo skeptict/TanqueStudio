@@ -325,10 +325,14 @@ private struct SlideImage: View {
                     .offset(x: -CGFloat(c.x) * fullW, y: -CGFloat(c.y) * fullH)
                     .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
                     .clipped()
+                    // Clipping hides the rest of a tall take but still lets it take
+                    // clicks, which covered the Pages | Showcase switch.
+                    .allowsHitTesting(false)
             } else {
                 TanqueDS.Color.surface2
             }
         }
+        .contentShape(Rectangle())
     }
 }
 

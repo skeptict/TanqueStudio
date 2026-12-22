@@ -145,6 +145,7 @@ struct PageCanvasView: View {
             .frame(width: fullW, height: fullH)
             .offset(x: -CGFloat(crop.x) * fullW, y: -CGFloat(crop.y) * fullH)
             .frame(width: panelSize.width, height: panelSize.height, alignment: .topLeading)
+            .allowsHitTesting(false)    // the panel takes clicks, not the cropped-off image
     }
 
     @ViewBuilder
