@@ -227,9 +227,11 @@ Batch rendering across a matrix of prompts, models, LoRAs, and settings — the 
 
 ## Bundled Config Presets
 
-`DrawThingsStudio/Resources/community_models_configs.json` contains all 49 of Draw Things' built-in model configurations, pulled from the official [drawthingsai/community-models](https://github.com/drawthingsai/community-models/tree/main/configs) repo and merged into the `custom_configs.json` array format. These ship inside the app bundle and appear automatically in the config picker under **Built-in**, alongside any configs you import yourself.
+Tanque Studio downloads Draw Things' own preset list (`https://models.drawthings.ai/configs.json`, the file Draw Things itself reads) at most once a day. `DrawThingsStudio/Resources/community_models_configs.json` is a copy of it, used on a first launch or offline. The presets appear under **Draw Things presets** wherever recipes are listed, beside your own recipes and the configs from your `custom_configs.json`, and the recipe drawer takes its recommended settings from them.
 
-Source retrieved 2026-06-12. Note: each preset references a specific model file (e.g. `flux_1_dev_q5p.ckpt`) and applies fully only if that model is downloaded in Draw Things.
+It also asks Draw Things' cloud server (`compute.drawthings.ai`) for its file list at most once a day, to mark which recipes DT+ can serve. That request carries no account, shared secret or settings. Whether Bridge Mode is on can't be read over gRPC, so the app always says "if Bridge Mode is on".
+
+Bundled copy retrieved 2026-12-22 (68 presets). Each preset names a specific model file (e.g. `flux_1_dev_q5p.ckpt`) and renders only if Draw Things has that model.
 
 ---
 
@@ -253,7 +255,7 @@ DrawThingsStudio/
 ├── Generate (business logic; the UI lives in the Dashboard/Focus Room above)
 │   ├── GenerateViewModel.swift        # @MainActor @Observable ViewModel — the app's single Generate session
 │   ├── AssistController.swift         # Assist's state and running request, root-owned so a run outlives Generate
-│   ├── ConfigPickerSheet.swift        # "Saved Configs" sheet: bundled community presets + imported custom_configs.json
+│   ├── ConfigPickerSheet.swift        # "Recipes" sheet: your recipes, custom_configs.json and Draw Things presets
 │   ├── GalleryStripView.swift         # Resizable gallery column
 │   └── ImageStorageManager.swift      # Writes PNG + thumbnail, creates TSImage
 │
@@ -366,6 +368,8 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 
 ### Completed
 
+- [x] **Recipes: current presets, paste, one list** — 0.9.70. Draw Things' presets are downloaded from its own list once a day (the bundled copy was from June, with no Qwen Image 2.1), and the drawer's recommended settings follow. **Paste as Recipe…** saves a config copied in Draw Things without touching Generate's settings. "Saved configs" are now "recipes" everywhere, and Choose Recipe…, Use a recipe… and Cast & Staging's Assign… all list the same three groups. StoryFlow's import of `custom_configs.json` no longer skips every config
+- [x] **Which models DT+ has** — 0.9.70. Recipes are marked **On this server**, **On DT+** or **Not found on either**, from the connected server's list and the cloud's own. Warnings about a missing model now say which case it is, and a DT+ model is always stated as a condition on Bridge Mode. The Render Ledger reads **ok if via DT+** for those renders instead of flagging them
 - [x] **Removing and deleting images** — 0.9.69. In Pages, right-click a panel (or press Delete) to empty it, a take to remove it from its scene, or a gallery image to delete it. Deleted files now go to the Trash, the question says how many Story Studio scenes use the image, and Generate's **⋯** menu can delete only the images no story uses
 - [x] **Clear the request log and render history** — 0.9.69. Settings → Diagnostics has a **Clear…** button for each; both keep prompts on disk
 - [x] **Qwen Image 2.1 renders no longer come out pink** — 0.9.69. Its finished pixels were being decoded as an SDXL latent
@@ -415,7 +419,7 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 - [x] Batch seed parity — xorshift32 per-image seed derivation matching Draw Things exactly
 - [x] DT metadata protocol parity — integer sampler/seedMode enums in v2 metadata
 - [x] Seed randomization — dice button + randomize-each-run toggle, -1 sentinel eliminated from UI
-- [x] Built-in presets — 49 bundled Draw Things community-models configs
+- [x] Built-in presets — bundled Draw Things community-models configs
 - [x] Resolution Dependent Shift — Generate toggle with auto-computed shift for rectified-flow models (v0.9.17)
 - [x] Connection & inventory UX — secret normalization + reveal toggle, model-list refresh, connection-cause banner, unknown-model handling, search-first model picker (v0.9.19)
 - [x] Canvas editing — View / Paint / Crop modes on the Generate canvas: inpainting (paint mask → regenerate region via gRPC), crop-to-img2img, stroke undo/redo (v0.9.20)

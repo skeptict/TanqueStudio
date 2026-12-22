@@ -58,7 +58,7 @@ struct StoryFlowVariablesPanel: View {
                 Image(systemName: "square.and.arrow.down")
             }
             .buttonStyle(.plain)
-            .help("Import configs from Draw Things custom_configs.json")
+            .help("Import your Draw Things configs (custom_configs.json) as recipes. Skips any with no model or a name already in use.")
             Button { copyPipeline() } label: {
                 Image(systemName: "doc.on.clipboard")
             }
@@ -175,7 +175,7 @@ struct StoryFlowVariablesPanel: View {
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let result = vm.importDTCustomConfigs(from: url)
-        importToast = "Added \(result.added) configs, skipped \(result.skipped)"
+        importToast = "Added \(result.added) recipes, skipped \(result.skipped)"
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
             importToast = nil

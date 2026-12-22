@@ -217,16 +217,17 @@ struct RenderQueueView: View {
                     .foregroundStyle(DashboardDS.brass)
             }
 
-            // Red rather than brass — the notices above are things to know,
+            // Red rather than brass, unless DT+ has them all — the notices above are things to know,
             // this one can produce permanently mislabelled renders. It does not
             // disable Expand: absence from the model list means "cannot confirm",
             // not "will fail". See RenderQueueModelCheck.
             let unconfirmed = unconfirmedModels(in: preview)
             if !unconfirmed.isEmpty {
+                let onlyBridge = ModelAvailability.onlyNeedsBridge(unconfirmed)
                 Label(RenderQueueModelCheck.warningMessage(for: unconfirmed),
-                      systemImage: "exclamationmark.octagon.fill")
+                      systemImage: onlyBridge ? "cloud" : "exclamationmark.octagon.fill")
                     .font(TanqueDS.Font.bodySmall)
-                    .foregroundStyle(DashboardDS.red)
+                    .foregroundStyle(onlyBridge ? DashboardDS.brass : DashboardDS.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -496,8 +497,8 @@ struct RenderQueueView: View {
                     // Rows built before this check existed, or before a model was
                     // uninstalled, are marked rather than silently left to render
                     // with whatever Draw Things substitutes.
-                    modelIsConfirmed: RenderQueueExpander.model(inConfigJSON: job.configJSON)
-                        .map { ModelAvailability.isAvailable($0, in: knownModels) } ?? true,
+                    modelPlace: RenderQueueExpander.model(inConfigJSON: job.configJSON)
+                        .map { ModelAvailability.place(of: $0, onServer: knownModels) } ?? .unknown,
                     canMoveUp: index > 0, canMoveDown: index < jobs.count - 1,
                     onMoveUp: { swapOrder(jobs[index], jobs[index - 1]) },
                     onMoveDown: { swapOrder(jobs[index], jobs[index + 1]) },
@@ -782,7 +783,7 @@ private struct JobRow: View {
     /// **not** mean it will fail — Bridge Mode serves models that aren't on disk —
     /// only that it can't be confirmed. True whenever the inventory is unknown.
     /// See `RenderQueueModelCheck`.
-    let modelIsConfirmed: Bool
+    let modelPlace: ModelAvailability.Place
     let canMoveUp: Bool
     let canMoveDown: Bool
     let onMoveUp: () -> Void
@@ -831,14 +832,12 @@ private struct JobRow: View {
                     .lineLimit(1)
                 Text(summaryLine)
                     .font(TanqueDS.Font.mono(10))
-                    .foregroundStyle(modelIsConfirmed ? DashboardDS.muted : DashboardDS.red)
+                    .foregroundStyle(modelPlace.isDoubtful ? DashboardDS.red : DashboardDS.muted)
                     .lineLimit(1)
                     // The line is cut when long; hovering shows it whole (and the warning
                     // when the model isn't listed).
-                    .help(modelIsConfirmed ? summaryLine : summaryLine + "\n\n"
-                          + "This model isn't on the Draw Things server. Bridge Mode may "
-                          + "fetch it — but if it can't, Draw Things renders with a "
-                          + "different model without saying so.")
+                    .help(modelPlace.isDoubtful || modelPlace == .dtPlus
+                          ? summaryLine + "\n\n" + modelPlace.help : summaryLine)
                 if let error = job.errorMessage, job.status == .failed {
                     Text(error)
                         .font(TanqueDS.Font.mono(10))
@@ -878,7 +877,12 @@ private struct JobRow: View {
         let steps = (dict["steps"] as? NSNumber)?.intValue ?? 0
         let seed = (dict["seed"] as? NSNumber)?.intValue ?? 0
         var line = "\(model) · \(steps) steps · seed \(seed)"
-        if !modelIsConfirmed { line += " · model not on the server" }
+        switch modelPlace {
+        case .dtPlus:      line += " · on DT+, needs Bridge Mode"
+        case .neither:     line += " · model not on the server or DT+"
+        case .notOnServer: line += " · model not on the server"
+        case .server, .unknown: break
+        }
         if let frames = job.resultFrameCount, frames > 1 {
             // Say so when the frames landed but the movie didn't. Assembly
             // failure is deliberately non-fatal — the frames are already safe in

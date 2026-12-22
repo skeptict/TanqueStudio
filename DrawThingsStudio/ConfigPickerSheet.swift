@@ -2,18 +2,12 @@
 //  ConfigPickerSheet.swift
 //  TanqueStudio
 //
-//  "Saved Configs" — the sheet behind Generate's config picker. Lists Draw
-//  Things' bundled community presets (`community_models_configs.json`) plus
-//  whatever the user has imported from their own `custom_configs.json`, and
-//  applies one to the current Generate session.
+//  "Recipes" — the sheet behind Parameters ▸ Choose Recipe…. The searchable version of
+//  the recipe drawer's lists, in the same three groups: your recipes, your Draw Things
+//  configs, and Draw Things' presets. It is also where `custom_configs.json` is picked.
 //
-//  Extracted from `GenerateLeftPanel.swift` when that file was deleted. The
-//  panel itself had been dead for several releases — never instantiated, the
-//  Focus Room replaced it — but two things inside it were still very much
-//  alive, and this was one: `DashboardRootView` presents it directly. It is
-//  also the **only** runtime reader of `DTConfigImporter.loadBuiltIn()`, which
-//  is to say the only path by which the bundled community presets reach a
-//  user at all. Deleting the file wholesale would have taken them with it.
+//  Loads go through the same projection and Replace as the drawer's, so a recipe does the
+//  same thing wherever it's picked.
 //
 
 import SwiftUI
@@ -23,34 +17,27 @@ import UniformTypeIdentifiers
 struct ConfigPickerSheet: View {
     @Bindable var vm: GenerateViewModel
     @Environment(\.dismiss) private var dismiss
-    @State private var configs: [DTCustomConfig] = []
-    @State private var builtInConfigs: [DTCustomConfig] = []
+    @State private var saved: [RecipeEntry] = []
+    @State private var custom: [RecipeEntry] = []
     @State private var searchText = ""
-    @State private var isLoading = false
-    @State private var errorMessage: String? = nil
-    /// An Apply waiting on its diff. Shown in place of the list, so no sheet stacks on
-    /// this one; Cancel goes back to the list.
-    @State private var pendingApply: PendingApply?
+    @State private var errorMessage: String?
+    /// A load waiting on its diff. Shown in place of the list, so no sheet stacks on this
+    /// one; Cancel goes back to the list.
+    @State private var pending: RecipeSession.Proposal?
 
-    private struct PendingApply {
-        let config: DTCustomConfig
-        let rows: [RecipeDiffRow]
-        let provenance: String
-    }
-
-    private func filtered(_ list: [DTCustomConfig]) -> [DTCustomConfig] {
-        if searchText.isEmpty { return list }
-        return list.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+    private var presets: [RecipeEntry] {
+        RecipeLibrary.entries(from: DrawThingsPresets.shared.configs, kind: .drawThingsPreset)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Saved Configs")
+                Text("Recipes")
                     .font(.headline)
                 Spacer()
-                Button("Select File…") { pickFile() }
+                Button("Pick custom_configs.json…") { pickFile() }
                     .font(.callout)
+                    .help("Lists the configs you saved in Draw Things. They stay in Draw Things\u{2019} file, and are read again each time.")
                 Button("Done") { dismiss() }
                     .padding(.leading, 8)
             }
@@ -58,108 +45,125 @@ struct ConfigPickerSheet: View {
 
             Divider()
 
-            if let error = errorMessage {
-                Text(error)
+            if let errorMessage {
+                Text(errorMessage)
                     .font(.caption)
                     .foregroundStyle(.red)
                     .padding()
             }
 
-            if let pending = pendingApply {
-                LoadDiffView(title: "Apply \(pending.config.name)", rows: pending.rows,
-                             note: "Prompt and canvas size stay as they are.",
-                             onCancel: { pendingApply = nil },
-                             onReplace: { replace(pending) })
+            if let pending {
+                LoadDiffView(title: pending.title, rows: pending.rows,
+                             onCancel: { self.pending = nil },
+                             onReplace: {
+                                 RecipeSession.shared.replace(with: pending, vm: vm)
+                                 dismiss()
+                             })
                     .padding(20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else if configs.isEmpty && builtInConfigs.isEmpty && !isLoading {
-                ContentUnavailableView(
-                    "No Configs Loaded",
-                    systemImage: "doc.badge.plus",
-                    description: Text("Tap \"Select File…\" to load your Draw Things custom_configs.json.")
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search configs", text: $searchText)
-                }
+                list
+            }
+        }
+        .frame(minWidth: 460, minHeight: 560)
+        .onAppear {
+            saved = RecipeLibrary.savedEntries(from: StoryFlowStorage.shared.loadVariables())
+            loadCustom()
+        }
+    }
+
+    @ViewBuilder
+    private var list: some View {
+        HStack {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search recipes", text: $searchText)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+
+        if !DTPlusCatalog.shared.files.isEmpty {
+            Text("Recipes marked On DT+ need Bridge Mode turned on in Draw Things.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal)
-                .padding(.vertical, 8)
+                .padding(.bottom, 8)
+        }
 
-                Divider()
+        Divider()
 
-                List {
-                    if !filtered(configs).isEmpty {
-                        Section("Imported") {
-                            ForEach(filtered(configs)) { configRow($0, imported: true) }
-                        }
-                    }
-                    if !filtered(builtInConfigs).isEmpty {
-                        Section("Built-in") {
-                            ForEach(filtered(builtInConfigs)) { configRow($0, imported: false) }
+        let groups = [(RecipeLibrary.savedTitle, saved), (RecipeLibrary.customTitle, custom),
+                      (RecipeLibrary.presetsTitle, presets)]
+            .map { (title: $0.0, entries: RecipeLibrary.filter($0.1, by: searchText)) }
+            .filter { !$0.entries.isEmpty }
+        if groups.isEmpty {
+            ContentUnavailableView.search(text: searchText)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            List {
+                ForEach(groups, id: \.title) { group in
+                    Section {
+                        ForEach(group.entries) { row($0) }
+                    } header: {
+                        HStack {
+                            Text(group.title)
+                            Spacer()
+                            if group.title == RecipeLibrary.presetsTitle { Text(presetsAge) }
                         }
                     }
                 }
             }
         }
-        .frame(minWidth: 420, minHeight: 400)
-        .onAppear {
-            builtInConfigs = DTConfigImporter.loadBuiltIn()
-            loadConfigsFromBookmark()
-        }
     }
 
-    @ViewBuilder
-    private func configRow(_ config: DTCustomConfig, imported: Bool) -> some View {
+    private var presetsAge: String {
+        guard let date = DrawThingsPresets.shared.lastRefresh else { return "came with this version" }
+        return "updated \(date.formatted(.relative(presentation: .named)))"
+    }
+
+    private func row(_ entry: RecipeEntry) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(config.name).font(.callout)
-                let summary = [
-                    config.model.map { $0.components(separatedBy: ".").first ?? $0 },
-                    config.sampler,
-                    config.steps.map { "\($0) steps" }
-                ].compactMap { $0 }.joined(separator: " · ")
+                Text(entry.name).font(.callout)
+                let summary = RecipeLibrary.summary(of: entry)
                 if !summary.isEmpty {
                     Text(summary).font(.caption2).foregroundStyle(.secondary)
                 }
             }
             Spacer()
-            Button("Apply") { proposeApply(config, imported: imported) }
+            if let label = entry.place.label {
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(entry.place.isDoubtful ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .help(entry.place.help)
+            }
+            Button("Load") { load(entry) }
                 .font(.callout)
+                .accessibilityLabel("Load \(entry.name)")
                 .accessibilityHint("Shows which settings it replaces first")
         }
     }
 
-    // MARK: — Apply, behind the diff
-
-    /// Runs Apply's own projection on a copy and shows what it would change. With
-    /// nothing to change, says so and closes.
-    private func proposeApply(_ config: DTCustomConfig, imported: Bool) {
-        let projected = DrawThingsGenerationConfig.projecting(dtConfig: config, keepingCanvasFrom: vm.config)
-        let proposed = RecipeState(config: projected.config, randomizeSeed: projected.needsRandomSeed)
-        let rows = RecipeDiff.changes(from: RecipeSession.state(of: vm), to: proposed)
-        let provenance = imported
-            ? "From your Draw Things config \u{201C}\(config.name)\u{201D}"
-            : "From Draw Things preset \u{201C}\(config.name)\u{201D}"
-        guard !rows.isEmpty else {
-            RecipeSession.shared.propose(title: config.name, proposed: proposed, provenance: provenance, vm: vm)
+    /// Shows what loading `entry` would change. With nothing to change, says so and closes.
+    private func load(_ entry: RecipeEntry) {
+        let current = RecipeSession.state(of: vm)
+        guard let proposed = RecipeLibrary.proposal(fromJSON: entry.json, current: current) else {
+            errorMessage = "\u{201C}\(entry.name)\u{201D} isn\u{2019}t a config Tanque can read."
+            return
+        }
+        errorMessage = nil
+        let proposal = RecipeSession.Proposal(title: "Load \(entry.name)", proposed: proposed,
+                                              rows: RecipeDiff.changes(from: current, to: proposed),
+                                              provenance: entry.provenance)
+        guard !proposal.rows.isEmpty else {
+            RecipeSession.shared.propose(proposal, vm: vm)
             dismiss()
             return
         }
-        pendingApply = PendingApply(config: config, rows: rows, provenance: provenance)
+        pending = proposal
     }
 
-    private func replace(_ pending: PendingApply) {
-        let previous = RecipeSession.state(of: vm)
-        vm.applyDTConfig(pending.config)
-        RecipeSession.shared.noteReplaced(rows: pending.rows.count, previous: previous,
-                                          provenance: pending.provenance, vm: vm)
-        pendingApply = nil
-        dismiss()
-    }
-
-    // MARK: — File picking
+    // MARK: — custom_configs.json
 
     private func pickFile() {
         let panel = NSOpenPanel()
@@ -173,31 +177,12 @@ struct ConfigPickerSheet: View {
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         )
-        loadConfigs(from: url)
+        loadCustom()
+        errorMessage = custom.isEmpty
+            ? "No configs found — check the file is a valid custom_configs.json." : nil
     }
 
-    private func loadConfigsFromBookmark() {
-        guard let bookmark = AppSettings.shared.dtConfigsBookmark else { return }
-        var isStale = false
-        guard let url = try? URL(
-            resolvingBookmarkData: bookmark,
-            options: .withSecurityScope,
-            relativeTo: nil,
-            bookmarkDataIsStale: &isStale
-        ) else { return }
-        let accessed = url.startAccessingSecurityScopedResource()
-        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        loadConfigs(from: url)
-    }
-
-    private func loadConfigs(from url: URL) {
-        isLoading = true
-        errorMessage = nil
-        let loaded = DTConfigImporter.load(from: url)
-        if loaded.isEmpty {
-            errorMessage = "No configs found — check the file is a valid custom_configs.json."
-        }
-        configs = loaded
-        isLoading = false
+    private func loadCustom() {
+        custom = RecipeLibrary.entries(from: DTConfigImporter.customRawFromBookmark(), kind: .drawThingsCustom)
     }
 }

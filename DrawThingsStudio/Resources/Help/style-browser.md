@@ -26,7 +26,7 @@ The trash button deletes a set and every image rendered into it, after asking.
 - A style that fails shows its error on the card and never stops the rest.
 - A batch keeps running when you leave the Style Browser. While it does, the top bar shows a dot next to **Style Browser**.
 
-If the set's model isn't in Draw Things' model list, you're warned but not stopped: Draw Things may substitute a different model, or render it through Bridge Mode.
+If the set's model isn't on the connected server, you're told but not stopped. The message says whether DT+ has it, which needs Bridge Mode on in Draw Things. Otherwise Draw Things may use a different model.
 
 ## Finding styles
 

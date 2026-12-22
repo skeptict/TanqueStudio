@@ -67,4 +67,19 @@ final class BuiltInConfigPresetTests: XCTestCase {
             }
         }
     }
+
+    /// New installs up to 0.9.69 seeded every built-in twice.
+    @MainActor
+    func testOnlyExactSecondCopiesOfBuiltInsAreRemoved() {
+        func config(_ name: String, _ json: String, builtIn: Bool = true) -> WorkflowVariable {
+            var v = WorkflowVariable(name: name, type: .config)
+            v.configJSON = json
+            v.isBuiltIn = builtIn
+            return v
+        }
+        let kept = config("Kolors", "{}"), copy = config("Kolors", "{}")
+        let edited = config("Kolors", #"{"steps":9}"#), mine = config("Kolors", "{}", builtIn: false)
+        XCTAssertEqual(StoryFlowStorage.duplicateBuiltIns(in: [kept, copy, edited, mine]), [copy.id])
+        XCTAssertEqual(StoryFlowStorage.duplicateBuiltIns(in: [kept, edited, mine]), [])
+    }
 }

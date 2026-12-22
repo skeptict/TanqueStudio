@@ -6,7 +6,7 @@
 //
 //  "Your recipes" are StoryFlow's `#config` variables — the store Ned's saved configs and
 //  the six built-ins already live in, and the one the Render Queue's and Story Studio's
-//  "Use a saved config…" menus list. No new store, no new UserDefaults key. Where a
+//  "Use a recipe…" menus list. No new store, no new UserDefaults key. Where a
 //  recipe came from goes in the variable's existing `notes`, as its first line.
 //
 
@@ -27,6 +27,15 @@ struct RecipeEntry: Identifiable {
     let json: String
     let notes: String?
 
+    var model: String? {
+        let dict = RecipeLibrary.dictionary(fromJSON: json)
+        let object = dict?["configuration"] as? [String: Any] ?? dict
+        return (object?["model"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Where the recipe's model is, for the server in use now.
+    var place: ModelAvailability.Place { ModelAvailability.placeOnCurrentServer(of: model) }
+
     /// The provenance line a load from this entry records.
     var provenance: String {
         switch kind {
@@ -43,6 +52,11 @@ struct RecipeEntry: Identifiable {
 }
 
 enum RecipeLibrary {
+
+    /// The three groups' names, the same on every screen that lists recipes.
+    static let savedTitle = "Your recipes"
+    static let customTitle = "Your Draw Things configs"
+    static let presetsTitle = "Draw Things presets"
 
     // MARK: Listing
 
@@ -66,10 +80,42 @@ enum RecipeLibrary {
         }
     }
 
+    /// The entries whose name or model contains `text`. All of them when it's blank.
+    static func filter(_ entries: [RecipeEntry], by text: String) -> [RecipeEntry] {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return entries }
+        return entries.filter {
+            $0.name.localizedCaseInsensitiveContains(query)
+                || ($0.model?.localizedCaseInsensitiveContains(query) ?? false)
+        }
+    }
+
+    /// "qwen_image_2.1_q8p · UniPC Trailing · 40 steps": what a list shows under the name.
+    static func summary(of entry: RecipeEntry) -> String {
+        guard let dict = dictionary(fromJSON: entry.json) else { return "" }
+        let config = DrawThingsGenerationConfig.projecting(dtJSON: dict, keepingCanvasFrom: .init()).config
+        return [entry.model.map { RecipeCatalog.stem($0) ?? $0 },
+                dict["sampler"] == nil ? nil : config.sampler,
+                dict["steps"] == nil ? nil : "\(config.steps) steps"]
+            .compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    /// `entries` grouped by where their model is, in a fixed order, each group keeping its
+    /// own. One untitled group when nothing could be checked.
+    static func groupedByPlace(_ entries: [RecipeEntry],
+                               place: (RecipeEntry) -> ModelAvailability.Place = \.place)
+        -> [(title: String?, entries: [RecipeEntry])] {
+        let groups = Dictionary(grouping: entries, by: place)
+        if groups.keys.allSatisfy({ $0 == .unknown }) { return [(nil, entries)] }
+        return ModelAvailability.Place.allCases.compactMap { place in
+            groups[place].map { (place.groupTitle, $0) }
+        }
+    }
+
     // MARK: Loading
 
-    /// What loading `json` would make Generate's settings. A refresh, as Choose Config…
-    /// is: canvas size and (absent a replacement) the model survive, everything else
+    /// What loading `json` would make Generate's settings. A refresh, not a
+    /// merge: canvas size and (absent a replacement) the model survive, everything else
     /// comes from the recipe or the defaults. A recipe with a seed locks it; one without
     /// turns Randomize on. Nil if `json` isn't a JSON object.
     static func proposal(fromJSON json: String, current: RecipeState) -> RecipeState? {
@@ -122,6 +168,62 @@ enum RecipeLibrary {
         return variable
     }
 
+    // MARK: Pasting
+
+    /// A Draw Things config read off the clipboard, ready to save under a name.
+    struct PastedRecipe {
+        /// The config's own name, when it was copied out of a `custom_configs.json`.
+        let name: String?
+        let configuration: [String: Any]
+
+        var model: String? { (configuration["model"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        /// The seed a load would lock. Nil when it would randomize.
+        var seed: Int? { (configuration["seed"] as? NSNumber).flatMap { $0.intValue < 0 ? nil : $0.intValue } }
+
+        /// "qwen_image_2.1_q8p · 40 steps · 1024×1024", with only what the config carries.
+        var summary: String {
+            var parts: [String] = []
+            if let model { parts.append(RecipeCatalog.stem(model) ?? model) }
+            if let steps = (configuration["steps"] as? NSNumber)?.intValue { parts.append("\(steps) steps") }
+            if let w = (configuration["width"] as? NSNumber)?.intValue,
+               let h = (configuration["height"] as? NSNumber)?.intValue { parts.append("\(w)\u{00D7}\(h)") }
+            return parts.isEmpty ? "No model named" : parts.joined(separator: " \u{00B7} ")
+        }
+    }
+
+    /// Draw Things copies these with every config, whatever the model, so a paste has never
+    /// applied them (see `DTConfigExporter.merge`). A recipe would, so they are dropped.
+    private static let xlSizeKeys = ["originalImageWidth", "originalImageHeight", "targetImageWidth",
+                                     "targetImageHeight", "negativeOriginalImageWidth", "negativeOriginalImageHeight"]
+
+    /// Reads one config from pasted text: what Draw Things copies, or a `{name,
+    /// configuration}` entry from its config file, alone or in an array. Nil when the text
+    /// isn't JSON or holds no Draw Things setting.
+    static func pastedRecipe(from text: String) -> PastedRecipe? {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) else { return nil }
+        let entries = object as? [[String: Any]]
+        guard let entry = object as? [String: Any] ?? (entries?.count == 1 ? entries?.first : nil) else { return nil }
+        var configuration = entry["configuration"] as? [String: Any] ?? entry
+        guard configuration.keys.contains(where: { DTConfigKeyCatalog.row($0) != nil }) else { return nil }
+        for key in xlSizeKeys { configuration[key] = nil }
+        let name = (entry["configuration"] == nil ? nil : entry["name"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return PastedRecipe(name: name?.isEmpty == false ? name : nil, configuration: configuration)
+    }
+
+    static func suggestedName(for pasted: PastedRecipe, existing: Set<String>) -> String {
+        uniqueName(pasted.name ?? pasted.model.flatMap(RecipeCatalog.stem) ?? "Recipe", existing: existing)
+    }
+
+    /// The pasted config as a recipe, with every setting it carried. Pure: the caller saves it.
+    static func makeVariable(name: String, pasted: PastedRecipe, date: Date = Date()) -> WorkflowVariable? {
+        guard let json = DTConfigImporter.prettyJSON(pasted.configuration) else { return nil }
+        var variable = WorkflowVariable(name: name, type: .config)
+        variable.configJSON = json
+        variable.notes = "Pasted \u{00B7} \(dateString(date))"
+        return variable
+    }
+
     /// The provenance a save records: where the settings last came from, if they still
     /// match that load, otherwise that they were set in Generate.
     static func provenance(current: RecipeState, lastLoad: RecipeSession.LoadRecord?) -> String {
@@ -134,12 +236,10 @@ enum RecipeLibrary {
     /// A name for a new recipe that doesn't clash with `existing`: "Krea 2 Turbo recipe",
     /// then "… 2", "… 3".
     static func suggestedName(for state: RecipeState, existing: Set<String>) -> String {
-        let base: String
-        if let stem = RecipeCatalog.stem(state.config.model) {
-            base = "\(stem) recipe"
-        } else {
-            base = "Recipe"
-        }
+        uniqueName(RecipeCatalog.stem(state.config.model).map { "\($0) recipe" } ?? "Recipe", existing: existing)
+    }
+
+    static func uniqueName(_ base: String, existing: Set<String>) -> String {
         guard existing.contains(base) else { return base }
         var n = 2
         while existing.contains("\(base) \(n)") { n += 1 }

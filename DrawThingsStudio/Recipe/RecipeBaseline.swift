@@ -20,9 +20,9 @@
 
 import Foundation
 
-/// A config the baseline can come from: one of Draw Things' bundled community presets,
+/// A config the baseline can come from: one of Draw Things' own presets,
 /// or one of Tanque's own built-ins (`StoryFlowStorage.builtInConfigSpecs`), which cover
-/// models the bundled snapshot predates — Krea 2 among them.
+/// models Draw Things has no preset for.
 struct RecipePreset {
     enum Origin: Equatable { case drawThings, tanque }
 
@@ -63,16 +63,11 @@ enum RecipeBaselineResolver {
 
     // MARK: Presets
 
-    /// Draw Things' bundled presets, then Tanque's built-ins. Draw Things' come first: when
-    /// both match, theirs is the authority. Parsed once.
-    static let presets: [RecipePreset] = drawThingsPresets() + tanquePresets()
+    /// Draw Things' presets, then Tanque's built-ins. Draw Things' come first: when both
+    /// match, theirs is the authority. Its list can change while the app runs.
+    static var presets: [RecipePreset] { DrawThingsPresets.shared.recipePresets + tanque }
 
-    private static func drawThingsPresets() -> [RecipePreset] {
-        guard let url = Bundle.main.url(forResource: "community_models_configs", withExtension: "json"),
-              let data = try? Data(contentsOf: url)
-        else { return [] }
-        return presets(fromCustomConfigsJSON: data, origin: .drawThings)
-    }
+    private static let tanque: [RecipePreset] = tanquePresets()
 
     private static func tanquePresets() -> [RecipePreset] {
         StoryFlowStorage.builtInConfigSpecs.compactMap { spec in

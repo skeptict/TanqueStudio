@@ -356,7 +356,7 @@ private struct CastStagingPanel: View {
                     assign: { vm.assignConfig($0, to: slot.key) }
                 )
             }
-            Text("Assign a whole saved config, or paste one into configs.json. Never retyped "
+            Text("Assign a whole recipe, or paste one into configs.json. Never retyped "
                  + "field by field — sampler and seedMode are integer enums, and a quoted number "
                  + "is handed to Draw Things as text.")
                 .font(TanqueDS.Font.mono(10))
@@ -899,7 +899,7 @@ private struct CastSlotRow: View {
 }
 
 /// One phase's config slot: which config is in it, and a menu to replace it from the app's
-/// saved `#config` variables — the same mechanism Story Studio's "Use a saved config…" uses.
+/// recipes — the same list as Story Studio's "Use a recipe…".
 private struct CastConfigSlotRow: View {
     let key: String
     let phase: String
@@ -932,22 +932,13 @@ private struct CastConfigSlotRow: View {
                 .foregroundStyle(model == nil ? DashboardDS.orange : DashboardDS.muted2)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .help(model ?? "Assign a saved config, or paste one into configs.json")
+                .help(model ?? "Assign a recipe, or paste one into configs.json")
         }
     }
 
     private var configMenu: some View {
         Menu {
-            let configs = StoryFlowStorage.shared.loadVariables()
-                .filter { $0.type == .config && !($0.configJSON ?? "").isEmpty }
-                .sorted { $0.name < $1.name }
-            if configs.isEmpty {
-                Text("No saved configs yet — import one from Draw Things first")
-            } else {
-                ForEach(configs) { variable in
-                    Button(variable.name) { assign(variable.configJSON ?? "") }
-                }
-            }
+            RecipeMenuItems(apply: assign)
         } label: {
             Text("Assign…")
                 .font(TanqueDS.Font.mono(10))

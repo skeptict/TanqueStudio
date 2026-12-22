@@ -604,6 +604,12 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
         return models
     }
 
+    /// Every file the server lists, unfiltered. Used to ask DT+ what it has.
+    func fetchFileList() async throws -> [String] {
+        cachedEchoReply = nil
+        return try await fetchEchoReply().files
+    }
+
     private func fetchModelInventory() async throws -> [DrawThingsModel] {
         cachedEchoReply = nil // Force fresh fetch
         let echoReply = try await fetchEchoReply()

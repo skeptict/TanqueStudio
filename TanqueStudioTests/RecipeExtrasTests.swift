@@ -115,10 +115,13 @@ final class RecipeExtrasTests: XCTestCase {
     // MARK: — Every way in and out carries them
 
     func testTheBundledAnimaPresetBaselineCarriesItsExtras() {
-        let baseline = RecipeBaselineResolver.resolve(for: state())
-        XCTAssertEqual(baseline.preset?.name, "Anima Preview 3")
+        // Draw Things' own list replaced Anima Preview 3 with these.
+        var anima = state()
+        anima.config.model = "anima_base_1.0_f16.ckpt"
+        let baseline = RecipeBaselineResolver.resolve(for: anima)
+        XCTAssertEqual(baseline.preset?.name, "Anima Base 1.0")
         XCTAssertEqual(baseline.state.config.extras["clipSkip"], .int(2))
-        XCTAssertEqual(extraIDs(RecipeDiff.differences(state(), from: baseline.state)), ["extra.clipSkip"],
+        XCTAssertEqual(extraIDs(RecipeDiff.differences(anima, from: baseline.state)), ["extra.clipSkip"],
                        "picking Anima without its preset shows CLIP Skip 1, and nothing TeaCache-shaped")
     }
 
@@ -164,17 +167,13 @@ final class RecipeExtrasTests: XCTestCase {
     }
 
     func testACustomConfigsFileCarriesExtras() throws {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("RecipeExtrasTests-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: url) }
         let file = #"[{"name":"Mine","configuration":{"model":"anima_preview_3_f16.ckpt","steps":30,"clipSkip":2,"teaCache":true,"teaCacheThreshold":0.2,"sharpness":0}}]"#
-        try Data(file.utf8).write(to: url)
-        let dtConfig = try XCTUnwrap(DTConfigImporter.load(from: url).first)
+        let raw = try XCTUnwrap(DTConfigImporter.rawConfigs(fromJSONData: Data(file.utf8)).first)
+        let dict = try XCTUnwrap(RecipeLibrary.dictionary(fromJSON: raw.json))
         let expected: [String: DTConfigValue] = ["clipSkip": .int(2), "teaCache": .bool(true), "teaCacheThreshold": .double(0.2)]
-        XCTAssertEqual(dtConfig.extras, expected)
         var current = DrawThingsGenerationConfig()
         current.extras = ["sharpness": .double(9)]
-        XCTAssertEqual(DrawThingsGenerationConfig.projecting(dtConfig: dtConfig, keepingCanvasFrom: current).config.extras,
+        XCTAssertEqual(DrawThingsGenerationConfig.projecting(dtJSON: dict, keepingCanvasFrom: current).config.extras,
                        expected, "a picked config replaces the panel's extras, like its other settings")
     }
 }

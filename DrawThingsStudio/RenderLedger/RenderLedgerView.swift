@@ -214,7 +214,9 @@ struct RenderLedgerView: View {
                 got: RenderLedgerFormat.got(row.outcome, asked: row.asked),
                 stages: AnyView(StageBar(spans: row.stages, total: row.duration)),
                 status: verdict.summary,
-                statusColor: Self.color(for: verdict.status),
+                // Not green when it depends on a setting nothing here can see.
+                statusColor: verdict.dependsOnBridge && verdict.status == .ok
+                    ? DashboardDS.muted2 : Self.color(for: verdict.status),
                 showStages: showStages)
             .font(TanqueDS.Font.mono(11))
             .foregroundStyle(DashboardDS.text)
@@ -257,7 +259,7 @@ struct RenderLedgerView: View {
                     GridRow {
                         fact("Asked", RenderLedgerFormat.asked(row.asked))
                         fact("Got", RenderLedgerFormat.got(row.outcome, asked: row.asked),
-                             color: verdict.status == .ok ? DashboardDS.green
+                             color: verdict.status == .ok ? (verdict.dependsOnBridge ? DashboardDS.muted2 : DashboardDS.green)
                                  : verdict.status == .cancelled ? DashboardDS.muted2 : DashboardDS.orange)
                     }
                     GridRow {

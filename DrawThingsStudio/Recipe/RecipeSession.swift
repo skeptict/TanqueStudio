@@ -150,16 +150,6 @@ final class RecipeSession {
                    step: registerUndo(proposal.title, back: before, vm: vm)))
     }
 
-    /// Records a load the drawer didn't route through `replace` (Choose Config…'s
-    /// in-sheet Apply), so it gets the same Undo.
-    func noteReplaced(rows: Int, previous: RecipeState, provenance: String, vm: GenerateViewModel) {
-        let before = RestorePoint(state: previous, load: lastLoad, sent: nil)
-        lastLoad = LoadRecord(provenance: provenance, state: Self.state(of: vm))
-        show(Toast(message: "Replaced \(rows) setting\(rows == 1 ? "" : "s")",
-                   undoState: before.state, undoLoad: before.load,
-                   step: registerUndo("Apply Config", back: before, vm: vm)))
-    }
-
     /// A Send to Generate from another screen (Project Browser, Story Studio, the Style
     /// Browser, Labs → Library). `send` writes into Generate at once — pressing the button
     /// was the choice, so there's no sheet on arrival — and then a toast says how many
@@ -230,7 +220,7 @@ final class RecipeSession {
         vm.config = config
         vm.randomizeSeed = state.randomizeSeed
         if !ModelAvailability.isAvailable(config.model, in: vm.models) {
-            vm.transientWarning = "Model '\(config.model)' isn't in Draw Things' model list."
+            vm.transientWarning = ModelAvailability.shortNotice(for: config.model)
         }
     }
 

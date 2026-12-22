@@ -1,142 +1,8 @@
 import Foundation
 
-// MARK: - DTCustomConfig
-
-struct DTCustomConfig: Identifiable {
-    let id = UUID()
-    let name: String
-    // Fields present in DT's config format that TanqueStudio uses.
-    // width/height intentionally excluded — apply separately via aspect ratio controls.
-    let model: String?
-    let steps: Int?
-    let guidanceScale: Double?
-    let seed: Int?
-    let seedMode: String?               // converted from Int
-    let sampler: String?                // converted from Int
-    let shift: Double?
-    let strength: Double?
-    let stochasticSamplingGamma: Double?
-    let batchCount: Int?
-    let numFrames: Int?
-    let fps: Int?
-    let loras: [DrawThingsGenerationConfig.LoRAConfig]
-    let refinerModel: String?
-    let refinerStart: Double?
-    let resolutionDependentShift: Bool?
-    let cfgZeroStar: Bool?
-    let maskBlur: Double?
-    let maskBlurOutset: Int?
-    let preserveOriginalAfterInpaint: Bool?
-    let hiresFix: Bool?
-    let hiresFixWidth: Int?         // raw pixels, as DT stores them
-    let hiresFixHeight: Int?
-    let hiresFixStrength: Double?
-    let tiledDecoding: Bool?
-    let decodingTileWidth: Int?     // raw pixels, as DT stores them
-    let decodingTileHeight: Int?
-    let decodingTileOverlap: Int?
-    let tiledDiffusion: Bool?
-    let diffusionTileWidth: Int?
-    let diffusionTileHeight: Int?
-    let diffusionTileOverlap: Int?
-    /// The settings Generate doesn't model, at values other than Draw Things' defaults —
-    /// Anima's `clipSkip: 2`, a FLUX preset's TeaCache threshold.
-    var extras: [String: DTConfigValue] = [:]
-}
-
 // MARK: - DTConfigImporter
 
 enum DTConfigImporter {
-
-    /// Load the bundled built-in presets (community_models_configs.json), pulled from
-    /// drawthingsai/community-models — Draw Things' built-in model configurations.
-    /// Returns empty if the resource is missing from the bundle.
-    static func loadBuiltIn() -> [DTCustomConfig] {
-        guard let url = Bundle.main.url(forResource: "community_models_configs", withExtension: "json")
-        else { return [] }
-        return load(from: url)
-    }
-
-    /// Load and parse all configs from a custom_configs.json file URL.
-    /// Ignores entries that cannot be parsed. Never throws — returns empty on failure.
-    static func load(from url: URL) -> [DTCustomConfig] {
-        guard let data = try? Data(contentsOf: url),
-              let raw = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
-        else { return [] }
-        return raw.compactMap { parse(entry: $0) }
-    }
-
-    // MARK: — Private
-
-    private static func parse(entry: [String: Any]) -> DTCustomConfig? {
-        guard let name = entry["name"] as? String,
-              !name.isEmpty,
-              let cfg = entry["configuration"] as? [String: Any]
-        else { return nil }
-
-        // Sampler: Int index into DrawThingsSampler.builtIn
-        let samplerName: String? = {
-            guard let idx = (cfg["sampler"] as? NSNumber)?.intValue else { return nil }
-            let samplers = DrawThingsSampler.builtIn
-            guard idx >= 0 && idx < samplers.count else { return nil }
-            return samplers[idx].name
-        }()
-
-        // SeedMode: Int index into DrawThingsSeedMode.all, whose order is the wire value
-        let seedModeName: String? = {
-            guard let idx = (cfg["seedMode"] as? NSNumber)?.intValue else { return nil }
-            let modes = ["Legacy", "Torch CPU Compatible", "Scale Alike", "Nvidia GPU Compatible"]
-            guard idx >= 0 && idx < modes.count else { return nil }
-            return modes[idx]
-        }()
-
-        // LoRAs: [{file, weight}] — mode not present in DT format, default "all"
-        let loras: [DrawThingsGenerationConfig.LoRAConfig] = {
-            guard let raw = cfg["loras"] as? [[String: Any]] else { return [] }
-            return raw.compactMap { l in
-                guard let file = l["file"] as? String else { return nil }
-                let weight = (l["weight"] as? NSNumber)?.doubleValue ?? 1.0
-                return DrawThingsGenerationConfig.LoRAConfig(file: file, weight: weight, mode: "all")
-            }
-        }()
-
-        return DTCustomConfig(
-            name: name,
-            model:                   cfg["model"]                   as? String,
-            steps:                   (cfg["steps"]                   as? NSNumber)?.intValue,
-            guidanceScale:           (cfg["guidanceScale"]           as? NSNumber)?.doubleValue,
-            seed:                    (cfg["seed"]                    as? NSNumber)?.intValue,
-            seedMode:                seedModeName,
-            sampler:                 samplerName,
-            shift:                   (cfg["shift"]                   as? NSNumber)?.doubleValue,
-            strength:                (cfg["strength"]                as? NSNumber)?.doubleValue,
-            stochasticSamplingGamma: (cfg["stochasticSamplingGamma"] as? NSNumber)?.doubleValue,
-            batchCount:              (cfg["batchCount"]              as? NSNumber)?.intValue,
-            numFrames:               (cfg["numFrames"]               as? NSNumber)?.intValue,
-            fps:                     (cfg["fps"]                     as? NSNumber)?.intValue,
-            loras:                   loras,
-            refinerModel:            cfg["refinerModel"]            as? String,
-            refinerStart:            (cfg["refinerStart"]            as? NSNumber)?.doubleValue,
-            resolutionDependentShift: cfg["resolutionDependentShift"] as? Bool,
-            cfgZeroStar:             cfg["cfgZeroStar"]             as? Bool,
-            maskBlur:                (cfg["maskBlur"]                as? NSNumber)?.doubleValue,
-            maskBlurOutset:          (cfg["maskBlurOutset"]          as? NSNumber)?.intValue,
-            preserveOriginalAfterInpaint: cfg["preserveOriginalAfterInpaint"] as? Bool,
-            hiresFix:                cfg["hiresFix"]                as? Bool,
-            hiresFixWidth:           (cfg["hiresFixWidth"]           as? NSNumber)?.intValue,
-            hiresFixHeight:          (cfg["hiresFixHeight"]          as? NSNumber)?.intValue,
-            hiresFixStrength:        (cfg["hiresFixStrength"]        as? NSNumber)?.doubleValue,
-            tiledDecoding:           cfg["tiledDecoding"]           as? Bool,
-            decodingTileWidth:       (cfg["decodingTileWidth"]       as? NSNumber)?.intValue,
-            decodingTileHeight:      (cfg["decodingTileHeight"]      as? NSNumber)?.intValue,
-            decodingTileOverlap:     (cfg["decodingTileOverlap"]     as? NSNumber)?.intValue,
-            tiledDiffusion:          cfg["tiledDiffusion"]          as? Bool,
-            diffusionTileWidth:      (cfg["diffusionTileWidth"]      as? NSNumber)?.intValue,
-            diffusionTileHeight:     (cfg["diffusionTileHeight"]     as? NSNumber)?.intValue,
-            diffusionTileOverlap:    (cfg["diffusionTileOverlap"]    as? NSNumber)?.intValue,
-            extras:                  DTConfigExtras.extras(fromDTDictionary: cfg)
-        )
-    }
 }
 
 // MARK: - DTConfigExporter
@@ -322,55 +188,6 @@ enum DTConfigExporter {
 /// projection that rolled a random seed would differ from itself on every call.
 extension DrawThingsGenerationConfig {
 
-    /// Choose Config…'s projection: a refresh, not a merge. Canvas size and (absent a
-    /// replacement) the model survive; everything else comes from `dtConfig` or the
-    /// defaults, so nothing from the previous config rides along (a leftover Krea 2 LoRA
-    /// on a FLUX.2 klein request returns zero images — 2026-08-04). `DTCustomConfig`
-    /// carries no size by design.
-    static func projecting(dtConfig: DTCustomConfig,
-                           keepingCanvasFrom current: DrawThingsGenerationConfig)
-    -> (config: DrawThingsGenerationConfig, needsRandomSeed: Bool) {
-        var config = DrawThingsGenerationConfig(
-            width: current.width, height: current.height, model: current.model)
-        var needsRandomSeed = dtConfig.seed == nil
-        if let v = dtConfig.model,                  !v.isEmpty  { config.model                   = v }
-        if let v = dtConfig.steps                               { config.steps                   = v }
-        if let v = dtConfig.guidanceScale                       { config.guidanceScale           = v }
-        if let v = dtConfig.seed {
-            if v < 0 { needsRandomSeed = true } else { config.seed = v }
-        }
-        if let v = dtConfig.seedMode,               !v.isEmpty  { config.seedMode                = v }
-        if let v = dtConfig.sampler,                !v.isEmpty  { config.sampler                 = v }
-        if let v = dtConfig.shift                               { config.shift                   = v }
-        if let v = dtConfig.strength                            { config.strength                = v }
-        if let v = dtConfig.stochasticSamplingGamma             { config.stochasticSamplingGamma = v }
-        if let v = dtConfig.batchCount                          { config.batchCount              = v }
-        if let v = dtConfig.numFrames                           { config.numFrames               = v }
-        if let v = dtConfig.fps                                 { config.fps                     = v }
-        if let v = dtConfig.refinerModel,           !v.isEmpty  { config.refinerModel            = v }
-        if let v = dtConfig.refinerStart                        { config.refinerStart            = v }
-        if let v = dtConfig.resolutionDependentShift            { config.resolutionDependentShift = v }
-        if let v = dtConfig.cfgZeroStar                         { config.cfgZeroStar             = v }
-        if let v = dtConfig.maskBlur                            { config.maskBlur                = v }
-        if let v = dtConfig.maskBlurOutset                      { config.maskBlurOutset          = v }
-        if let v = dtConfig.preserveOriginalAfterInpaint        { config.preserveOriginalAfterInpaint = v }
-        if let v = dtConfig.hiresFix                            { config.hiresFix                = v }
-        if let v = dtConfig.hiresFixWidth                       { config.hiresFixWidth           = v }
-        if let v = dtConfig.hiresFixHeight                      { config.hiresFixHeight          = v }
-        if let v = dtConfig.hiresFixStrength                    { config.hiresFixStrength        = v }
-        if let v = dtConfig.tiledDecoding                       { config.tiledDecoding           = v }
-        if let v = dtConfig.decodingTileWidth                   { config.decodingTileWidth       = v }
-        if let v = dtConfig.decodingTileHeight                  { config.decodingTileHeight      = v }
-        if let v = dtConfig.decodingTileOverlap                 { config.decodingTileOverlap     = v }
-        if let v = dtConfig.tiledDiffusion                      { config.tiledDiffusion          = v }
-        if let v = dtConfig.diffusionTileWidth                  { config.diffusionTileWidth      = v }
-        if let v = dtConfig.diffusionTileHeight                 { config.diffusionTileHeight     = v }
-        if let v = dtConfig.diffusionTileOverlap                { config.diffusionTileOverlap    = v }
-        if !dtConfig.loras.isEmpty                              { config.loras                   = dtConfig.loras }
-        config.extras = dtConfig.extras
-        return (config, needsRandomSeed)
-    }
-
     /// A saved recipe's projection: the same refresh, from a Draw Things config object.
     /// Unlike `DTCustomConfig`, a recipe can carry width and height, and they apply.
     /// Accepts a `{name, configuration}` wrapper too, which some imported configs keep.
@@ -391,10 +208,8 @@ extension DrawThingsGenerationConfig {
 
 /// One Draw Things config with its `configuration` object kept whole, as JSON.
 ///
-/// For the "Use a saved config…" menu (Render Queue, Story Studio), whose
-/// consumers read Draw Things' own JSON. `DTCustomConfig` is the parsed subset
-/// Generate applies, and leaves out width, height and every field it doesn't
-/// model, so it can't stand in here.
+/// Whole because its consumers (the Render Queue, Story Studio, Cast & Staging) read Draw
+/// Things' own JSON, including fields Generate doesn't model.
 struct DTRawConfig: Identifiable {
     let id = UUID()
     let name: String
@@ -403,16 +218,8 @@ struct DTRawConfig: Identifiable {
 
 extension DTConfigImporter {
 
-    /// Draw Things' bundled community presets, whole. Read once per launch.
-    static let builtInRaw: [DTRawConfig] = {
-        guard let url = Bundle.main.url(forResource: "community_models_configs", withExtension: "json"),
-              let data = try? Data(contentsOf: url)
-        else { return [] }
-        return rawConfigs(fromJSONData: data)
-    }()
-
     /// The user's own `custom_configs.json`, from the file picked in Generate's
-    /// Saved Configs sheet. Empty when none has been picked or it can't be read.
+    /// Choose Recipe… sheet. Empty when none has been picked or it can't be read.
     static func customRawFromBookmark() -> [DTRawConfig] {
         guard let bookmark = AppSettings.shared.dtConfigsBookmark else { return [] }
         var isStale = false
