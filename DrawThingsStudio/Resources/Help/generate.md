@@ -27,16 +27,17 @@ While a video series is selected, a **frame scrubber** sits at the bottom of the
 The 60 most recent gallery images, newest first. Click a cell to load the image and its metadata onto the canvas. The selected cell has a brass border.
 
 - **▶ N badge** — a video series collapsed into one cell; click it to open the scrubber.
-- Right-click an image for **Reveal in Finder**, **Copy to Clipboard**, **Extract Palette** (opens Palettes with this image's colours) and **Delete**.
-- Right-click a series for **Export Frames…**, **Export Movie…**, **Reveal in Finder** and **Delete Series**.
-- The **⋯** button at the strip's right end (**Gallery maintenance**): remove entries whose file is gone from disk, or delete every image (asks twice).
+- Right-click an image for **Reveal in Finder**, **Copy to Clipboard**, **Extract Palette** (opens Palettes with this image's colours) and **Delete…**.
+- Right-click a series for **Export Frames…**, **Export Movie…**, **Reveal in Finder** and **Delete Series…**.
+- The **⋯** button at the strip's right end (**Gallery maintenance**): remove entries whose file is gone from disk, delete only images not used in stories, or delete every image (both ask again first).
+- Deleted files go to the Trash. If Story Studio scenes use an image, the question says how many: their pictures go missing, and putting the file back from the Trash doesn't reconnect it.
 
 ## Settings drawer
 
 - **Recipe** — between *Assist* and *Model*: chips for each setting that differs from what Draw Things recommends for the model, your saved recipes, and **+ Parameter** for every other Draw Things setting. See *Recipes, change list & Undo*.
 - **Prompt / Negative prompt** — the two boxes at the top; drag their bottom edges to resize. **Assist** above them opens the drawer's *Assist* section to expand or enhance the prompt with your LLM (requires an LLM provider in Settings).
 - **Compose** — builds the prompt from sections (subject, lighting, style, what to avoid…), each with a **Library** menu of stock options. **Tags** joins them with commas, for SD 1.5 and SDXL; **Prose** has your LLM write them as sentences, for FLUX, Z Image, Qwen, Krea and video models. **Auto** picks one from the selected model. Sections marked negative build the negative prompt. **Apply** replaces the prompt rather than adding to it, and asks first if you've edited it since. The option lists are Markdown files you can edit — **Library → Open Library Folder**.
-- **Model** — the selected model is pinned at the top; search and pick from Draw Things' list below it. A model that isn't in that list is flagged, because Draw Things would render with a different one. With no list at all, check the connection (see *Connecting to Draw Things*). **Refiner** and **Refiner Start** sit at the bottom of the section.
+- **Model** — the selected model is pinned at the top; search and pick from Draw Things' list below it. A model that isn't in that list is flagged, with whether DT+ has it (that needs Bridge Mode on in Draw Things). Without it, Draw Things would render with a different one. With no list at all, check the connection (see *Connecting to Draw Things*). **Refiner** and **Refiner Start** sit at the bottom of the section.
 - From **Model** down, the drawer follows the order of Draw Things' own settings sidebar, with the same names: **Model**, **LoRAs**, **Canvas Size**, **Parameters**, **Hires Fix**, **Tiling**, then **XL Magic** (SDXL only).
 - **Parameters**, in Draw Things' order — **Seed** (the dice button rolls a new one; **Randomize each run** rolls one before every generation), **Seed Mode**, **Steps**, **Text Guidance** (CFG), **CFG Zero\***, **Sampler**, **SSS** (stochastic sampling gamma), **Resolution Dpt. Shift** (computes Shift from the render size, for rectified-flow models), **Shift**, **Batch Size**. Then **Renders** — images per run, each with its own derived seed, matching Draw Things exactly (Draw Things puts this on its Generate button) — and the video fields **Frames** and **SVD FPS** (see *Video generations*).
 - **Canvas Size** comes before Parameters here; Draw Things lists Seed and Seed Mode just above its Image Size.

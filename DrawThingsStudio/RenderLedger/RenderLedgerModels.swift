@@ -206,12 +206,14 @@ nonisolated struct RenderVerdict: Equatable, Sendable {
     var flags: [RenderFlag]
     /// Worth saying, not worth amber.
     var notes: [String]
+    /// The model was only on DT+, so "ok" holds only if Bridge Mode was on.
+    var dependsOnBridge = false
 
     /// The status column: the first flag's words, or the status itself.
     var summary: String {
         switch status {
         case .running:   return "running"
-        case .ok:        return "ok"
+        case .ok:        return dependsOnBridge ? "ok if via DT+" : "ok"
         case .cancelled: return "cancelled"
         case .flagged, .failed: return flags.first?.short ?? status.rawValue
         }
@@ -222,15 +224,24 @@ nonisolated struct RenderVerdict: Equatable, Sendable {
     /// Asked vs got. `modelListed` is nil when the server's model list couldn't be
     /// checked — never treated as "not listed" (see `ModelAvailability`).
     @MainActor
-    static func evaluate(asked: RenderAsked, outcome: RenderOutcome?, modelListed: Bool?) -> RenderVerdict {
+    static func evaluate(asked: RenderAsked, outcome: RenderOutcome?, modelListed: Bool?,
+                         onDTPlus: Bool? = nil) -> RenderVerdict {
         guard let outcome else { return .running }
         var flags: [RenderFlag] = []
         var notes: [String] = []
-        let unlisted = modelListed == false
+        let bridged = modelListed == false && onDTPlus == true
+        let unlisted = modelListed == false && !bridged
+        if bridged {
+            notes.append("“\(asked.model)” wasn't on this server. DT+ has it, if Bridge Mode was on in Draw "
+                       + "Things. If it was off, Draw Things used a different model, and it doesn't say so.")
+        }
         let unlistedFlag = RenderFlag(
             kind: .modelUnlisted, short: "model not listed",
-            text: "“\(asked.model)” isn't in this server's model list. Bridge Mode often still "
-                + "serves it, but if it can't, Draw Things renders a different model and says nothing.")
+            text: onDTPlus == false
+                ? "“\(asked.model)” isn't on this server or on DT+. Draw Things may have rendered a "
+                    + "different model, and it says nothing when it does."
+                : "“\(asked.model)” isn't in this server's model list. Bridge Mode often still "
+                    + "serves it, but if it can't, Draw Things renders a different model and says nothing.")
 
         switch outcome {
         case .cancelled:
@@ -299,7 +310,7 @@ nonisolated struct RenderVerdict: Equatable, Sendable {
                     text: "Asked for \(wantW)×\(wantH), got \(width)×\(height)."))
             }
 
-            if unlisted {
+            if unlisted || bridged {
                 if extra {
                     flags.insert(RenderFlag(
                         kind: .likelySubstituted, short: "likely substituted",
@@ -307,9 +318,10 @@ nonisolated struct RenderVerdict: Equatable, Sendable {
                             + "for, the pattern Draw Things shows when it quietly swaps in another model. "
                             + "Draw Things never says which model it used."), at: 0)
                 }
-                flags.append(unlistedFlag)
+                if unlisted { flags.append(unlistedFlag) }
             }
-            return RenderVerdict(status: flags.isEmpty ? .ok : .flagged, flags: flags, notes: notes)
+            return RenderVerdict(status: flags.isEmpty ? .ok : .flagged, flags: flags, notes: notes,
+                                 dependsOnBridge: bridged)
         }
     }
 }
@@ -328,6 +340,9 @@ nonisolated struct LedgerRow: Codable, Identifiable, Equatable, Sendable {
     var asked: RenderAsked
     var outcome: RenderOutcome
     var modelListed: Bool?
+    /// Whether DT+ listed the model when this render began. Nil if unchecked, or in rows
+    /// from before 0.9.70.
+    var onDTPlus: Bool? = nil
     var stages: [StageSpan]
     var prompt: String
     var negativePrompt: String
@@ -342,7 +357,7 @@ nonisolated struct LedgerRow: Codable, Identifiable, Equatable, Sendable {
 
     @MainActor
     var verdict: RenderVerdict {
-        RenderVerdict.evaluate(asked: asked, outcome: outcome, modelListed: modelListed)
+        RenderVerdict.evaluate(asked: asked, outcome: outcome, modelListed: modelListed, onDTPlus: onDTPlus)
     }
 }
 

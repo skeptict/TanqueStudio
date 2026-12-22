@@ -149,7 +149,7 @@ final class StoryFlowCastViewModel {
     /// Assign a saved `#config` variable's JSON to one of the two phase slots.
     func assignConfig(_ json: String, to shortcutKey: String) {
         guard let parsed = try? OrderedJSONValue.parse(json), parsed.members != nil else {
-            errorMessage = "That saved config is not a JSON object."
+            errorMessage = "That recipe is not a JSON object."
             return
         }
         if let index = document.staging.configShortcuts.firstIndex(where: { $0.key == shortcutKey }) {

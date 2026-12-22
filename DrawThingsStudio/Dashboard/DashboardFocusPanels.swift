@@ -193,24 +193,27 @@ struct FocusRoomDrawer: View {
 
     private var generateButton: some View {
         Button(action: onGenerateTapped) {
-            ZStack(alignment: .leading) {
-                if vm.isGenerating {
-                    GeometryReader { geo in
-                        DashboardDS.brass.frame(width: geo.size.width * vm.progress.fraction)
+            Text(vm.isGenerating ? "\(Int(vm.progress.fraction * 100))% \u{2014} tap to cancel" : "Generate")
+                .font(TanqueDS.Font.monoSemiBold(12))
+                .tracking(0.4)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                // Behind the words, not beside them in a ZStack: a GeometryReader takes all the
+                // height it's offered, and stretched the button over the drawer mid-render.
+                .background(alignment: .leading) {
+                    if vm.isGenerating {
+                        GeometryReader { geo in
+                            // Faint, so the words over it stay readable.
+                            DashboardDS.brass.opacity(0.28).frame(width: geo.size.width * vm.progress.fraction)
+                        }
                     }
                 }
-                Text(vm.isGenerating ? "\(Int(vm.progress.fraction * 100))% \u{2014} tap to cancel" : "Generate")
-                    .font(TanqueDS.Font.monoSemiBold(12))
-                    .tracking(0.4)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-            }
             // The fill below is painted outside the Button, so without this only
             // the word "Generate" responded, not the bar around it.
             .contentShape(RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(DashboardDS.brass)
+        .foregroundStyle(vm.isGenerating ? DashboardDS.text : DashboardDS.brass)
         .background(DashboardDS.surf3, in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(DashboardDS.border2, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 9))
@@ -411,9 +414,13 @@ struct ModelSection: View {
                 // renders with a different model rather than failing. Say so here,
                 // where the name is, rather than leaving the list with no highlight.
                 if selectedModel == nil && !vm.models.isEmpty {
-                    Text("Not in Draw Things\u{2019} model list")
+                    let place = ModelAvailability.place(of: filename, onServer: vm.models)
+                    Text(place == .dtPlus ? "Not on this server. DT+ has it, if Bridge Mode is on."
+                         : place == .neither ? "Not on this server or on DT+" : "Not on this server")
                         .font(TanqueDS.Font.mono(10.5))
-                        .foregroundStyle(DashboardDS.muted)
+                        .foregroundStyle(place == .neither ? DashboardDS.orange : DashboardDS.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(place.help)
                 }
             }
         }
@@ -1214,7 +1221,7 @@ struct ParametersSection: View {
             Button {
                 vm.showConfigPicker = true
             } label: {
-                Text(AppSettings.shared.dtConfigsBookmark == nil ? "Import custom_configs.json…" : "Choose Config…")
+                Text("Choose Recipe…")
                     .font(TanqueDS.Font.mono(11.5))
                     .foregroundStyle(DashboardDS.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1222,7 +1229,7 @@ struct ParametersSection: View {
                     .background(DashboardDS.surf2, in: RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
-            .help("Import from DT custom_configs.json")
+            .help("Search your recipes, your Draw Things configs and Draw Things\u{2019} presets, or pick custom_configs.json")
             .padding(.top, 8)
         }
     }

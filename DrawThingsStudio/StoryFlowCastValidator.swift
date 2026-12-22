@@ -527,7 +527,7 @@ enum StoryFlowCastValidator {
             if let model = value["model"]?.stringValue, model.hasPrefix("TODO") || model.isEmpty {
                 issues.append(.init(
                     severity: .fail, anchor: .staging("configs"),
-                    message: "\(reference) has no config assigned yet. Assign a saved config in "
+                    message: "\(reference) has no config assigned yet. Assign a recipe in "
                         + "the Config shortcuts section — it is read off a real Draw Things "
                         + "render, so there is nothing sensible to default it to."))
                 continue

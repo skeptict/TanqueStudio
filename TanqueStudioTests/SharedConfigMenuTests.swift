@@ -1,7 +1,7 @@
 import XCTest
 @testable import Tanque_Studio
 
-/// Generate's config lists, as offered by the "Use a saved config…" menu in the
+/// Generate's config lists, as offered by the "Use a recipe…" menu in the
 /// Render Queue and Story Studio. What matters is that a config picked there
 /// reaches a render intact. Nothing here writes to `.standard` or touches
 /// `AppSettings.shared`.
@@ -80,7 +80,7 @@ final class SharedConfigMenuTests: XCTestCase {
     }
 
     func testBundledPresetsAllLoadWithAModel() throws {
-        let presets = DTConfigImporter.builtInRaw
+        let presets = DrawThingsPresets.shared.configs
         XCTAssertGreaterThan(presets.count, 10)
         for preset in presets {
             XCTAssertFalse(try merged(preset.json).model.isEmpty, preset.name)

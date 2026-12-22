@@ -31,6 +31,17 @@ final class GenerateViewModel {
             if AppSettings.shared.randomizeSeed { saved.seed = config.seed }
             config = saved
         }
+        // Images can be deleted from other screens (the Pages gallery) while this one
+        // still has them selected; a deleted record must not be read again.
+        NotificationCenter.default.addObserver(forName: .tanqueGalleryWillDelete, object: nil, queue: nil) { [weak self] note in
+            guard let ids = note.object as? Set<UUID> else { return }
+            MainActor.assumeIsolated { self?.forgetSelection(of: ids) }
+        }
+    }
+
+    private func forgetSelection(of ids: Set<UUID>) {
+        if let selected = selectedGalleryID, ids.contains(selected) { selectedGalleryID = nil }
+        if seriesFrames.contains(where: { ids.contains($0.id) }) { clearSeriesSelection() }
     }
 
     // MARK: — Current image & metadata
@@ -48,6 +59,10 @@ final class GenerateViewModel {
     // MARK: — Generation state
     var isGenerating: Bool = false
     var progress: GenerationProgress = .complete
+    /// Whether the last run put a new image on the canvas. False after a cancel, a failure, or
+    /// a result that went straight to the gallery: an image is showing then too, but not from
+    /// that run. What the "Generated" toast goes by.
+    var lastRunDelivered = false
     var errorMessage: String?
 
     /// Non-blocking warning surfaced as a toast by GenerateView (e.g. an imported
@@ -421,13 +436,14 @@ final class GenerateViewModel {
         // would prevent all StoryFlow → Generate cross-pane workflows. DT returns
         // its own error if the model is genuinely absent.
         if !ModelAvailability.isAvailable(config.model, in: models) {
-            transientWarning = "'\(config.model)' isn't in the local model list — generating anyway (may be a DT+ cloud model)."
+            transientWarning = ModelAvailability.shortNotice(for: config.model)
         }
         if config.tiledDecodingCrashesDrawThings {
             transientWarning = [transientWarning, DrawThingsGenerationConfig.tiledDecodingCrashWarning]
                 .compactMap { $0 }.joined(separator: " ")
         }
         errorMessage = nil
+        lastRunDelivered = false
         isGenerating = true
         progress = .starting
 
@@ -519,6 +535,7 @@ final class GenerateViewModel {
                             self.generatedImage = image     // canvas shows frame 0
                             self.currentMetadata = iterCfg.asPNGMetadata(prompt: capturedPrompt)
                             self.lastResolvedRender = (image, iterCfg)
+                            self.lastRunDelivered = true
                             self.currentImageSource = .generated
                             self.selectedRightTab = .metadata
                             self.seriesFrames = frames
@@ -542,6 +559,7 @@ final class GenerateViewModel {
                     self.generatedImage = image
                     self.currentMetadata = iterCfg.asPNGMetadata(prompt: capturedPrompt)
                     self.lastResolvedRender = (image, iterCfg)
+                    self.lastRunDelivered = true
                     self.currentImageSource = .generated
                     self.selectedRightTab = .metadata
                     if AppSettings.shared.autoSaveGenerated {
@@ -567,6 +585,7 @@ final class GenerateViewModel {
 
     func cancelGeneration() {
         generationTask?.cancel()
+        lastRunDelivered = false
         isGenerating = false
         progress = .complete
     }
@@ -798,22 +817,6 @@ final class GenerateViewModel {
         seriesExportTask?.cancel()
     }
 
-    /// Deletes every frame of a series (files + records). The confirmation lives in
-    /// the gallery UI — this method assumes the user already said yes once.
-    func deleteSeries(_ frames: [TSImage], in context: ModelContext) {
-        if frames.contains(where: { $0.id == selectedGalleryID }) {
-            selectedGalleryID = nil
-        }
-        if let batchID = frames.first?.batchID, seriesFrames.first?.batchID == batchID {
-            clearSeriesSelection()
-        }
-        for frame in frames {
-            try? FileManager.default.removeItem(atPath: frame.filePath)
-            context.delete(frame)
-        }
-        try? context.save()
-    }
-
     /// Filename slug from the series' prompt (first frame's configJSON), e.g.
     /// "A cat riding a bike" → "a-cat-riding-a-bike". Falls back to "video".
     static func seriesSlug(for frames: [TSImage]) -> String {
@@ -877,7 +880,7 @@ final class GenerateViewModel {
         // reached in 0.9.46, which this was never updated to match. Draw Things
         // returns its own error if the model is genuinely missing.
         if !ModelAvailability.isAvailable(config.model, in: models) {
-            transientWarning = "'\(config.model)' isn't in the local model list — inpainting anyway (may be a DT+ cloud model)."
+            transientWarning = ModelAvailability.shortNotice(for: config.model)
         }
         if config.tiledDecodingCrashesDrawThings {
             transientWarning = [transientWarning, DrawThingsGenerationConfig.tiledDecodingCrashWarning]
@@ -895,6 +898,7 @@ final class GenerateViewModel {
         }
 
         errorMessage = nil
+        lastRunDelivered = false
         isGenerating = true
         progress = .starting
 
@@ -966,6 +970,7 @@ final class GenerateViewModel {
                 self.generatedImage = image
                 self.currentMetadata = resolved.asPNGMetadata(prompt: capturedPrompt)
                 self.lastResolvedRender = (image, resolved)
+                self.lastRunDelivered = true
                 self.currentImageSource = .generated
                 self.selectedRightTab = .metadata
                 if AppSettings.shared.autoSaveGenerated {
@@ -1084,33 +1089,12 @@ final class GenerateViewModel {
 
     // MARK: — Asset loading
 
-    /// Applies a DTCustomConfig to the current generation config.
-    /// width/height are intentionally excluded — set those via aspect ratio controls.
-    ///
-    /// Loading a config is a REFRESH, not a merge: the working config resets to
-    /// defaults first, so fields the loaded config doesn't carry return to their
-    /// defaults instead of silently inheriting the previous config's values. A
-    /// leftover Krea 2 LoRA riding a FLUX.2 klein request made Draw Things return
-    /// zero images (2026-08-04). StoryFlow's config pipeline merges deliberately
-    /// and does not go through here. Canvas size and (absent a replacement) the
-    /// model survive — a refresh shouldn't leave the user unable to render.
-    func applyDTConfig(_ dtConfig: DTCustomConfig) {
-        let projected = DrawThingsGenerationConfig.projecting(
-            dtConfig: dtConfig, keepingCanvasFrom: config)
-        config = projected.config
-        // A config with a seed means that seed: leaving Randomize on would re-roll it at
-        // render, so the load locks it (and the recipe drawer's diff says so).
-        randomizeSeed = projected.needsRandomSeed
-        if projected.needsRandomSeed { config.seed = Int(UInt32.random(in: 0...UInt32.max)) }
-        warnIfModelUnknown(config.model)
-    }
-
     /// Warns (non-blocking) when an applied model isn't in Draw Things' known model
     /// list. Only fires when the list is populated — an empty list means we couldn't
     /// fetch the inventory, which is a connection problem, not an unknown model.
     private func warnIfModelUnknown(_ modelName: String) {
         guard !ModelAvailability.isAvailable(modelName, in: models) else { return }
-        transientWarning = "Model '\(modelName)' isn't in Draw Things' model list."
+        transientWarning = ModelAvailability.shortNotice(for: modelName)
     }
 
     /// Applies a PNGMetadata snapshot to the current config as a REFRESH.
@@ -1126,7 +1110,7 @@ final class GenerateViewModel {
     /// along on a FLUX.2 klein render, which Draw Things fails with zero images
     /// (2026-08-04). Now the config resets to defaults first, so the applied
     /// result is the image's config and nothing else. Canvas size and (absent a
-    /// replacement) the model survive, mirroring `applyDTConfig`. StoryFlow's
+    /// replacement) the model survive, as when a recipe loads. StoryFlow's
     /// deliberate merge pipeline does not go through here.
     func applyMetadataToConfig(_ meta: PNGMetadata) {
         let (projected, needsRandomSeed) = DrawThingsGenerationConfig.projecting(

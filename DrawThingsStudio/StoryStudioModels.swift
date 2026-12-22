@@ -24,6 +24,12 @@ final class StoryProject {
     var modifiedAt: Date
     /// Page Layout book format (`BookFormat` as JSON). Nil = US comic, screen.
     var bookFormatJSON: String? = nil
+    /// Lettering defaults (`LetteringStyle` as JSON). Nil = the built-in style.
+    var letteringStyleJSON: String? = nil
+    /// The language balloons are written in (BCP 47).
+    var letteringSourceLanguage: String = "en"
+    /// The languages the lettering is translated to (`[LetteringLanguage]` as JSON).
+    var letteringLanguagesJSON: String? = nil
 
     @Relationship(deleteRule: .cascade, inverse: \StoryCharacter.project)
     var characters: [StoryCharacter] = []
@@ -316,6 +322,8 @@ final class StoryScene {
     var approvedImageID: UUID?
     /// Showcase 16:9 crop of the picked take (`PanelCrop` as JSON). Nil = centred.
     var showcaseCropJSON: String? = nil
+    /// Takes with lettering painted in (`[PaintedLettering]` as JSON).
+    var paintedLetteringJSON: String? = nil
 
     var chapter: StoryChapter?
 

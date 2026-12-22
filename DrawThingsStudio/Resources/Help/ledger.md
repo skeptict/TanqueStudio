@@ -36,4 +36,4 @@ Select a row for its thumbnail and stages, then:
 
 A render made from a source image says so; the Ledger doesn't keep the source. **Open Request Log** shows the raw requests, stages and stalls behind the rows, for troubleshooting.
 
-The Ledger keeps your last 1,000 renders, in its own files outside the app's database.
+The Ledger keeps your last 1,000 renders, in its own files outside the app's database. To forget them, prompts and previews included, use **Settings → Diagnostics → Render history → Clear…**. Images saved in your gallery are kept, and so are renders still running.

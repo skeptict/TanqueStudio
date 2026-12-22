@@ -185,7 +185,7 @@ struct DashboardRootView: View {
         .onChange(of: undoManager) { _, manager in RecipeSession.shared.undoManager = manager }
         .onChange(of: generateVM.isGenerating) { was, isNow in
             guard was, !isNow else { return }
-            guard generateVM.errorMessage == nil, generateVM.generatedImage != nil else { return }
+            guard generateVM.errorMessage == nil, generateVM.lastRunDelivered else { return }
             showGeneratedToast()
         }
         .onChange(of: generateVM.transientWarning) { _, warning in

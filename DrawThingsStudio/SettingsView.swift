@@ -65,6 +65,8 @@ struct SettingsView: View {
     @State private var connectionTestTask: Task<Void, Never>?
     @State private var llmTestTask: Task<Void, Never>?
     @State private var showAcknowledgements = false
+    @State private var clearing: ClearTarget?
+    @State private var clearResults: [ClearTarget: String] = [:]
     @ObservedObject private var updater = AppUpdater.shared
 
     private var updatesLastCheckedText: String {
@@ -79,6 +81,23 @@ struct SettingsView: View {
         case success(String, ready: Bool)   // summary; false when the models are missing
         case failure(String)
         var isTesting: Bool { if case .testing = self { return true }; return false }
+    }
+
+    /// What Diagnostics can clear.
+    private enum ClearTarget {
+        case requestLog, renderHistory
+
+        var title: String {
+            self == .requestLog ? "Clear Request Log?" : "Clear Render History?"
+        }
+        var message: String {
+            switch self {
+            case .requestLog:
+                return "This deletes the record of every request sent to Draw Things, prompts included. This cannot be undone."
+            case .renderHistory:
+                return "This deletes every finished render's entry in the Ledger, with its prompt, settings and small preview. Images saved in your gallery are kept. This cannot be undone."
+            }
+        }
     }
 
     enum LLMStatus {
@@ -635,9 +654,13 @@ struct SettingsView: View {
                                 .font(TanqueDS.Font.body)
                                 .foregroundStyle(DashboardDS.muted2)
                             Spacer()
+                            clearResult(.requestLog)
                             Button("Open\u{2026}") { RequestLogger.shared.openLog() }
                                 .buttonStyle(SettingsButtonStyle())
                                 .help("Opens the request log in your default text editor.")
+                            Button("Clear\u{2026}") { clearing = .requestLog }
+                                .buttonStyle(SettingsButtonStyle())
+                                .accessibilityLabel("Clear Request Log")
                         }
                         .padding(.horizontal, TanqueDS.Spacing.md)
                         .padding(.vertical, TanqueDS.Spacing.sm)
@@ -645,7 +668,24 @@ struct SettingsView: View {
 
                         Rectangle().fill(DashboardDS.border).frame(height: 1)
 
-                        Text("Every request sent to Draw Things, with the exact parameters used. Useful when a render doesn't match the settings you chose.")
+                        HStack {
+                            Text("Render history")
+                                .font(TanqueDS.Font.body)
+                                .foregroundStyle(DashboardDS.muted2)
+                            Spacer()
+                            clearResult(.renderHistory)
+                            Button("Clear\u{2026}") { clearing = .renderHistory }
+                                .buttonStyle(SettingsButtonStyle())
+                                .accessibilityLabel("Clear Render History")
+                                .help("Clears the list in Labs \u{2192} Ledger.")
+                        }
+                        .padding(.horizontal, TanqueDS.Spacing.md)
+                        .padding(.vertical, TanqueDS.Spacing.sm)
+                        .background(DashboardDS.surf1)
+
+                        Rectangle().fill(DashboardDS.border).frame(height: 1)
+
+                        Text("The request log has every request sent to Draw Things, with the exact parameters used. Useful when a render doesn't match the settings you chose. Render history is the list in Labs \u{2192} Ledger. Both keep your prompts on this Mac.")
                             .font(TanqueDS.Font.bodySmall)
                             .foregroundStyle(DashboardDS.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -656,6 +696,14 @@ struct SettingsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius))
                     .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.panelCornerRadius)
                         .strokeBorder(DashboardDS.border, lineWidth: 1))
+                    .alert(clearing?.title ?? "", isPresented: Binding(
+                        get: { clearing != nil }, set: { if !$0 { clearing = nil } }
+                    ), presenting: clearing) { target in
+                        Button("Cancel", role: .cancel) {}
+                        Button("Clear", role: .destructive) { clear(target) }
+                    } message: { target in
+                        Text(target.message)
+                    }
                 }
 
                 // MARK: About
@@ -1092,6 +1140,32 @@ struct SettingsView: View {
             }
         }
         .frame(minWidth: 260)
+    }
+
+    @ViewBuilder
+    private func clearResult(_ target: ClearTarget) -> some View {
+        if let result = clearResults[target] {
+            Text(result)
+                .font(TanqueDS.Font.bodySmall)
+                .foregroundStyle(DashboardDS.muted)
+        }
+    }
+
+    private func clear(_ target: ClearTarget) {
+        Task {
+            do {
+                switch target {
+                case .requestLog:
+                    try await RequestLogger.shared.clearLog()
+                    clearResults[target] = "Cleared"
+                case .renderHistory:
+                    try await RenderLedger.shared.clear()
+                    clearResults[target] = "Cleared"
+                }
+            } catch {
+                clearResults[target] = "Couldn't clear: \(error.localizedDescription)"
+            }
+        }
     }
 
     /// Non-blocking folder chooser. `begin` runs without blocking the run loop,

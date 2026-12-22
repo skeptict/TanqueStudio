@@ -72,6 +72,51 @@ final class RenderLedgerRecorderTests: XCTestCase {
         XCTAssertTrue(relaunched.unseenAttention.isEmpty)
     }
 
+    func testClearForgetsFinishedRendersOnDiskButKeepsRunningOnes() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RenderLedgerClear-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let clock = Clock()
+        let store = RenderLedgerStore(folder: folder)
+        let ledger = makeLedger(clock, store: store)
+        clock.now += 1; begin(ledger).finish(images: [image(512, 512)])
+        let running = begin(ledger)
+        ledger.flush()
+        XCTAssertEqual(store.load().count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.thumbsFolder.path).count, 1)
+
+        try await ledger.clear()
+        XCTAssertTrue(ledger.rows.isEmpty)
+        XCTAssertTrue(store.load().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.thumbsFolder.path))
+
+        clock.now += 1; running.finish(images: [image(512, 512)])
+        ledger.flush()
+        XCTAssertEqual(store.load().map(\.id), [running.id])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.thumbsFolder.path).count, 1)
+        try await ledger.clear()   // again, and with nothing there
+        try await ledger.clear()
+        XCTAssertTrue(store.load().isEmpty)
+    }
+
+    /// Clearing before the file has loaded must not let the old rows back in.
+    func testClearWinsOverRowsStillLoading() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("RenderLedgerClear-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let clock = Clock()
+        let first = makeLedger(clock, store: RenderLedgerStore(folder: folder))
+        clock.now += 1; begin(first).finish(images: [])
+        first.flush()
+
+        let relaunched = makeLedger(clock, store: RenderLedgerStore(folder: folder))
+        try await relaunched.clear()
+        let deadline = Date().addingTimeInterval(5)
+        while !relaunched.isLoaded, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(relaunched.isLoaded)
+        XCTAssertTrue(relaunched.rows.isEmpty)
+    }
+
     func testStagesBecomeSpansWithDurations() {
         let clock = Clock()
         let ledger = makeLedger(clock)

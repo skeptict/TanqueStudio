@@ -137,17 +137,17 @@ final class RecipeBaselineTests: XCTestCase {
     // MARK: — The real lists
 
     func testKrea2TurboResolvesToTanquesBuiltIn() {
-        // The bundled Draw Things snapshot predates Krea 2; Tanque's built-in covers it.
+        // Draw Things has its own Krea 2 Turbo preset now, and it comes before Tanque's.
         let baseline = RecipeBaselineResolver.resolve(for: state(model: "krea_2_turbo_i8x.ckpt"))
-        XCTAssertEqual(baseline.preset?.name, "Krea 2 Turbo q6p")
-        XCTAssertEqual(baseline.preset?.origin, .tanque)
+        XCTAssertEqual(baseline.preset?.name, "Krea 2 Turbo")
+        XCTAssertEqual(baseline.preset?.origin, .drawThings)
         XCTAssertEqual(baseline.state.config.steps, 8)
         XCTAssertEqual(baseline.state.config.sampler, "Euler A Trailing")
     }
 
     func testTheBundledDrawThingsPresetsLoad() {
         let drawThings = RecipeBaselineResolver.presets.filter { $0.origin == .drawThings }
-        XCTAssertGreaterThanOrEqual(drawThings.count, 40, "community_models_configs.json ships 49")
+        XCTAssertGreaterThanOrEqual(drawThings.count, 40, "community_models_configs.json ships 68")
         XCTAssertEqual(RecipeBaselineResolver.presets.filter { $0.origin == .tanque }.count,
                        StoryFlowStorage.builtInConfigSpecs.count)
         XCTAssertEqual(RecipeBaselineResolver.presets.first?.origin, .drawThings,
