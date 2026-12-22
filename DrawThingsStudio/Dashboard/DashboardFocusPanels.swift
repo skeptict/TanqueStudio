@@ -193,24 +193,27 @@ struct FocusRoomDrawer: View {
 
     private var generateButton: some View {
         Button(action: onGenerateTapped) {
-            ZStack(alignment: .leading) {
-                if vm.isGenerating {
-                    GeometryReader { geo in
-                        DashboardDS.brass.frame(width: geo.size.width * vm.progress.fraction)
+            Text(vm.isGenerating ? "\(Int(vm.progress.fraction * 100))% \u{2014} tap to cancel" : "Generate")
+                .font(TanqueDS.Font.monoSemiBold(12))
+                .tracking(0.4)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                // Behind the words, not beside them in a ZStack: a GeometryReader takes all the
+                // height it's offered, and stretched the button over the drawer mid-render.
+                .background(alignment: .leading) {
+                    if vm.isGenerating {
+                        GeometryReader { geo in
+                            // Faint, so the words over it stay readable.
+                            DashboardDS.brass.opacity(0.28).frame(width: geo.size.width * vm.progress.fraction)
+                        }
                     }
                 }
-                Text(vm.isGenerating ? "\(Int(vm.progress.fraction * 100))% \u{2014} tap to cancel" : "Generate")
-                    .font(TanqueDS.Font.monoSemiBold(12))
-                    .tracking(0.4)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-            }
             // The fill below is painted outside the Button, so without this only
             // the word "Generate" responded, not the bar around it.
             .contentShape(RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(DashboardDS.brass)
+        .foregroundStyle(vm.isGenerating ? DashboardDS.text : DashboardDS.brass)
         .background(DashboardDS.surf3, in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(DashboardDS.border2, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 9))
