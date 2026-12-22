@@ -263,51 +263,19 @@ struct StoryUseSavedConfigMenu: View {
 
     var body: some View {
         Menu {
-            // Generate's lists sit beside the saved `#config` variables, so a look
-            // tuned in Generate, or a Draw Things preset, can be queued as it is.
             if let current = DTConfigImporter.currentGenerateJSON() {
                 Button("Current Generate settings") { apply(current) }
                 Divider()
             }
-
-            let configs = StoryFlowStorage.shared.loadVariables()
-                .filter { $0.type == .config && $0.configJSON != nil }
-                .sorted { $0.name < $1.name }
-            Section("Saved configs") {
-                if configs.isEmpty {
-                    Text("No saved configs yet")
-                } else {
-                    ForEach(configs) { variable in
-                        Button(variable.name) { apply(variable.configJSON!) }
-                    }
-                }
-            }
-
-            Section("From Generate") {
-                let custom = DTConfigImporter.customRawFromBookmark()
-                if custom.isEmpty {
-                    Text("Your Draw Things configs: pick custom_configs.json in Generate\u{2019}s Saved Configs")
-                } else {
-                    Menu("Your Draw Things configs") {
-                        ForEach(custom) { config in
-                            Button(config.name) { apply(config.json) }
-                        }
-                    }
-                }
-                Menu("Draw Things presets") {
-                    ForEach(DTConfigImporter.builtInRaw) { config in
-                        Button(config.name) { apply(config.json) }
-                    }
-                }
-            }
+            RecipeMenuItems(apply: apply)
         } label: {
-            Text("Use a saved config\u{2026}")
+            Text("Use a recipe\u{2026}")
                 .font(TanqueDS.Font.bodySmall)
                 .foregroundStyle(TanqueDS.Color.brass)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Copies a config in: the Saved configs from StoryFlow, Generate\u{2019}s current settings, or a Draw Things config. Editing the source later doesn\u{2019}t change it here.")
+        .help("Copies a recipe in: one of yours, Generate\u{2019}s current settings, or a Draw Things config or preset. Editing the source later doesn\u{2019}t change it here.")
     }
 }
 

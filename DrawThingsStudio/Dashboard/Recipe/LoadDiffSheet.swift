@@ -11,7 +11,7 @@
 
 import SwiftUI
 
-/// The diff itself, without sheet chrome, so Choose Config… can show it inside its own
+/// The diff itself, without sheet chrome, so Choose Recipe… can show it inside its own
 /// sheet instead of stacking a second one.
 struct LoadDiffView: View {
     let title: String

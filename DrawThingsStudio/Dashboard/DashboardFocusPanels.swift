@@ -1214,7 +1214,7 @@ struct ParametersSection: View {
             Button {
                 vm.showConfigPicker = true
             } label: {
-                Text(AppSettings.shared.dtConfigsBookmark == nil ? "Import custom_configs.json…" : "Choose Config…")
+                Text("Choose Recipe…")
                     .font(TanqueDS.Font.mono(11.5))
                     .foregroundStyle(DashboardDS.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1222,7 +1222,7 @@ struct ParametersSection: View {
                     .background(DashboardDS.surf2, in: RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
-            .help("Import from DT custom_configs.json")
+            .help("Search your recipes, your Draw Things configs and Draw Things\u{2019} presets, or pick custom_configs.json")
             .padding(.top, 8)
         }
     }

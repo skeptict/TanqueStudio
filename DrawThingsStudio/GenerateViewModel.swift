@@ -1079,27 +1079,6 @@ final class GenerateViewModel {
 
     // MARK: — Asset loading
 
-    /// Applies a DTCustomConfig to the current generation config.
-    /// width/height are intentionally excluded — set those via aspect ratio controls.
-    ///
-    /// Loading a config is a REFRESH, not a merge: the working config resets to
-    /// defaults first, so fields the loaded config doesn't carry return to their
-    /// defaults instead of silently inheriting the previous config's values. A
-    /// leftover Krea 2 LoRA riding a FLUX.2 klein request made Draw Things return
-    /// zero images (2026-08-04). StoryFlow's config pipeline merges deliberately
-    /// and does not go through here. Canvas size and (absent a replacement) the
-    /// model survive — a refresh shouldn't leave the user unable to render.
-    func applyDTConfig(_ dtConfig: DTCustomConfig) {
-        let projected = DrawThingsGenerationConfig.projecting(
-            dtConfig: dtConfig, keepingCanvasFrom: config)
-        config = projected.config
-        // A config with a seed means that seed: leaving Randomize on would re-roll it at
-        // render, so the load locks it (and the recipe drawer's diff says so).
-        randomizeSeed = projected.needsRandomSeed
-        if projected.needsRandomSeed { config.seed = Int(UInt32.random(in: 0...UInt32.max)) }
-        warnIfModelUnknown(config.model)
-    }
-
     /// Warns (non-blocking) when an applied model isn't in Draw Things' known model
     /// list. Only fires when the list is populated — an empty list means we couldn't
     /// fetch the inventory, which is a connection problem, not an unknown model.
@@ -1121,7 +1100,7 @@ final class GenerateViewModel {
     /// along on a FLUX.2 klein render, which Draw Things fails with zero images
     /// (2026-08-04). Now the config resets to defaults first, so the applied
     /// result is the image's config and nothing else. Canvas size and (absent a
-    /// replacement) the model survive, mirroring `applyDTConfig`. StoryFlow's
+    /// replacement) the model survive, as when a recipe loads. StoryFlow's
     /// deliberate merge pipeline does not go through here.
     func applyMetadataToConfig(_ meta: PNGMetadata) {
         let (projected, needsRandomSeed) = DrawThingsGenerationConfig.projecting(

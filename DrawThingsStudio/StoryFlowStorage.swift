@@ -479,6 +479,11 @@ final class StoryFlowStorage {
     /// `isBuiltIn` are deleted or overwritten, and a new preset whose name
     /// collides with a user variable is skipped rather than clobbering it.
     func migrateBuiltInsIfNeeded() {
+        // A new install has nothing to bring up to date: seeding is what adds the built-ins.
+        // Without this, both did, and 0.9.x installs got every built-in twice.
+        guard UserDefaults.standard.bool(forKey: "storyflow.seeded") else { return }
+        removeDuplicateBuiltInsOnce()
+
         let versionKey = "storyflow.seedVersion"
         let current = UserDefaults.standard.integer(forKey: versionKey)
         guard current < Self.builtInSeedVersion else { return }
@@ -515,48 +520,63 @@ final class StoryFlowStorage {
         UserDefaults.standard.set(Self.builtInSeedVersion, forKey: versionKey)
     }
 
-    /// Import config variables from Draw Things' custom_configs.json.
-    /// Supports both array-of-dicts (with a "name" key) and dict-of-dicts formats.
-    /// Skips configs whose `model` field is empty and names that already exist.
-    /// Returns (added, skipped) counts.
+    /// Clears the second copies left by installs that seeded twice. Its own flag rather than
+    /// a `builtInSeedVersion` bump, which would also overwrite built-ins the user has edited.
+    private func removeDuplicateBuiltInsOnce() {
+        let key = "storyflow.builtInDuplicatesRemoved"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        for id in Self.duplicateBuiltIns(in: loadVariables()) { try? deleteVariable(id: id) }
+        UserDefaults.standard.set(true, forKey: key)
+    }
+
+    /// Built-in configs that repeat an earlier one exactly, name and settings. Workflows
+    /// refer to a config by name, so the one kept answers for both.
+    static func duplicateBuiltIns(in variables: [WorkflowVariable]) -> [UUID] {
+        var seen: Set<[String]> = []
+        return variables
+            .filter { $0.isBuiltIn && $0.type == .config }
+            .filter { !seen.insert([$0.name, $0.configJSON ?? ""]).inserted }
+            .map(\.id)
+    }
+
+    /// Saves the configs in Draw Things' custom_configs.json as `#config` variables, which
+    /// are Generate's recipes. Skips a config with no model, or whose name is taken.
     @discardableResult
     func importDTCustomConfigs(from url: URL, existingNames: Set<String>) -> (added: Int, skipped: Int) {
-        guard let data = (try? Data(contentsOf: url)) else { return (0, 0) }
-
-        // Build a flat list of (name, raw dict) pairs.
-        var entries: [(name: String, dict: [String: Any])] = []
-
-        if let array = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
-            for item in array {
-                guard let name = item["name"] as? String, !name.isEmpty else { continue }
-                entries.append((name, item))
-            }
-        } else if let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Any]] {
-            for (key, value) in top {
-                entries.append((key, value))
-            }
-        }
-
+        guard let data = try? Data(contentsOf: url) else { return (0, 0) }
+        let (variables, skipped) = Self.configVariables(fromCustomConfigsJSON: data, existingNames: existingNames)
         var added = 0
-        var skipped = 0
-        ensureFolder(variablesFolder)
+        for variable in variables where (try? saveVariable(variable)) != nil { added += 1 }
+        return (added, skipped + variables.count - added)
+    }
 
-        for (name, dict) in entries {
-            let model = dict["model"] as? String ?? ""
-            guard !model.isEmpty else { skipped += 1; continue }
-            guard !existingNames.contains(name) else { skipped += 1; continue }
-
-            var v = WorkflowVariable(name: name, type: .config)
-            if let jsonData = try? JSONSerialization.data(withJSONObject: dict,
-                                                          options: [.prettyPrinted, .sortedKeys]),
-               let jsonStr = String(data: jsonData, encoding: .utf8) {
-                v.configJSON = jsonStr
-            }
-            try? saveVariable(v)
-            added += 1
+    /// What `importDTCustomConfigs` would save. Draw Things writes an array of `{name,
+    /// configuration}`; the settings may also sit beside the name, or the file may be an
+    /// object keyed by name.
+    static func configVariables(fromCustomConfigsJSON data: Data, existingNames: Set<String>)
+    -> (variables: [WorkflowVariable], skipped: Int) {
+        let object = try? JSONSerialization.jsonObject(with: data)
+        var entries: [(name: String, dict: [String: Any])] = []
+        if let array = object as? [[String: Any]] {
+            entries = array.map { ($0["name"] as? String ?? "", $0) }
+        } else if let top = object as? [String: [String: Any]] {
+            entries = top.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
         }
 
-        return (added, skipped)
+        var names = existingNames
+        var variables: [WorkflowVariable] = []
+        for (name, dict) in entries {
+            let configuration = dict["configuration"] as? [String: Any] ?? dict
+            guard !name.isEmpty, !names.contains(name),
+                  let model = configuration["model"] as? String, !model.isEmpty,
+                  let json = DTConfigImporter.prettyJSON(configuration)
+            else { continue }
+            var variable = WorkflowVariable(name: name, type: .config)
+            variable.configJSON = json
+            variables.append(variable)
+            names.insert(name)
+        }
+        return (variables, entries.count - variables.count)
     }
 
     private func makeBuiltInVariables() -> [WorkflowVariable] {

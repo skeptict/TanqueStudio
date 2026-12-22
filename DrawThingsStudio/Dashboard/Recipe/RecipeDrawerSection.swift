@@ -25,6 +25,7 @@ struct RecipeDrawerSection: View {
     /// vanish from under its own popover.
     @State private var frozen: (differing: [String], matching: [String])?
     @State private var showingSave = false
+    @State private var showingPaste = false
     @State private var savedVariables: [WorkflowVariable] = []
     @State private var pendingDelete: RecipeEntry?
     @State private var errorMessage: String?
@@ -98,7 +99,7 @@ struct RecipeDrawerSection: View {
             Button("Delete Recipe", role: .destructive) { deletePending() }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: {
-            Text("It also leaves the \u{201C}Use a saved config\u{2026}\u{201D} menus in the Render Queue and Story Studio. This can\u{2019}t be undone.")
+            Text("It also leaves the \u{201C}Use a recipe\u{2026}\u{201D} menus in the Render Queue and Story Studio. This can\u{2019}t be undone.")
         }
         .alert("Couldn\u{2019}t change recipes", isPresented: Binding(
             get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
@@ -239,7 +240,7 @@ struct RecipeDrawerSection: View {
     // MARK: Recipes
 
     private var recipesRow: some View {
-        HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Button {
                 showSaved.toggle()
                 if showSaved { reloadSaved() }
@@ -257,19 +258,30 @@ struct RecipeDrawerSection: View {
             .accessibilityLabel("Your recipes, \(savedEntries.count)")
             .accessibilityValue(showSaved ? "shown" : "hidden")
 
-            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                Button("Save\u{2026}") { showingSave = true }
+                    .buttonStyle(DashboardGhostButtonStyle())
+                    .fixedSize()
+                    .help("Save the current settings as a recipe. It also appears in \u{201C}Use a recipe\u{2026}\u{201D} in the Render Queue and Story Studio.")
+                    .accessibilityLabel("Save current settings as a recipe")
+                    .popover(isPresented: $showingSave, arrowEdge: .bottom) {
+                        RecipeSavePopover(vm: vm, existingNames: Set(savedVariables.map(\.name)),
+                                          onSaved: { reloadSaved(); showSaved = true })
+                    }
 
-            moreMenu
+                Button("Paste as Recipe\u{2026}") { showingPaste = true }
+                    .buttonStyle(DashboardGhostButtonStyle())
+                    .fixedSize()
+                    .help("Save a config copied in Draw Things as a recipe. Generate\u{2019}s settings stay as they are.")
+                    .popover(isPresented: $showingPaste, arrowEdge: .bottom) {
+                        RecipePastePopover(existingNames: Set(savedVariables.map(\.name)),
+                                           onSaved: { reloadSaved(); showSaved = true })
+                    }
 
-            Button("Save\u{2026}") { showingSave = true }
-                .buttonStyle(DashboardGhostButtonStyle())
-                .fixedSize()
-                .help("Save the current settings as a recipe. It also appears in \u{201C}Use a saved config\u{2026}\u{201D} in the Render Queue and Story Studio.")
-                .accessibilityLabel("Save current settings as a recipe")
-                .popover(isPresented: $showingSave, arrowEdge: .bottom) {
-                    RecipeSavePopover(vm: vm, existingNames: Set(savedVariables.map(\.name)),
-                                      onSaved: { reloadSaved(); showSaved = true })
-                }
+                Spacer(minLength: 0)
+
+                moreMenu
+            }
         }
     }
 
@@ -278,17 +290,17 @@ struct RecipeDrawerSection: View {
     private var moreMenu: some View {
         Menu {
             let custom = DTConfigImporter.customRawFromBookmark()
-            Section("Your Draw Things configs") {
+            Section(RecipeLibrary.customTitle) {
                 if custom.isEmpty {
-                    Text("Pick custom_configs.json with Choose Config\u{2026} in Parameters")
+                    Button("Pick custom_configs.json\u{2026}") { vm.showConfigPicker = true }
                 } else {
                     ForEach(RecipeLibrary.entries(from: custom, kind: .drawThingsCustom)) { entry in
                         Button(entry.name) { load(entry) }
                     }
                 }
             }
-            Menu("Draw Things presets") {
-                ForEach(RecipeLibrary.entries(from: DTConfigImporter.builtInRaw, kind: .drawThingsPreset)) { entry in
+            Menu(RecipeLibrary.presetsTitle) {
+                ForEach(RecipeLibrary.entries(from: DrawThingsPresets.shared.configs, kind: .drawThingsPreset)) { entry in
                     Button(entry.name) { load(entry) }
                 }
             }
@@ -683,6 +695,99 @@ struct RecipeSavePopover: View {
         let provenance = RecipeLibrary.provenance(current: state, lastLoad: RecipeSession.shared.lastLoad)
         guard let variable = RecipeLibrary.makeVariable(name: trimmed, state: state, provenance: provenance) else {
             error = "Couldn\u{2019}t encode the current settings."
+            return
+        }
+        do {
+            try StoryFlowStorage.shared.saveVariable(variable)
+            onSaved()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Paste popover
+
+/// Saves the config on the clipboard as a recipe, without loading it into Generate.
+struct RecipePastePopover: View {
+    let existingNames: Set<String>
+    let onSaved: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var pasted: RecipeLibrary.PastedRecipe?
+    @State private var name = ""
+    @State private var error: String?
+    @FocusState private var nameFocused: Bool
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var nameTaken: Bool { existingNames.contains(trimmed) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("PASTE AS RECIPE")
+                .font(TanqueDS.Font.monoSemiBold(11))
+                .tracking(0.5)
+                .foregroundStyle(DashboardDS.text)
+                .accessibilityAddTraits(.isHeader)
+            if let pasted {
+                TextField("Name", text: $name)
+                    .textFieldStyle(.roundedBorder)
+                    .font(TanqueDS.Font.mono(11))
+                    .focused($nameFocused)
+                    .onSubmit(save)
+                    .accessibilityLabel("Recipe name")
+                caption(nameTaken ? "A recipe already has this name." : pasted.summary,
+                        color: nameTaken ? DashboardDS.red : DashboardDS.muted)
+                caption(pasted.seed.map { "Seed \(String($0)) comes with it, locked." } ?? "Uses a random seed.")
+            } else {
+                caption("There\u{2019}s no Draw Things config on the clipboard. In Draw Things, copy the configuration, then try again.")
+            }
+            if let error { caption(error, color: DashboardDS.red) }
+            HStack {
+                if pasted == nil {
+                    Button("Try Again", action: readClipboard)
+                        .buttonStyle(DashboardGhostButtonStyle())
+                        .fixedSize()
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(DashboardGhostButtonStyle())
+                    .fixedSize()
+                    .keyboardShortcut(.cancelAction)
+                if pasted != nil {
+                    Button("Save", action: save)
+                        .buttonStyle(DashboardPrimaryButtonStyle())
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(trimmed.isEmpty || nameTaken)
+                }
+            }
+        }
+        .frame(width: 260)
+        .padding(14)
+        .background(DashboardDS.bg)
+        .onAppear(perform: readClipboard)
+    }
+
+    private func caption(_ text: String, color: Color = DashboardDS.muted) -> some View {
+        Text(text)
+            .font(TanqueDS.Font.mono(10))
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func readClipboard() {
+        pasted = NSPasteboard.general.string(forType: .string).flatMap(RecipeLibrary.pastedRecipe(from:))
+        guard let pasted else { return }
+        name = RecipeLibrary.suggestedName(for: pasted, existing: existingNames)
+        DispatchQueue.main.async { nameFocused = true }
+    }
+
+    private func save() {
+        guard let pasted, !trimmed.isEmpty, !nameTaken else { return }
+        guard let variable = RecipeLibrary.makeVariable(name: trimmed, pasted: pasted) else {
+            error = "Couldn\u{2019}t save this config."
             return
         }
         do {

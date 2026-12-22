@@ -10,7 +10,7 @@ StoryFlow is a **workflow engine**: instead of one prompt → one image, you bui
 ## The three panels
 
 - **Variables** (left) — reusable pieces, referenced by prefix in step text:
-  - `#config` — a saved generation config
+  - `#config` — a saved generation config, the same as a recipe in Generate
   - `@prompt` — a text fragment
   - `@image` — an image reference
   - `@lora` — a LoRA filename + weight

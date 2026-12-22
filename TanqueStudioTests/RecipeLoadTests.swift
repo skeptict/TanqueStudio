@@ -4,31 +4,12 @@ import XCTest
 /// Loads as pure projections, and saved recipes as round trips.
 ///
 /// The load diff's promise is that it shows exactly what Replace does, because both run
-/// the same projection. These tests pin the projections; `GenerateViewModel.applyDTConfig`
-/// isn't called here because it writes Randomize to `AppSettings`, which tests never touch.
+/// the same projection. These tests pin the projections.
 ///
 /// Nothing here writes to StoryFlow's real WorkflowVariables folder: recipes are built
-/// with the pure `makeVariable`, and Choose Config… entries are parsed from a temp file.
+/// with the pure `makeVariable`.
 @MainActor
 final class RecipeLoadTests: XCTestCase {
-
-    private var tempFiles: [URL] = []
-
-    override func tearDown() {
-        for url in tempFiles { try? FileManager.default.removeItem(at: url) }
-        tempFiles = []
-        super.tearDown()
-    }
-
-    /// A `DTCustomConfig` parsed the way Choose Config… parses one.
-    private func dtConfig(_ configuration: [String: Any], name: String = "Test") throws -> DTCustomConfig {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("recipe-load-\(UUID().uuidString).json")
-        tempFiles.append(url)
-        let data = try JSONSerialization.data(withJSONObject: [["name": name, "configuration": configuration]])
-        try data.write(to: url)
-        return try XCTUnwrap(DTConfigImporter.load(from: url).first)
-    }
 
     private var busyConfig: DrawThingsGenerationConfig {
         var c = DrawThingsGenerationConfig(width: 896, height: 1152, model: "krea_2_turbo_q6p.ckpt")
@@ -39,12 +20,11 @@ final class RecipeLoadTests: XCTestCase {
         return c
     }
 
-    // MARK: — Choose Config… (`projecting(dtConfig:)`)
+    // MARK: — A load is a refresh (`projecting(dtJSON:)`)
 
-    func testChooseConfigIsARefreshThatKeepsCanvasAndModel() throws {
-        let config = try dtConfig(["steps": 8, "sampler": 10, "guidanceScale": 1.0])
+    func testALoadIsARefreshThatKeepsCanvasAndModel() {
         let (projected, needsRandomSeed) = DrawThingsGenerationConfig.projecting(
-            dtConfig: config, keepingCanvasFrom: busyConfig)
+            dtJSON: ["steps": 8, "sampler": 10, "guidanceScale": 1.0], keepingCanvasFrom: busyConfig)
 
         XCTAssertEqual(projected.width, 896, "canvas size survives")
         XCTAssertEqual(projected.height, 1152)
@@ -57,34 +37,31 @@ final class RecipeLoadTests: XCTestCase {
         XCTAssertTrue(needsRandomSeed, "no seed in the config")
     }
 
-    func testChooseConfigWithASeedLocksIt() throws {
-        let fixed = try dtConfig(["seed": 77812])
-        let result = DrawThingsGenerationConfig.projecting(dtConfig: fixed, keepingCanvasFrom: busyConfig)
+    func testALoadWithASeedLocksIt() {
+        let result = DrawThingsGenerationConfig.projecting(dtJSON: ["seed": 77812], keepingCanvasFrom: busyConfig)
         XCTAssertEqual(result.config.seed, 77812)
         XCTAssertFalse(result.needsRandomSeed)
-
-        let sentinel = try dtConfig(["seed": -1])
-        XCTAssertTrue(DrawThingsGenerationConfig.projecting(dtConfig: sentinel, keepingCanvasFrom: busyConfig)
+        XCTAssertTrue(DrawThingsGenerationConfig.projecting(dtJSON: ["seed": -1], keepingCanvasFrom: busyConfig)
             .needsRandomSeed, "-1 is Draw Things' randomize sentinel")
     }
 
-    func testChooseConfigReplacesTheModelAndLoRAsItCarries() throws {
-        let config = try dtConfig(["model": "flux_2_klein_4b_q8p.ckpt",
-                                   "loras": [["file": "detail.ckpt", "weight": 0.4]]])
-        let projected = DrawThingsGenerationConfig.projecting(dtConfig: config, keepingCanvasFrom: busyConfig).config
+    func testALoadReplacesTheModelAndLoRAsItCarries() {
+        let projected = DrawThingsGenerationConfig.projecting(
+            dtJSON: ["model": "flux_2_klein_4b_q8p.ckpt", "loras": [["file": "detail.ckpt", "weight": 0.4]]],
+            keepingCanvasFrom: busyConfig).config
         XCTAssertEqual(projected.model, "flux_2_klein_4b_q8p.ckpt")
         XCTAssertEqual(projected.loras.map(\.file), ["detail.ckpt"])
         XCTAssertEqual(projected.loras.first?.weight, 0.4)
     }
 
-    // MARK: — Saved recipes (`projecting(dtJSON:)`)
+    // MARK: — Saved recipes
 
     func testARecipeAppliesItsSize() {
         let (projected, _) = DrawThingsGenerationConfig.projecting(
             dtJSON: ["width": 1024, "height": 768, "steps": 8], keepingCanvasFrom: busyConfig)
         XCTAssertEqual(projected.width, 1024)
         XCTAssertEqual(projected.height, 768)
-        XCTAssertTrue(projected.loras.isEmpty, "the same refresh as Choose Config…")
+        XCTAssertTrue(projected.loras.isEmpty, "a refresh")
     }
 
     func testARecipeReadsBothSamplerSpellings() {

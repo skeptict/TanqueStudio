@@ -116,7 +116,7 @@ struct TanqueStudioApp: App {
 
         // Built-in `#config` presets, at launch rather than when the StoryFlow
         // pane first loads. They are read by every Labs surface with a "Use a
-        // saved config…" menu — Story Studio, Cast & Staging, Render Queue —
+        // recipe…" menu — Story Studio, Cast & Staging, Render Queue —
         // and those read `StoryFlowStorage.shared` directly, so hanging the
         // migration off StoryFlowViewModel.loadAll() left anyone who opened
         // Render Queue first looking at the previous version's presets.
@@ -132,6 +132,12 @@ struct TanqueStudioApp: App {
         WindowGroup {
             DashboardRootView()
                 .ignoresSafeArea()
+                // At launch, and on coming back to an app left open for days. The list
+                // itself limits this to one download a day.
+                .task { await DrawThingsPresets.shared.refreshIfNeeded() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    Task { await DrawThingsPresets.shared.refreshIfNeeded() }
+                }
         }
         .modelContainer(sharedModelContainer)
         .windowStyle(.hiddenTitleBar)
