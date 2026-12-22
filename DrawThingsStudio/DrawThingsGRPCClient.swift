@@ -313,9 +313,14 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
     /// Short returns are not new and are not rare — they appear in this app's own
     /// request log from April onwards — so the failure is worth naming properly
     /// rather than passing through.
-    static func decodeFrames(_ tensors: [Data], expected: Int) throws -> [NSImage] {
+    ///
+    /// `model` decides how a 4-channel tensor is read. Qwen Image 2.1 returns finished
+    /// ARGB pixels, which look exactly like an SDXL latent unless the decoder knows the
+    /// family; without it the picture comes out pink and part-inverted.
+    static func decodeFrames(_ tensors: [Data], expected: Int, model: String) throws -> [NSImage] {
+        let family = LatentModelFamily.detect(from: model)
         do {
-            let frames = try tensors.map { try ImageHelpers.dtTensorToImage($0) }
+            let frames = try tensors.map { try ImageHelpers.dtTensorToImage($0, modelFamily: family) }
             if expected > 1 && frames.count < expected {
                 // Decodable, but fewer than asked for. Not fatal — a short clip is
                 // still a clip — but the user asked for a length and did not get it,
@@ -521,7 +526,7 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
                 }
                 onProgress?(.complete)
                 RequestLogger.shared.logGRPCResponse(imageCount: resultData.count)
-                let frames = try Self.decodeFrames(resultData, expected: config.numFrames)
+                let frames = try Self.decodeFrames(resultData, expected: config.numFrames, model: config.model)
                 ledgerEntry.finish(images: frames)
                 return frames
             }
