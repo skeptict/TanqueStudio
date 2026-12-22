@@ -115,7 +115,7 @@ struct CompareBoardView: View {
             .buttonStyle(.plain)
             .help("Reset zoom to 100% (pinch zooms, drag pans, double-click resets)")
             Button(action: onClose) {
-                Text("Esc \u{00D7}")
+                Text(session.mode == .ab ? "Close \u{00D7}" : "Esc \u{00D7}")
                     .font(TanqueDS.Font.mono(11))
                     .foregroundStyle(DashboardDS.muted2)
                     .padding(.horizontal, 9).padding(.vertical, 4)
@@ -386,12 +386,18 @@ struct CompareBoardView: View {
                     Button("Flip (Space)") { session.showingB.toggle() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                    Button("Back to \(session.modeBeforeAB.rawValue) (Esc)") { session.leaveAB() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                 }
                 .foregroundStyle(DashboardDS.text)
             } else {
                 Text("A / B needs two images.")
                     .font(TanqueDS.Font.mono(12))
                     .foregroundStyle(DashboardDS.muted)
+                Button("Back to \(session.modeBeforeAB.rawValue) (Esc)") { session.leaveAB() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -445,7 +451,7 @@ struct CompareBoardView: View {
         case .reject: session.mark(session.target, .reject)
         case .more: if let t = session.target.flatMap({ session.item($0) }) { onMore(t) }
         case .send: if let t = session.target.flatMap({ session.item($0) }) { onSend(t) }
-        case .escape: onClose()
+        case .escape: if !session.leaveAB() { onClose() }
         }
         return true
     }

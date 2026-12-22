@@ -56,6 +56,23 @@ final class CompareSessionTests: XCTestCase {
         XCTAssertEqual(s.target, o[2], "Send acts on the image A / B is showing")
     }
 
+    /// Esc in A / B goes back to the layout it was opened from, keeping your marks; anywhere
+    /// else there is nothing to go back to, so the board closes.
+    func testLeavingABReturnsToTheEarlierLayout() {
+        let s = CompareSession(items: [1, 2].map { item(seed: $0) }, source: "filmstrip")
+        XCTAssertFalse(s.leaveAB())
+        s.mode = .pinned
+        s.mode = .ab
+        s.mode = .ab
+        s.mark(s.abShown, .pick)
+        s.showingB = true
+        XCTAssertTrue(s.leaveAB())
+        XCTAssertEqual(s.mode, .pinned)
+        XCTAssertFalse(s.showingB)
+        XCTAssertEqual(s.picks.count, 1)
+        XCTAssertFalse(s.leaveAB(), "a second Esc closes the board")
+    }
+
     /// A / B labels only what differs between the two, not across the whole board.
     func testABLabelsComparesOnlyThePair() {
         let a = item(seed: 1), b = item(seed: 2), c = item(seed: 3, strength: 0.5)

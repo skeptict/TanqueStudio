@@ -43,7 +43,8 @@ Zoom and pan are shared by every image (`ZoomPanGestures` with one scale and off
 ### Keyboard
 
 Arrows move the selection · **P** pick · **X** reject (again to clear) · **Space** flips in
-A / B · **M** more like this · **Return** sends the pick to Generate · **Esc** closes.
+A / B · **M** more like this · **Return** sends the pick to Generate · **Esc** closes, or in
+A / B goes back to the layout you came from.
 
 ### Actions (Ned's decisions, 2026-12-21)
 

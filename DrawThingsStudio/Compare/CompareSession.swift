@@ -83,7 +83,11 @@ final class CompareSession: Identifiable {
     let source: String
     private(set) var items: [CompareItem]
     private(set) var layout: CompareLayout
-    var mode: Mode = .grid
+    var mode: Mode = .grid {
+        didSet { if mode == .ab, oldValue != .ab { modeBeforeAB = oldValue } }
+    }
+    /// The layout A / B was opened from, where Esc goes back to.
+    private(set) var modeBeforeAB: Mode = .grid
     var selection: UUID?
     private(set) var marks: [UUID: Mark] = [:]
     /// Shown instead of B in A / B; flips with Space.
@@ -182,6 +186,15 @@ final class CompareSession: Identifiable {
     /// What Send and More like this act on: the image A / B is showing, otherwise the
     /// selected one.
     var target: UUID? { mode == .ab ? abShown : selection }
+
+    /// Back to the layout A / B was opened from. False when it isn't showing.
+    @discardableResult
+    func leaveAB() -> Bool {
+        guard mode == .ab else { return false }
+        mode = modeBeforeAB
+        showingB = false
+        return true
+    }
 
     // MARK: Removing
 
