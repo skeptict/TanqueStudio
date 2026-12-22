@@ -29,9 +29,12 @@ struct PageCanvasView: View {
     var onSelect: (String) -> Void = { _ in }
     var onDoubleClick: (String) -> Void = { _ in }
     var onDrop: ([URL], String) -> Bool = { _, _ in false }
+    /// Delete, or Remove from Panel on a panel that has a scene.
+    var onRemove: (String) -> Void = { _ in }
 
     @Environment(\.modelContext) private var modelContext
     @State private var targetedSlot: String?
+    @FocusState private var focusedSlot: String?
 
     private static let paper = Color.white
     private static let bleedZone = Color(white: 0.82)
@@ -131,8 +134,9 @@ struct PageCanvasView: View {
         .accessibilityLabel("Panel \(item.panel.id)")
         .accessibilityAddTraits(.isButton)
         .modifier(PanelInteraction(enabled: interactive, letterMode: letteringSelection != nil, slot: item.panel.id,
-                                   targetedSlot: $targetedSlot,
-                                   onSelect: onSelect, onDoubleClick: onDoubleClick, onDrop: onDrop))
+                                   hasScene: panel?.sceneID != nil,
+                                   targetedSlot: $targetedSlot, focusedSlot: $focusedSlot,
+                                   onSelect: onSelect, onDoubleClick: onDoubleClick, onDrop: onDrop, onRemove: onRemove))
     }
 
     private func croppedImage(_ image: NSImage, crop: PanelCrop, panelSize: CGSize) -> some View {
@@ -191,16 +195,19 @@ struct PageCanvasView: View {
     }
 }
 
-/// Tap, double-tap and Finder/gallery drops for one panel. A modifier so the
+/// Tap, double-tap, Delete, a right-click menu and Finder/gallery drops for one panel. A modifier so the
 /// non-interactive thumbnail path carries none of it.
 private struct PanelInteraction: ViewModifier {
     let enabled: Bool
     let letterMode: Bool
     let slot: String
+    let hasScene: Bool
     @Binding var targetedSlot: String?
+    var focusedSlot: FocusState<String?>.Binding
     let onSelect: (String) -> Void
     let onDoubleClick: (String) -> Void
     let onDrop: ([URL], String) -> Bool
+    let onRemove: (String) -> Void
 
     func body(content: Content) -> some View {
         if enabled && letterMode {
@@ -210,12 +217,29 @@ private struct PanelInteraction: ViewModifier {
         } else if enabled {
             content
                 .onTapGesture(count: 2) { onDoubleClick(slot) }
-                .onTapGesture { onSelect(slot) }
+                .onTapGesture { onSelect(slot); focusedSlot.wrappedValue = slot }
                 .accessibilityAction { onSelect(slot) }
+                .focusable()
+                .focusEffectDisabled()
+                .focused(focusedSlot, equals: slot)
+                .onKeyPress { press in
+                    // The Delete key arrives as U+007F, which isn't `.delete` (U+0008).
+                    guard hasScene, [.delete, .deleteForward, KeyEquivalent("\u{7F}")].contains(press.key) else { return .ignored }
+                    onRemove(slot)
+                    return .handled
+                }
+                .contextMenu {
+                    if hasScene {
+                        Button("Reframe…") { onDoubleClick(slot) }
+                        Button("Remove from Panel…", role: .destructive) { onRemove(slot) }
+                    }
+                }
                 .accessibilityAction(named: "Reframe") { onDoubleClick(slot) }
                 //`.dropDestination(for: URL.self)` is the drop API that works on Tahoe.
                 .dropDestination(for: URL.self) { urls, _ in
-                    onDrop(urls, slot)
+                    let placed = onDrop(urls, slot)
+                    if placed { focusedSlot.wrappedValue = slot }
+                    return placed
                 } isTargeted: { on in
                     if on { targetedSlot = slot } else if targetedSlot == slot { targetedSlot = nil }
                 }

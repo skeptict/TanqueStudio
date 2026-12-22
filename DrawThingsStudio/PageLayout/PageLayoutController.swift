@@ -218,6 +218,43 @@ enum PageLayoutController {
         }
     }
 
+    /// The takes that go when `takeID` does: itself and, if lettering was painted into
+    /// copies of it, those copies, which would otherwise keep showing its art.
+    static func takesRemoved(with takeID: UUID, from scene: StoryScene) -> [UUID] {
+        [takeID] + scene.paintedLettering.filter { $0.baseID == takeID && $0.takeID != takeID }.map(\.takeID)
+    }
+
+    /// Take `takeID` out of `scene`. The image stays in the gallery. If it was placed, the
+    /// scene falls back to the same art's most recently used painting, then its clean
+    /// take (keeping the framing), then its newest other take, or none.
+    static func removeTake(_ takeID: UUID, from scene: StoryScene, context: ModelContext) {
+        let removed = Set(takesRemoved(with: takeID, from: scene))
+        let placed = Self.takeID(for: scene)
+        let baseID = PaintedTakes.record(takeID, in: scene)?.baseID
+        let project = scene.chapter?.project
+        let left = scene.variantImageIDs.filter { !removed.contains($0) }
+        let paintings = scene.paintedLettering.filter { left.contains($0.takeID) }
+
+        if let placed, removed.contains(placed) {
+            let sibling = paintings.filter { $0.baseID == baseID && $0.usedAt != nil }
+                .max { ($0.usedAt ?? .distantPast) < ($1.usedAt ?? .distantPast) }?.takeID
+            let clean = left.last { id in !paintings.contains { $0.takeID == id } }
+            scene.approvedImageID = sibling ?? left.first { $0 == baseID } ?? clean ?? left.last
+        }
+        let pages = project?.chapters.flatMap(\.pages) ?? []
+        if let baseID {
+            for panel in pages.flatMap(\.panels) where panel.sceneID == scene.id && panel.cropImageID == takeID {
+                panel.cropImageID = baseID
+            }
+        }
+        scene.variantImageIDs = left
+        if scene.paintedLetteringJSON != nil { scene.paintedLettering = paintings }
+        for page in pages where page.panels.contains(where: { $0.sceneID == scene.id }) {
+            if let chapter = page.chapter { refresh(page, format: format(for: chapter), context: context) }
+        }
+        project?.modifiedAt = Date()
+    }
+
     static func setCrop(_ crop: PanelCrop, take: PageTake, panel: PagePanel) {
         panel.crop = crop
         panel.cropImageID = take.id

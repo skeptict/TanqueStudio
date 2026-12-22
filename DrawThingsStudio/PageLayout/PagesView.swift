@@ -25,6 +25,8 @@ struct PagesView: View {
     @State private var lettering = false
     @State private var selectedLetteringID: UUID?
     @State private var letteringToDelete: LetteringItem?
+    @State private var panelToEmpty: PagePanel?
+    @State private var takeToRemove: TakeRemoval?
     @State private var showingScript = false
     @State private var languageCode: String?
     @State private var translating = false
@@ -36,6 +38,11 @@ struct PagesView: View {
         let image: NSImage
         let ratio: Double
         var id: UUID { panel.id }
+    }
+
+    struct TakeRemoval {
+        let takeID: UUID
+        let scene: StoryScene
     }
 
     struct PaintRequest: Identifiable {
@@ -154,6 +161,35 @@ struct PagesView: View {
         } message: { item in
             Text("This removes “\(item.text)”. This cannot be undone.")
         }
+        .alert("Remove from Panel?", isPresented: Binding(
+            get: { panelToEmpty != nil }, set: { if !$0 { panelToEmpty = nil } }
+        ), presenting: panelToEmpty) { panel in
+            Button("Cancel", role: .cancel) { panelToEmpty = nil }
+            Button("Remove", role: .destructive) {
+                PageLayoutController.place(nil, in: panel, context: modelContext)
+                panelToEmpty = nil
+            }
+        } message: { panel in
+            Text("This empties panel \(panel.slotID) and forgets its framing. The scene stays in the outline and its images stay in your gallery.")
+        }
+        .alert("Remove Take?", isPresented: Binding(
+            get: { takeToRemove != nil }, set: { if !$0 { takeToRemove = nil } }
+        ), presenting: takeToRemove) { removal in
+            Button("Cancel", role: .cancel) { takeToRemove = nil }
+            Button("Remove", role: .destructive) {
+                PageLayoutController.removeTake(removal.takeID, from: removal.scene, context: modelContext)
+                takeToRemove = nil
+            }
+        } message: { removal in
+            Text(Self.removalMessage(removal))
+        }
+    }
+
+    private static func removalMessage(_ removal: TakeRemoval) -> String {
+        let scene = removal.scene.title.isEmpty ? "this scene" : "“\(removal.scene.title)”"
+        let painted = PageLayoutController.takesRemoved(with: removal.takeID, from: removal.scene).count - 1
+        let also = painted == 0 ? "" : painted == 1 ? " and the copy with lettering painted into it" : " and the \(painted) copies with lettering painted into them"
+        return "This removes the take\(also) from \(scene), on every page that uses it. Images stay in your gallery."
     }
 
     // MARK: Page list
@@ -418,7 +454,11 @@ struct PagesView: View {
                     selectedSlot = slot
                     beginReframe(page: page, slot: slot, geometry: geo)
                 },
-                onDrop: { urls, slot in handleDrop(urls, slot: slot, page: page) }
+                onDrop: { urls, slot in handleDrop(urls, slot: slot, page: page) },
+                onRemove: { slot in
+                    selectedSlot = slot
+                    panelToEmpty = page.panel(forSlot: slot)
+                }
             )
             .id(page.id)
             .overlay(alignment: .bottom) {
@@ -543,7 +583,9 @@ struct PagesView: View {
             PanelInspectorView(panel: panel, chapter: chapter, project: project, geometry: geo, panelRect: item,
                                language: language, onShowLanguage: show,
                                onReframe: { beginReframe(page: page, slot: slot, geometry: geo) },
-                               onPaint: { beginPainting(page: page, geometry: geo) })
+                               onPaint: { beginPainting(page: page, geometry: geo) },
+                               onRemove: { panelToEmpty = panel },
+                               onRemoveTake: { takeToRemove = TakeRemoval(takeID: $0, scene: $1) })
                 .id(panel.id)
         } else {
             VStack(alignment: .leading, spacing: 8) {
@@ -578,6 +620,8 @@ struct PanelInspectorView: View {
     var onShowLanguage: (String) -> Void = { _ in }
     var onReframe: () -> Void = {}
     var onPaint: () -> Void = {}
+    var onRemove: () -> Void = {}
+    var onRemoveTake: (UUID, StoryScene) -> Void = { _, _ in }
 
     @Environment(\.modelContext) private var modelContext
 
@@ -636,7 +680,7 @@ struct PanelInspectorView: View {
                 Divider()
                 Button("New Scene") { newScene() }
                 if panel.sceneID != nil {
-                    Button("Empty This Panel") { PageLayoutController.place(nil, in: panel, context: modelContext) }
+                    Button("Remove from Panel…", action: onRemove)
                 }
             } label: {
                 HStack {
@@ -711,6 +755,10 @@ struct PanelInspectorView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Take \(index + 1)\(paintedLabel(painted[id]))\(id == current ? ", placed" : "")")
                         .help((id == current ? "Placed take" : "Place this take") + paintedLabel(painted[id]))
+                        .contextMenu {
+                            Button("Remove Take…", role: .destructive) { onRemoveTake(id, scene) }
+                        }
+                        .accessibilityAction(named: "Remove Take") { onRemoveTake(id, scene) }
                     }
                 }
             }

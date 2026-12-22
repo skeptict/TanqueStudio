@@ -268,6 +268,62 @@ final class LetteringPaintTests: XCTestCase {
         XCTAssertNotEqual(f.panel.crop, crop)
     }
 
+    // MARK: Removing takes
+
+    func testRemovingAPaintingLeavesTheOtherLanguageAndTheFraming() throws {
+        let f = try makePage()
+        f.scene.approvedImageID = f.base
+        let take = try XCTUnwrap(PageLayoutController.take(id: f.base, context: context))
+        let ratio = try XCTUnwrap(f.geometry.panelRects.first { $0.panel.id == f.panel.slotID }).ratio
+        let crop = PageCrop.crop(centreX: 0.3, centreY: 0.7, zoom: 2, panelRatio: ratio, takeSize: take.pixelSize)
+        PageLayoutController.setCrop(crop, take: take, panel: f.panel)
+        let de = try painted(f, "de"), en = try painted(f, "en")
+        for id in [de, en] { PageLayoutController.setTake(id, for: f.scene, panel: f.panel, keepingCrop: true, context: context) }
+
+        PageLayoutController.removeTake(en, from: f.scene, context: context)
+        XCTAssertEqual(f.scene.variantImageIDs, [f.base, de])
+        XCTAssertEqual(shows(f, nil).take, f.base)
+        XCTAssertEqual(shows(f, nil).balloons, 1)       // typed again
+        XCTAssertEqual(shows(f, german).take, de)
+        XCTAssertEqual(f.panel.crop, crop)
+
+        PageLayoutController.removeTake(de, from: f.scene, context: context)
+        XCTAssertEqual(f.scene.approvedImageID, f.base)
+        XCTAssertEqual(f.panel.crop, crop)
+        XCTAssertTrue(f.scene.paintedLettering.isEmpty)
+    }
+
+    func testRemovingATakeRemovesItsPaintingsAndFallsBackToTheNewestCleanTake() throws {
+        let f = try makePage()
+        let en = try painted(f, "en")
+        let other = try addTake(to: f.scene)
+        let otherDE = try painted(f, "de", base: other)
+        PageLayoutController.setTake(en, for: f.scene, panel: f.panel, keepingCrop: true, context: context)
+        XCTAssertEqual(PageLayoutController.takesRemoved(with: f.base, from: f.scene), [f.base, en])
+
+        PageLayoutController.removeTake(f.base, from: f.scene, context: context)
+        XCTAssertEqual(f.scene.variantImageIDs, [other, otherDE])
+        XCTAssertEqual(shows(f, nil).take, other)
+        XCTAssertEqual(f.panel.cropImageID, other)
+        // The images are still in the gallery.
+        XCTAssertNotNil(PageLayoutController.take(id: f.base, context: context))
+        XCTAssertNotNil(PageLayoutController.take(id: en, context: context))
+    }
+
+    func testRemovingAnUnplacedTakeChangesNothingAndTheLastLeavesNone() throws {
+        let f = try makePage()
+        let second = try addTake(to: f.scene)
+        PageLayoutController.setTake(f.base, for: f.scene, panel: f.panel, context: context)
+        PageLayoutController.removeTake(second, from: f.scene, context: context)
+        XCTAssertEqual(shows(f, nil).take, f.base)
+
+        PageLayoutController.removeTake(f.base, from: f.scene, context: context)
+        XCTAssertNil(f.scene.approvedImageID)
+        XCTAssertNil(shows(f, nil).take)
+        XCTAssertEqual(f.panel.sceneID, f.scene.id)     // the panel keeps its scene
+        XCTAssertFalse(f.panel.needsRerender)
+    }
+
     func testExportsUseTheRightTake() throws {
         let f = try makePage()
         f.scene.approvedImageID = f.base
