@@ -92,17 +92,20 @@ enum LetteringController {
         item.centerY = 0.2 + 0.12 * Double(siblings % 5)
         item.tailX = 0.5
         item.tailY = min(0.95, max(0.5, item.centerY + 0.25))
+        append(item, to: page, geometry: geometry, context: context)
+        return item
+    }
+
+    /// In front of everything, and read after everything the page reads before it.
+    static func append(_ item: LetteringItem, to page: StoryPage, geometry: PageGeometry, context: ModelContext) {
         item.layerOrder = (page.lettering.map(\.layerOrder).max() ?? -1) + 1
         item.readingOrder = page.lettering.count
         insert(item, on: page, context: context)
-
-        // Into reading position: after everything the page reads before it.
         let mine = positionKey(item, on: page, geometry: geometry)
         var order = page.readingLettering.filter { $0.id != item.id }
         let index = order.firstIndex { mine < positionKey($0, on: page, geometry: geometry) } ?? order.count
         order.insert(item, at: index)
         number(order)
-        return item
     }
 
     @discardableResult
@@ -158,6 +161,7 @@ enum LetteringController {
         item.centerY += dy
         item.tailX += dx
         item.tailY += dy
+        item.needsPlacing = false
         touch(page)
     }
 
@@ -165,6 +169,7 @@ enum LetteringController {
         let rect = anchorRect(item, on: page, geometry: geometry)
         item.tailX += Double(delta.width / max(rect.width, 1e-9))
         item.tailY += Double(delta.height / max(rect.height, 1e-9))
+        item.needsPlacing = false
         touch(page)
     }
 

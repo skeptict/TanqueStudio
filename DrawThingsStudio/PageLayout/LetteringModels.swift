@@ -89,6 +89,8 @@ final class LetteringItem {
     var readingOrder: Int = 0
     /// The script line this was made from, for later script imports.
     var sourceLine: String?
+    /// Added from a script and not moved since: shows a marker until it is.
+    var needsPlacing: Bool = false
 
     var page: StoryPage?
 

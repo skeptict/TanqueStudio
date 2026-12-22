@@ -77,6 +77,12 @@ struct LetteringLayerView: View {
                         .help("This runs past the edge of its panel.")
                 }
             }
+            .overlay {
+                if item?.needsPlacing == true, !selected {
+                    Rectangle().strokeBorder(TanqueDS.Color.brass, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        .help("New from the script: drag it into place.")
+                }
+            }
             .frame(width: size.width, height: size.height)
             .contentShape(Rectangle())
             .rotationEffect(.degrees(Double(composed.rotation)))
@@ -88,7 +94,7 @@ struct LetteringLayerView: View {
                                     onMove: { if let item { nudge(item, $0) } },
                                     onDelete: { if let item { onDelete(item) } }))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(composed.kind.label): \(composed.text)\(overflows ? ", runs past its panel" : "")")
+            .accessibilityLabel("\(composed.kind.label): \(composed.text)\(overflows ? ", runs past its panel" : "")\(item?.needsPlacing == true ? ", to place" : "")")
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { selection.wrappedValue = composed.id }
             .position(center)

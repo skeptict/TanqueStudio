@@ -25,6 +25,7 @@ struct PagesView: View {
     @State private var lettering = false
     @State private var selectedLetteringID: UUID?
     @State private var letteringToDelete: LetteringItem?
+    @State private var showingScript = false
 
     struct ReframeRequest: Identifiable {
         let panel: PagePanel
@@ -88,6 +89,13 @@ struct PagesView: View {
             TemplatePickerSheet(format: format) { template in
                 let page = PageLayoutController.addPage(template, to: chapter, after: selectedPage, context: modelContext)
                 selectedPageID = page.id
+            }
+        }
+        .sheet(isPresented: $showingScript) {
+            if let page = selectedPage, let geo = PageLayoutController.geometry(for: page, format: format) {
+                LetterFromScriptSheet(page: page, project: project, geometry: geo) { added in
+                    selectedLetteringID = added.count == 1 ? added.first?.id : nil
+                }
             }
         }
         .sheet(isPresented: $showingExport) {
@@ -270,11 +278,12 @@ struct PagesView: View {
                 Text(range.count > 1 ? "Pages \(range.lowerBound)–\(range.upperBound)" : "Page \(range.lowerBound)")
                     .font(TanqueDS.Font.bodyMedium)
                     .foregroundStyle(TanqueDS.Color.textPrimary)
+                    .lineLimit(1)
+                    .fixedSize()
                 Text("· \(page.template?.name ?? page.templateID)")
                     .font(TanqueDS.Font.body)
                     .foregroundStyle(TanqueDS.Color.textSecondary)
                     .lineLimit(1)
-                    .fixedSize()
             } else {
                 Text(chapter.title.isEmpty ? "Pages" : "\(chapter.title) · Pages")
                     .font(TanqueDS.Font.bodyMedium)
@@ -308,7 +317,19 @@ struct PagesView: View {
         .background(TanqueDS.Color.surface1)
     }
 
+    /// Drops to icons when the labels don't fit, so it never widens the window's layout.
     private func letterBar(page: StoryPage, geometry: PageGeometry) -> some View {
+        ViewThatFits(in: .horizontal) {
+            letterBarRow(page: page, geometry: geometry).labelStyle(.titleAndIcon)
+            letterBarRow(page: page, geometry: geometry).labelStyle(.iconOnly)
+        }
+        .font(TanqueDS.Font.bodySmall)
+        .padding(.horizontal, TanqueDS.Spacing.lg)
+        .padding(.vertical, TanqueDS.Spacing.sm)
+        .background(TanqueDS.Color.surface1)
+    }
+
+    private func letterBarRow(page: StoryPage, geometry: PageGeometry) -> some View {
         HStack(spacing: TanqueDS.Spacing.md) {
             Text("Add").foregroundStyle(TanqueDS.Color.textSecondary)
             ForEach(LetteringKind.allCases) { kind in
@@ -322,16 +343,32 @@ struct PagesView: View {
                 .buttonStyle(.borderless)
                 .foregroundStyle(TanqueDS.Color.brass)
                 .accessibilityLabel("Add \(kind.label)")
+                .help("Add \(kind.label)")
             }
             Text(selectedSlot.map { "to panel \($0)" } ?? "to the page")
                 .foregroundStyle(TanqueDS.Color.textMuted)
                 .lineLimit(1)
+                .fixedSize()
             Spacer(minLength: 0)
+            let toPlace = page.readingLettering.filter(\.needsPlacing)
+            if !toPlace.isEmpty {
+                Button("\(toPlace.count) to place") {
+                    let current = toPlace.firstIndex { $0.id == selectedLetteringID }
+                    selectedLetteringID = toPlace[current.map { ($0 + 1) % toPlace.count } ?? 0].id
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(TanqueDS.Color.brass)
+                .fixedSize()
+                .help("Select the next balloon that still needs placing.")
+            }
+            Button { showingScript = true } label: {
+                Label("From Script…", systemImage: "text.badge.plus").fixedSize()
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(TanqueDS.Color.brass)
+            .accessibilityLabel("From Script…")
+            .help("Letter from Script")
         }
-        .font(TanqueDS.Font.bodySmall)
-        .padding(.horizontal, TanqueDS.Spacing.lg)
-        .padding(.vertical, TanqueDS.Spacing.sm)
-        .background(TanqueDS.Color.surface1)
     }
 
     @ViewBuilder

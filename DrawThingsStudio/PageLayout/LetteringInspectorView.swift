@@ -43,6 +43,17 @@ struct LetteringInspectorView: View {
                         .foregroundStyle(TanqueDS.Color.brass)
                 }
 
+                if item.needsPlacing {
+                    HStack {
+                        Label("To place", systemImage: "scope")
+                            .help("New from the script. Drag it into place, or mark it as placed where it is.")
+                        Spacer(minLength: 0)
+                        Button("Mark as Placed") { item.needsPlacing = false; LetteringController.touch(page) }
+                            .buttonStyle(.borderless)
+                    }
+                    .foregroundStyle(TanqueDS.Color.brass)
+                }
+
                 LetteringRow("Kind") {
                     Picker("Kind", selection: Binding(get: { item.kind }, set: { item.kind = $0 })) {
                         ForEach(LetteringKind.allCases) { Text($0.label).tag($0) }
