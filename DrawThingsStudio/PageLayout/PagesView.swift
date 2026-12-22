@@ -26,6 +26,8 @@ struct PagesView: View {
     @State private var selectedLetteringID: UUID?
     @State private var letteringToDelete: LetteringItem?
     @State private var panelToEmpty: PagePanel?
+    /// Goes up when gallery images are deleted here, so pages that showed one redraw.
+    @State private var galleryVersion = 0
     @State private var takeToRemove: TakeRemoval?
     @State private var showingScript = false
     @State private var languageCode: String?
@@ -94,7 +96,7 @@ struct PagesView: View {
                 Rectangle().fill(TanqueDS.Color.surfaceBorder).frame(height: 1)
                 GalleryTrayView(onPlace: selectedPanel == nil ? nil : { image in
                     if let panel = selectedPanel { place(image, prompt: nil, title: nil, in: panel) }
-                })
+                }, onDeleted: { galleryVersion += 1 })
                 .frame(height: 230)
             }
             .frame(width: 270)
@@ -281,7 +283,7 @@ struct PagesView: View {
             "\(p.slotID):\(p.sceneID?.uuidString ?? "-"):\(p.cropImageID?.uuidString ?? "-"):\(p.cropX),\(p.cropY),\(p.cropW)"
         }
         .sorted()
-        .joined(separator: "|") + page.templateID + (languageCode ?? "") + letteringKey(page)
+        .joined(separator: "|") + page.templateID + (languageCode ?? "") + "#\(galleryVersion)" + letteringKey(page)
     }
 
     private func letteringKey(_ page: StoryPage) -> String {

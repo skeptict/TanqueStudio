@@ -9,7 +9,6 @@ struct FocusRoomView: View {
     let assist: AssistController
     let modelContext: ModelContext
     let onSelectImage: (TSImage) -> Void
-    @State private var imageToDelete: TSImage?
     @State private var talk = TalkController.shared
 
     var body: some View {
@@ -486,7 +485,7 @@ struct FocusRoomView: View {
     // MARK: Filmstrip
 
     @Query(sort: \TSImage.createdAt, order: .reverse) private var savedImages: [TSImage]
-    @State private var seriesToDelete: [TSImage]?
+    @State private var deletion: GalleryDeletionRequest?
 
     /// Scanned on demand when the user asks to prune, never during `body` — the
     /// check stats every row's file, which is far too expensive to re-run on
@@ -494,7 +493,8 @@ struct FocusRoomView: View {
     /// deletion act on exactly the same set.
     @State private var imagesMissingFiles: [TSImage] = []
     @State private var showMaintenance = false
-    @State private var showClearAllConfirm = false
+    /// Counted with the missing files, when the maintenance menu opens.
+    @State private var imagesNotInStories: [TSImage] = []
 
     /// One strip cell: a plain image, or a video frame series collapsed into
     /// one cell. Mirrors GalleryStripView's GalleryEntry/buildEntries exactly —
@@ -514,7 +514,7 @@ struct FocusRoomView: View {
     private func buildEntries(_ images: [TSImage]) -> [FilmstripEntry] {
         var framesByBatch: [UUID: [TSImage]] = [:]
         for image in images {
-            if let batchID = image.batchID, isVideoFrame(image) {
+            if let batchID = image.batchID, GalleryDeletion.isVideoFrame(image) {
                 framesByBatch[batchID, default: []].append(image)
             }
         }
@@ -531,12 +531,6 @@ struct FocusRoomView: View {
             }
         }
         return entries
-    }
-
-    private func isVideoFrame(_ image: TSImage) -> Bool {
-        guard let json = image.configJSON, json.contains("\"numFrames\"") else { return false }
-        guard let meta = ImageStorageManager.decodeConfigJSON(json), let numFrames = meta.numFrames else { return false }
-        return numFrames > 1
     }
 
     private var filmstrip: some View {
@@ -563,39 +557,7 @@ struct FocusRoomView: View {
             Rectangle().fill(DashboardDS.border).frame(height: 1)
         }
         .overlay(alignment: .topTrailing) { filmstripMenu }
-        // Mirrors GalleryStripView's delete confirmations.
-        .confirmationDialog(
-            "Delete Image",
-            isPresented: Binding(
-                get: { imageToDelete != nil },
-                set: { if !$0 { imageToDelete = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Delete", role: .destructive) {
-                if let img = imageToDelete { deleteImage(img) }
-                imageToDelete = nil
-            }
-            Button("Cancel", role: .cancel) { imageToDelete = nil }
-        } message: {
-            Text("This image will be removed from the gallery and deleted from disk.")
-        }
-        .confirmationDialog(
-            "Delete Video Series",
-            isPresented: Binding(
-                get: { seriesToDelete != nil },
-                set: { if !$0 { seriesToDelete = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Delete \(seriesToDelete?.count ?? 0) Frames", role: .destructive) {
-                if let frames = seriesToDelete { vm.deleteSeries(frames, in: modelContext) }
-                seriesToDelete = nil
-            }
-            Button("Cancel", role: .cancel) { seriesToDelete = nil }
-        } message: {
-            Text("All frames of this video series will be removed from the gallery and deleted from disk.")
-        }
+        .confirmsGalleryDeletion($deletion)
         // A `Menu` was tried here first and would not render at all inside this
         // overlay; a plain Button does.
         .confirmationDialog(
@@ -606,28 +568,22 @@ struct FocusRoomView: View {
                        role: .destructive) { removeMissingFiles() }
             }
             if !savedImages.isEmpty {
-                // Deliberately NOT destructive here, and it only opens a second
+                // Deliberately NOT destructive here, and they only open a second
                 // dialog. Emptying the whole gallery sat one mis-click away from
                 // Cancel in the first version of this menu, and that is exactly
                 // how it got triggered by accident.
+                if !imagesNotInStories.isEmpty, imagesNotInStories.count < savedImages.count {
+                    Button("Delete \(imagesNotInStories.count) Not Used in Stories\u{2026}") {
+                        ask(.allUnused, imagesNotInStories)
+                    }
+                }
                 Button("Delete All \(savedImages.count) \(savedImages.count == 1 ? "Image" : "Images")\u{2026}") {
-                    // Deferred: SwiftUI will not present a second dialog while
-                    // the first is still dismissing.
-                    DispatchQueue.main.async { showClearAllConfirm = true }
+                    ask(.all, savedImages)
                 }
             }
             Button("Cancel", role: .cancel) { imagesMissingFiles = [] }
         } message: {
             Text(maintenanceMessage)
-        }
-        .confirmationDialog(
-            "Delete every image?", isPresented: $showClearAllConfirm, titleVisibility: .visible
-        ) {
-            Button("Delete \(savedImages.count) \(savedImages.count == 1 ? "Image" : "Images") and Their Files",
-                   role: .destructive) { clearAllImages() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This removes all \(savedImages.count) gallery entries and deletes the image files from disk. It cannot be undone. Story Studio projects and the Render Queue are not affected.")
         }
     }
 
@@ -638,7 +594,13 @@ struct FocusRoomView: View {
             ? "Every entry still has its file on disk."
             : "\(missing) \(missing == 1 ? "entry points" : "entries point") at a file that is no longer on disk — deleting images outside the app leaves the entries behind, because the gallery stores its own thumbnails. Removing them touches nothing on disk."
         return missingLine
-            + "\n\nDeleting all images also deletes their files. Story Studio projects and the Render Queue are not affected."
+            + "\n\nDeleting images also moves their files to the Trash."
+    }
+
+    /// Deferred: SwiftUI will not present a second dialog while the first is still
+    /// dismissing.
+    private func ask(_ kind: GalleryDeletionRequest.Kind, _ images: [TSImage]) {
+        DispatchQueue.main.async { deletion = GalleryDeletionRequest(kind, images, context: modelContext) }
     }
 
     /// Strip-level maintenance. Deliberately not in the per-image context menu —
@@ -647,7 +609,8 @@ struct FocusRoomView: View {
     /// stats every row and would be far too expensive on each redraw.
     private var filmstripMenu: some View {
         Button {
-            imagesMissingFiles = savedImages.filter(fileIsDefinitelyMissing)
+            imagesMissingFiles = savedImages.filter { GalleryDeletion.isDefinitelyMissing($0.filePath) }
+            imagesNotInStories = GalleryDeletion.unused(savedImages, context: modelContext)
             showMaintenance = true
         } label: {
             Text("\u{22EF}")
@@ -664,68 +627,10 @@ struct FocusRoomView: View {
         .help("Gallery maintenance")
     }
 
-    /// Whether this entry's file is *verifiably* gone.
-    ///
-    /// A bare `FileManager.fileExists` is not enough: this app is sandboxed, and
-    /// the gallery folder is usually outside its container (`~/Desktop/…`), so
-    /// an unscoped check reports "missing" for files that are sitting right
-    /// there. Acting on that would delete rows for perfectly good images.
-    ///
-    /// So a row counts as missing only on a *definitive* negative — checked
-    /// under a live security-scoped grant, or inside the container where no
-    /// grant is needed. When neither applies the answer is unknowable, and the
-    /// row is left alone: never delete what could not be verified.
-    private func fileIsDefinitelyMissing(_ image: TSImage) -> Bool {
-        let path = image.filePath
-        let url = URL(fileURLWithPath: path)
-        if let existsUnderGrant = ImageFolderAccess.withScopedFolder(containing: url, body: {
-            FileManager.default.fileExists(atPath: path)
-        }) {
-            return !existsUnderGrant
-        }
-        if path.hasPrefix(NSHomeDirectory() + "/") {
-            return !FileManager.default.fileExists(atPath: path)
-        }
-        return false
-    }
-
-    /// Deletes a file, taking security-scoped access first when the path needs
-    /// it. Without this the delete silently no-ops for anything outside the
-    /// container — the row vanishes while the file stays on disk.
-    private func removeFile(at path: String) {
-        let url = URL(fileURLWithPath: path)
-        let removedUnderGrant = ImageFolderAccess.withScopedFolder(containing: url) { () -> Bool in
-            (try? FileManager.default.removeItem(at: url)) != nil
-        }
-        if removedUnderGrant == nil {
-            try? FileManager.default.removeItem(at: url)
-        }
-    }
-
     /// Drops rows whose backing file is gone. The scan already happened when the
     /// menu item was chosen, so this deletes exactly what the dialog counted.
     private func removeMissingFiles() {
-        guard !imagesMissingFiles.isEmpty else { return }
-        let doomed = Set(imagesMissingFiles.map(\.id))
-        if let selected = vm.selectedGalleryID, doomed.contains(selected) {
-            vm.selectedGalleryID = nil
-            vm.clearSeriesSelection()
-        }
-        imagesMissingFiles.forEach { modelContext.delete($0) }
-        try? modelContext.save()
-        imagesMissingFiles = []
-    }
-
-    /// Empties the gallery: every row and its file. `savedImages` is the whole
-    /// @Query, not the 60 the strip displays, so this really does clear all.
-    private func clearAllImages() {
-        vm.selectedGalleryID = nil
-        vm.clearSeriesSelection()
-        for image in savedImages {
-            removeFile(at: image.filePath)
-            modelContext.delete(image)
-        }
-        try? modelContext.save()
+        GalleryDeletion.forget(imagesMissingFiles, context: modelContext)
         imagesMissingFiles = []
     }
 
@@ -749,7 +654,7 @@ struct FocusRoomView: View {
                 Button("Copy to Clipboard") { copyToClipboard(image) }
                 Button("Extract Palette") { extractPalette(image) }
                 Divider()
-                Button("Delete", role: .destructive) { imageToDelete = image }
+                Button("Delete\u{2026}", role: .destructive) { ask(.image, [image]) }
             }
         case .series(let frames):
             let selected = frames.contains { $0.id == vm.selectedGalleryID }
@@ -766,7 +671,7 @@ struct FocusRoomView: View {
                     NSWorkspace.shared.selectFile(frames[0].filePath, inFileViewerRootedAtPath: "")
                 }
                 Divider()
-                Button("Delete Series (\(frames.count) frames)", role: .destructive) { seriesToDelete = frames }
+                Button("Delete Series (\(frames.count) frames)\u{2026}", role: .destructive) { ask(.clip, frames) }
             }
         }
     }
@@ -799,7 +704,7 @@ struct FocusRoomView: View {
         }
     }
 
-    // Mirrors GalleryStripView's private copyToClipboard(_:)/deleteImage(_:).
+    // Mirrors GalleryStripView's private copyToClipboard(_:).
     private func extractPalette(_ tsImage: TSImage) {
         guard let data = try? ImageFolderAccess.readData(at: URL(fileURLWithPath: tsImage.filePath)),
               let image = NSImage(data: data) else { return }
@@ -814,15 +719,6 @@ struct FocusRoomView: View {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setData(tiff, forType: .tiff)
-    }
-
-    private func deleteImage(_ tsImage: TSImage) {
-        if tsImage.id == vm.selectedGalleryID { vm.selectedGalleryID = nil }
-        // Was an unscoped remove, which silently did nothing for the usual case
-        // of a gallery folder outside the sandbox container.
-        removeFile(at: tsImage.filePath)
-        modelContext.delete(tsImage)
-        try? modelContext.save()
     }
 }
 
