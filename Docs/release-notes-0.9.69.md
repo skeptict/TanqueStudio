@@ -62,7 +62,8 @@ lettering, and could drop it or reset the library.
 - **In the app:** lettering, scripts, translation, Paint with Model with FLUX.3 Klein, a page
   exported in English and German with painted lettering, and removing and deleting images.
 - **Qwen Image 2.1 Turbo:** text-to-image, inpainting and using a result as a source, against a live
-  Draw Things server.
+  Draw Things server. That build had newer versions of some networking packages than this release,
+  which ships the ones 0.9.68 used; the test suite was rerun on those.
 - **Not checked:**
   - Regular (non-Turbo) Qwen Image 2.1.
   - Deleting a video series in the app, and the message shown when a file can't go to the Trash.
