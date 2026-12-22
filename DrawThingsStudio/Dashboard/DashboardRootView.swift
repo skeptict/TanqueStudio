@@ -79,6 +79,8 @@ struct DashboardRootView: View {
     @State private var showWelcome = !AppSettings.shared.welcomeSeen
     /// The open ⌘K bar, or nil. Its commands are a snapshot taken on open.
     @State private var commandBar: CommandBarSession?
+    /// The Compare board, while it's open. Closing it ends the comparison.
+    @State private var compare: CompareSession?
     /// Ids of recently run commands, newest first. This session only.
     @State private var commandRecents: [String] = []
     @State private var commandBarFocus = CommandBarFocusReturn()
@@ -151,6 +153,17 @@ struct DashboardRootView: View {
             }
         }
         .animation(.easeOut(duration: 0.14), value: commandBar?.id)
+        .overlay {
+            if let session = compare {
+                CompareBoardView(session: session,
+                                 onClose: { compare = nil },
+                                 onSend: { sendFromCompare($0, more: false) },
+                                 onMore: { sendFromCompare($0, more: true) },
+                                 onDelete: deleteFromCompare)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: compare?.id)
         .sheet(isPresented: $generateVM.showConfigPicker) {
             ConfigPickerSheet(vm: generateVM)
         }
@@ -226,7 +239,8 @@ struct DashboardRootView: View {
                 }
             )
         case .focus:
-            FocusRoomView(vm: generateVM, assist: assist, modelContext: modelContext, onSelectImage: selectGalleryImage)
+            FocusRoomView(vm: generateVM, assist: assist, modelContext: modelContext, onSelectImage: selectGalleryImage,
+                          onCompare: { openCompare($0.map(CompareItem.init(gallery:)), source: "filmstrip") })
         case .projects:
             DTProjectBrowserView(vm: generateVM, onNavigateToGenerate: { navigate(to: .focus) },
                                  pendingProjectURL: $pendingDTProjectURL)
@@ -327,6 +341,49 @@ struct DashboardRootView: View {
             return
         }
         generateVM.errorMessage = "Could not load image at: \(tsImage.filePath)"
+    }
+
+    // MARK: - Compare board
+
+    private func openCompare(_ items: [CompareItem], source: String) {
+        guard items.count >= 2 else { return }
+        compare = CompareSession(items: Array(items.prefix(CompareSession.maxImages)), source: source)
+    }
+
+    /// Send to Generate, or More like this: the image's settings through the recipe's send,
+    /// with its toast and Undo. More like this rolls a new seed and asks for 4 renders; it
+    /// never starts one.
+    private func sendFromCompare(_ item: CompareItem, more: Bool) {
+        RecipeSession.shared.noteSend(from: "Compare", vm: generateVM) {
+            var state = item.sendState(current: RecipeSession.state(of: generateVM))
+            if more {
+                state.randomizeSeed = true
+                state.config.batchCount = 4
+            }
+            RecipeSession.shared.apply(state, to: generateVM)
+            generateVM.prompt = item.metadata?.prompt ?? item.prompt
+            if let negative = item.metadata?.negativePrompt { generateVM.negativePrompt = negative }
+        }
+        compare = nil
+        navigate(to: .focus)
+    }
+
+    /// Delete rejected, after the board's confirm: the gallery's own delete, under the
+    /// folder grant (mirrors FocusRoomView.deleteImage).
+    private func deleteFromCompare(_ items: [CompareItem]) {
+        let ids = Set(items.compactMap(\.galleryID))
+        guard !ids.isEmpty else { return }
+        let doomed = (try? modelContext.fetch(FetchDescriptor<TSImage>()))?.filter { ids.contains($0.id) } ?? []
+        for image in doomed {
+            if image.id == generateVM.selectedGalleryID { generateVM.selectedGalleryID = nil }
+            let url = URL(fileURLWithPath: image.filePath)
+            let removed = ImageFolderAccess.withScopedFolder(containing: url) { () -> Bool in
+                (try? FileManager.default.removeItem(at: url)) != nil
+            }
+            if removed == nil { try? FileManager.default.removeItem(at: url) }
+            modelContext.delete(image)
+        }
+        try? modelContext.save()
     }
 
     // MARK: - Command bar
