@@ -34,6 +34,9 @@ struct LetteringLayerView: View {
 
     var body: some View {
         let items = LetteringController.compose(page, geometry: geometry, style: style, language: language).map(dragged)
+        // Painted balloons are in the art already, but can still be picked and edited.
+        let handled = selection == nil ? items
+            : LetteringController.compose(page, geometry: geometry, style: style, language: language, includePainted: true).map(dragged)
         ZStack(alignment: .topLeading) {
             Canvas { context, _ in
                 context.withCGContext { cg in
@@ -46,10 +49,10 @@ struct LetteringLayerView: View {
             .accessibilityHidden(true)
 
             if let selection {
-                ForEach(items, id: \.id) { composed in
-                    bodyHandle(composed, selection: selection)
+                ForEach(handled, id: \.id) { composed in
+                    bodyHandle(composed, painted: !items.contains { $0.id == composed.id }, selection: selection)
                 }
-                if let composed = items.first(where: { $0.id == selection.wrappedValue }) {
+                if let composed = handled.first(where: { $0.id == selection.wrappedValue }) {
                     selectionHandles(composed)
                 }
             }
@@ -92,7 +95,7 @@ struct LetteringLayerView: View {
 
     // MARK: Handles
 
-    private func bodyHandle(_ composed: ComposedLettering, selection: Binding<UUID?>) -> some View {
+    private func bodyHandle(_ composed: ComposedLettering, painted: Bool, selection: Binding<UUID?>) -> some View {
         let size = viewSize(composed)
         let center = view(composed.center)
         let item = page.lettering.first { $0.id == composed.id }
@@ -116,6 +119,12 @@ struct LetteringLayerView: View {
                 }
             }
             .overlay {
+                if painted, !selected {
+                    Rectangle().strokeBorder(TanqueDS.Color.brass.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                        .help("Painted into the art.")
+                }
+            }
+            .overlay {
                 if item?.needsPlacing == true, !selected {
                     Rectangle().strokeBorder(TanqueDS.Color.brass, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         .help("New from the script: drag it into place.")
@@ -132,7 +141,7 @@ struct LetteringLayerView: View {
                                     onMove: { if let item { nudge(item, $0) } },
                                     onDelete: { if let item { onDelete(item) } }))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(composed.kind.label): \(composed.text)\(overflows ? ", runs past its panel" : "")\(item?.needsPlacing == true ? ", to place" : "")\(statusText(composed.status))")
+            .accessibilityLabel("\(composed.kind.label): \(composed.text)\(overflows ? ", runs past its panel" : "")\(item?.needsPlacing == true ? ", to place" : "")\(painted ? ", painted into the art" : "")\(statusText(composed.status))")
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { selection.wrappedValue = composed.id }
             .position(center)

@@ -89,7 +89,8 @@ enum PageExportPlanner {
             guard let panel = page.panel(forSlot: item.panel.id) else { continue }
             var composed = ComposedPanel(rect: item.rect, imagePath: nil, crop: .full,
                                          name: "\(stem)-\(item.panel.id)")
-            if let take = PageLayoutController.take(for: panel, project: project, context: context) {
+            if let take = PageLayoutController.take(for: panel, project: project, language: language,
+                                                         clean: !includeLettering, context: context) {
                 composed.imagePath = take.filePath
                 composed.crop = PageLayoutController.effectiveCrop(panel, take: take, panelRatio: item.ratio)
             }

@@ -322,6 +322,8 @@ final class StoryScene {
     var approvedImageID: UUID?
     /// Showcase 16:9 crop of the picked take (`PanelCrop` as JSON). Nil = centred.
     var showcaseCropJSON: String? = nil
+    /// Takes with lettering painted in (`[PaintedLettering]` as JSON).
+    var paintedLetteringJSON: String? = nil
 
     var chapter: StoryChapter?
 

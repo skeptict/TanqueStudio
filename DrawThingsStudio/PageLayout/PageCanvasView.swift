@@ -89,7 +89,7 @@ struct PageCanvasView: View {
     private func panelView(_ item: PageGeometry.PanelRect, size: CGSize, scale: CGFloat) -> some View {
         let panel = page.panel(forSlot: item.panel.id)
         let project = page.chapter?.project
-        let take = panel.flatMap { PageLayoutController.take(for: $0, project: project, context: modelContext) }
+        let take = panel.flatMap { PageLayoutController.take(for: $0, project: project, language: language, context: modelContext) }
         let isSelected = interactive && selectedSlot == item.panel.id
         let borderPoints = geometry.format.borderWidth
         // Border is given in points: 1/72 inch on a page, a pixel on a 1080 px scroll.

@@ -43,6 +43,8 @@ struct LetteringInspectorView: View {
                         .foregroundStyle(TanqueDS.Color.brass)
                 }
 
+                PaintedLetteringNote(item: item, page: page, composed: composed, language: nil)
+
                 if item.needsPlacing {
                     HStack {
                         Label("To place", systemImage: "scope")
@@ -208,6 +210,8 @@ struct LetteringTranslationInspectorView: View {
                     .overlay(RoundedRectangle(cornerRadius: TanqueDS.Layout.inputCornerRadius)
                         .strokeBorder(TanqueDS.Color.surfaceBorder, lineWidth: 1))
                     .accessibilityLabel("\(language.name) Text")
+
+                PaintedLetteringNote(item: item, page: page, composed: composed, language: language)
 
                 if composed.status.contains(.untranslated) {
                     warning("Not translated yet, so the page shows the original.", "globe")
@@ -422,6 +426,26 @@ private struct LetteringFontRow: View {
                 }
                 ForEach(Self.faces) { Text($0.label).tag($0.id) }
             }
+        }
+    }
+}
+
+/// Says a balloon is in the art already, so edits to it need another painting.
+struct PaintedLetteringNote: View {
+    let item: LetteringItem
+    let page: StoryPage
+    let composed: ComposedLettering
+    let language: LetteringLanguage?
+
+    var body: some View {
+        if let painting = PaintedTakes.painting(item, on: page, language: language) {
+            let changed = painting.texts[item.id] != composed.text
+            Label(changed ? "The words have changed since this was painted. Paint it again to update the art."
+                          : "Painted into the art. To change it, edit it here and paint it again, or place the original take.",
+                  systemImage: "paintbrush")
+                .font(TanqueDS.Font.bodySmall)
+                .foregroundStyle(changed ? TanqueDS.Color.brass : TanqueDS.Color.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

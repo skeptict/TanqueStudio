@@ -44,11 +44,13 @@ enum LetteringController {
     // MARK: Snapshots
 
     /// The page's lettering, back to front. `panelName` maps a slot to the
-    /// export's panel name.
+    /// export's panel name. Balloons painted into the art are left out unless
+    /// `includePainted`.
     static func compose(_ page: StoryPage, geometry: PageGeometry, style: LetteringStyle,
-                        language: LetteringLanguage? = nil,
+                        language: LetteringLanguage? = nil, includePainted: Bool = false,
                         panelName: (String) -> String = { $0 }) -> [ComposedLettering] {
         page.lettering
+            .filter { includePainted || PaintedTakes.painting($0, on: page, language: language) == nil }
             .sorted { ($0.layerOrder, $0.readingOrder) < ($1.layerOrder, $1.readingOrder) }
             .map { compose($0, on: page, geometry: geometry, style: style, language: language, panelName: panelName) }
     }
