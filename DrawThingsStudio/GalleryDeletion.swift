@@ -112,7 +112,7 @@ enum GalleryDeletion {
 // MARK: - Asking first
 
 struct GalleryDeletionRequest {
-    enum Kind { case image, clip, all, allUnused }
+    enum Kind { case image, clip, all, allUnused, rejected }
     let kind: Kind
     let images: [TSImage]
     /// Scenes that use any of them, counted when the question is asked.
@@ -133,6 +133,7 @@ struct GalleryDeletionRequest {
         case .clip: "Delete Video Series?"
         case .all: "Delete Every Image?"
         case .allUnused: "Delete Images Not Used in Stories?"
+        case .rejected: "Delete Rejected Images?"
         }
     }
 
@@ -140,7 +141,7 @@ struct GalleryDeletionRequest {
         switch kind {
         case .image: "Delete"
         case .clip: "Delete \(images.count) Frames"
-        case .all, .allUnused: "Delete \(count)"
+        case .all, .allUnused, .rejected: "Delete \(count)"
         }
     }
 
@@ -150,6 +151,7 @@ struct GalleryDeletionRequest {
         case .clip: "This removes every frame of this video series from the gallery and moves the files to the Trash."
         case .all: "This removes everything from the gallery and moves the files to the Trash. Render Queue jobs stay, without their full-size results."
         case .allUnused: "This removes them from the gallery and moves their files to the Trash. Images used by Story Studio scenes are kept. Render Queue jobs stay, without their full-size results."
+        case .rejected: "This removes \(images.count == 1 ? "the image" : "the images") you rejected from the gallery and moves \(images.count == 1 ? "its file" : "the files") to the Trash. Render Queue jobs stay, without their full-size results."
         }
         guard scenes > 0 else { return what }
         let them = images.count == 1 ? "it" : "them"

@@ -160,8 +160,7 @@ struct DashboardRootView: View {
                 CompareBoardView(session: session,
                                  onClose: { compare = nil },
                                  onSend: { sendFromCompare($0, more: false) },
-                                 onMore: { sendFromCompare($0, more: true) },
-                                 onDelete: deleteFromCompare)
+                                 onMore: { sendFromCompare($0, more: true) })
                     .transition(.opacity)
             }
         }
@@ -402,24 +401,6 @@ struct DashboardRootView: View {
         }
         compare = nil
         navigate(to: .focus)
-    }
-
-    /// Delete rejected, after the board's confirm: the gallery's own delete, under the
-    /// folder grant (mirrors FocusRoomView.deleteImage).
-    private func deleteFromCompare(_ items: [CompareItem]) {
-        let ids = Set(items.compactMap(\.galleryID))
-        guard !ids.isEmpty else { return }
-        let doomed = (try? modelContext.fetch(FetchDescriptor<TSImage>()))?.filter { ids.contains($0.id) } ?? []
-        for image in doomed {
-            if image.id == generateVM.selectedGalleryID { generateVM.selectedGalleryID = nil }
-            let url = URL(fileURLWithPath: image.filePath)
-            let removed = ImageFolderAccess.withScopedFolder(containing: url) { () -> Bool in
-                (try? FileManager.default.removeItem(at: url)) != nil
-            }
-            if removed == nil { try? FileManager.default.removeItem(at: url) }
-            modelContext.delete(image)
-        }
-        try? modelContext.save()
     }
 
     // MARK: - Command bar

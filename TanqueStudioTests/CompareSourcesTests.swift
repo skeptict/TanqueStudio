@@ -30,6 +30,34 @@ final class CompareSourcesTests: XCTestCase {
         XCTAssertFalse(c.canCompare)
     }
 
+    // MARK: Delete rejected
+
+    /// It deletes only the rejects, and one whose file couldn't be trashed stays on the
+    /// board and in the gallery.
+    func testDeleteRejectedKeepsWhatCouldNotBeTrashed() async throws {
+        let context = try makeContext()
+        let jobs = try (0..<4).map { try job($0, strength: Double($0) / 10, in: context) }
+        let s = CompareSession(items: CompareSources.queue(jobs, in: context), source: "Render Queue")
+        XCTAssertEqual(s.items.count, 4)
+        let rejected = Array(s.items.prefix(2))
+        rejected.forEach { s.mark($0.id, .reject) }
+
+        let images = s.rejectedImages(in: context)
+        XCTAssertEqual(Set(images.map(\.id)), Set(rejected.compactMap(\.galleryID)))
+        let request = GalleryDeletionRequest(.rejected, images, context: context)
+        XCTAssertEqual(request.button, "Delete 2 Images")
+        XCTAssertTrue(request.message.contains("Trash"))
+
+        let trashable = images[0].filePath, trashedID = images[0].id, stuckID = images[1].id
+        // The stuck file is outside the container with no grant, so it can't be called missing.
+        images[1].filePath = "/nowhere/\(UUID()).png"
+        _ = await GalleryDeletion.delete(images, context: context) { $0 == trashable }
+        s.removeDeleted(in: context)
+        XCTAssertEqual(s.items.count, 3)
+        XCTAssertFalse(s.items.contains { $0.galleryID == trashedID })
+        XCTAssertEqual(s.rejects.compactMap { s.item($0)?.galleryID }, [stuckID])
+    }
+
     // MARK: Render Queue
 
     private var container: ModelContainer!

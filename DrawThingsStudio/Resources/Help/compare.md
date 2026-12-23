@@ -41,4 +41,4 @@ Both buttons use the outlined image, or in A / B the one showing. They replace w
 - **Send to Generate** loads its prompt and settings with the same seed, to remake it or change one thing.
 - **More Like This** loads them with a new random seed and **Renders** set to 4.
 
-**Delete Rejected…** deletes the images you rejected from the gallery and from disk, after asking. Rejecting alone deletes nothing. The button isn't there for Style Browser images, which aren't in the gallery.
+**Delete Rejected…** removes the images you rejected from the gallery and moves their files to the Trash, after asking. It says if Story Studio scenes use any of them. Rejecting alone deletes nothing. The button isn't there for Style Browser images, which aren't in the gallery.

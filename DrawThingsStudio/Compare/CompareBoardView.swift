@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 import AppKit
 
@@ -14,11 +15,10 @@ struct CompareBoardView: View {
     let onSend: (CompareItem) -> Void
     /// More like this: the image's settings with a new seed and Renders 4.
     let onMore: (CompareItem) -> Void
-    /// Delete rejected, after the confirm: the gallery images to delete.
-    let onDelete: ([CompareItem]) -> Void
 
     @State private var keys = CompareKeyMonitor()
-    @State private var confirmingDelete = false
+    @State private var deletion: GalleryDeletionRequest?
+    @Environment(\.modelContext) private var modelContext
     @State private var pinchBase: CGFloat?
     @State private var dragBase: CGSize?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -56,21 +56,9 @@ struct CompareBoardView: View {
         }
         .onDisappear { keys.stop() }
         .task(id: session.id) { await loadImages() }
-        .confirmationDialog(deleteTitle, isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) {
-                let doomed = session.rejects.compactMap { session.item($0) }.filter { $0.galleryID != nil }
-                onDelete(doomed)
-                session.remove(Set(doomed.map(\.id)))
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("They will be removed from the gallery and deleted from disk.")
-        }
-    }
-
-    private var deleteTitle: String {
-        let n = session.rejects.filter { session.item($0)?.galleryID != nil }.count
-        return "Delete \(n) rejected image\(n == 1 ? "" : "s")?"
+        // The gallery's own question and delete: files go to the Trash, story use is counted,
+        // and an image whose file couldn't be moved stays, here and in the gallery.
+        .confirmsGalleryDeletion($deletion) { session.removeDeleted(in: modelContext) }
     }
 
     // MARK: Header
@@ -419,11 +407,13 @@ struct CompareBoardView: View {
             Spacer(minLength: 8)
             // Only gallery images can be deleted from here; a style set's can't.
             if session.items.contains(where: { $0.galleryID != nil }) {
-                Button("Delete Rejected\u{2026}") { confirmingDelete = true }
+                Button("Delete Rejected\u{2026}") {
+                    deletion = GalleryDeletionRequest(.rejected, session.rejectedImages(in: modelContext), context: modelContext)
+                }
                     .buttonStyle(.bordered)
                     .tint(DashboardDS.red)
                     .disabled(!deletable)
-                    .help("Delete the rejected images from the gallery. Asks first.")
+                    .help("Move the rejected images to the Trash and remove them from the gallery. Asks first.")
             }
             Button("More Like This") { if let target { onMore(target) } }
                 .buttonStyle(.bordered)
@@ -444,7 +434,7 @@ struct CompareBoardView: View {
     // MARK: Keys
 
     private func handle(_ key: CompareKeyMonitor.Key) -> Bool {
-        guard !confirmingDelete else { return false }
+        guard deletion == nil else { return false }
         switch key {
         case .left, .right:
             if session.mode == .ab { session.showingB.toggle() } else { session.move(key == .left ? .left : .right) }
@@ -487,6 +477,8 @@ final class CompareKeyMonitor {
     func start(_ handler: @escaping (Key) -> Bool) {
         stop()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // An alert over the board takes its own keys.
+            guard event.window?.sheetParent == nil else { return event }
             guard event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return event }
             let key: Key
             switch event.keyCode {

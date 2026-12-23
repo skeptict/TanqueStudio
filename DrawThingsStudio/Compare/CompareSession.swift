@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import SwiftData
 
 // MARK: - Compare board: one comparison
 //
@@ -201,6 +202,21 @@ final class CompareSession: Identifiable {
     }
 
     // MARK: Removing
+
+    /// The gallery images behind the rejects: what Delete rejected deletes.
+    func rejectedImages(in context: ModelContext) -> [TSImage] {
+        let ids = Set(rejects.compactMap { item($0)?.galleryID })
+        guard !ids.isEmpty else { return [] }
+        return ((try? context.fetch(FetchDescriptor<TSImage>())) ?? []).filter { ids.contains($0.id) }
+    }
+
+    /// Takes images no longer in the gallery off the board. One whose file couldn't be
+    /// moved to the Trash is still in the gallery, so it stays.
+    func removeDeleted(in context: ModelContext) {
+        guard let images = try? context.fetch(FetchDescriptor<TSImage>()) else { return }
+        let left = Set(images.map(\.id))
+        remove(Set(items.filter { $0.galleryID.map { !left.contains($0) } ?? false }.map(\.id)))
+    }
 
     /// Takes images off the board (after Delete rejected) and lays the rest out again.
     func remove(_ ids: Set<UUID>) {
