@@ -9,6 +9,10 @@ struct FocusRoomView: View {
     let assist: AssistController
     let modelContext: ModelContext
     let onSelectImage: (TSImage) -> Void
+    /// The filmstrip images ⌘-clicked for Compare.
+    let compareChoice: CompareChoice
+    /// Opens the Compare board on them.
+    let onCompare: () -> Void
     @State private var talk = TalkController.shared
 
     var body: some View {
@@ -556,7 +560,12 @@ struct FocusRoomView: View {
         .overlay(alignment: .top) {
             Rectangle().fill(DashboardDS.border).frame(height: 1)
         }
-        .overlay(alignment: .topTrailing) { filmstripMenu }
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 6) {
+                if compareChoice.count(in: .filmstrip) >= 2 { compareButton }
+                filmstripMenu
+            }
+        }
         .confirmsGalleryDeletion($deletion)
         // A `Menu` was tried here first and would not render at all inside this
         // overlay; a plain Button does.
@@ -607,6 +616,24 @@ struct FocusRoomView: View {
     /// these act on the whole gallery, not the cell you right-clicked. The
     /// missing-file scan runs here, on an explicit click, never in `body`: it
     /// stats every row and would be far too expensive on each redraw.
+    private func toggleCompare(_ image: TSImage) {
+        if !compareChoice.toggle(image.id.uuidString, in: .filmstrip) { vm.transientWarning = CompareChoice.tooMany }
+    }
+
+    private var compareButton: some View {
+        Button(action: onCompare) {
+            Text("Compare \(compareChoice.ids.count)")
+                .font(TanqueDS.Font.mono(11, weight: .semibold))
+                .foregroundStyle(DashboardDS.onBrass)
+                .padding(.horizontal, 10)
+                .frame(height: 22)
+                .background(DashboardDS.brass, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 8)
+        .help("Open the \(compareChoice.ids.count) chosen images side by side")
+    }
+
     private var filmstripMenu: some View {
         Button {
             imagesMissingFiles = savedImages.filter { GalleryDeletion.isDefinitelyMissing($0.filePath) }
@@ -640,13 +667,21 @@ struct FocusRoomView: View {
         case .single(let image):
             let selected = vm.selectedGalleryID == image.id
             Button {
+                // ⌘-click chooses images for Compare; a plain click shows one, as before,
+                // and lets go of the Compare choice.
+                if NSEvent.modifierFlags.contains(.command) {
+                    toggleCompare(image)
+                    return
+                }
+                compareChoice.clear()
                 vm.clearSeriesSelection()
                 onSelectImage(image)
             } label: {
-                filmstripThumbnail(image, selected: selected)
+                filmstripThumbnail(image, selected: selected,
+                                   compareNumber: compareChoice.number(of: image.id.uuidString, in: .filmstrip))
             }
             .buttonStyle(.plain)
-            .help("\(image.source == .generated ? "Generated" : "Imported") \(image.createdAt.formatted(date: .abbreviated, time: .shortened))")
+            .help("\(image.source == .generated ? "Generated" : "Imported") \(image.createdAt.formatted(date: .abbreviated, time: .shortened)) \u{00B7} \u{2318}-click to choose for Compare")
             .contextMenu {
                 Button("Reveal in Finder") {
                     NSWorkspace.shared.selectFile(image.filePath, inFileViewerRootedAtPath: "")
@@ -676,7 +711,8 @@ struct FocusRoomView: View {
         }
     }
 
-    private func filmstripThumbnail(_ image: TSImage, selected: Bool, seriesCount: Int? = nil) -> some View {
+    private func filmstripThumbnail(_ image: TSImage, selected: Bool, seriesCount: Int? = nil,
+                                    compareNumber: Int? = nil) -> some View {
         ZStack(alignment: .bottom) {
             RoundedRectangle(cornerRadius: 8)
                 .fill(LinearGradient(colors: [DashboardDS.surf3, DashboardDS.surf2],
@@ -688,7 +724,11 @@ struct FocusRoomView: View {
         .frame(width: 76, height: 76)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8)
-            .strokeBorder(selected ? DashboardDS.brass : DashboardDS.border, lineWidth: selected ? 2 : 1))
+            .strokeBorder(selected || compareNumber != nil ? DashboardDS.brass : DashboardDS.border,
+                          lineWidth: selected || compareNumber != nil ? 2 : 1))
+        .overlay(alignment: .topTrailing) {
+            if let compareNumber { CompareNumberBadge(number: compareNumber).padding(3) }
+        }
         .overlay(alignment: .topLeading) {
             if let count = seriesCount {
                 Label("\(count)", systemImage: "play.fill")

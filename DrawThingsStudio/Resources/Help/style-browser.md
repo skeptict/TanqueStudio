@@ -41,6 +41,10 @@ If the set's model isn't on the connected server, you're told but not stopped. T
 - In a preview, **←** and **→** (or the **‹ ›** buttons beside the count) flip to the previous and next style, in the grid's order and with its filters. They stop at the first and last. **Esc** closes it, and the grid's highlight stays on the last style you looked at.
 - While you're typing in the search field, the arrow keys stay in the field. Press **Tab** to give them back to the grid.
 
+## Comparing styles
+
+⌘-click rendered cards, then click **Compare** to see them side by side. With none chosen, it compares every rendered style the filters show, up to 16. See *Compare images*.
+
 ## A rendered preview
 
 Click a rendered card to open it (or highlight any card and press Return). From there:

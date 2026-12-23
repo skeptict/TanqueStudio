@@ -26,6 +26,7 @@ While a video series is selected, a **frame scrubber** sits at the bottom of the
 
 The 60 most recent gallery images, newest first. Click a cell to load the image and its metadata onto the canvas. The selected cell has a brass border.
 
+- **⌘-click** two or more images, then **Compare**, to see them side by side. See *Compare images*.
 - **▶ N badge** — a video series collapsed into one cell; click it to open the scrubber.
 - Right-click an image for **Reveal in Finder**, **Copy to Clipboard**, **Extract Palette** (opens Palettes with this image's colours) and **Delete…**.
 - Right-click a series for **Export Frames…**, **Export Movie…**, **Reveal in Finder** and **Delete Series…**.

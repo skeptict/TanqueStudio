@@ -79,6 +79,10 @@ struct DashboardRootView: View {
     @State private var showWelcome = !AppSettings.shared.welcomeSeen
     /// The open ⌘K bar, or nil. Its commands are a snapshot taken on open.
     @State private var commandBar: CommandBarSession?
+    /// The Compare board, while it's open. Closing it ends the comparison.
+    @State private var compare: CompareSession?
+    /// What's ⌘-clicked for Compare on the current screen.
+    @State private var compareChoice = CompareChoice()
     /// Ids of recently run commands, newest first. This session only.
     @State private var commandRecents: [String] = []
     @State private var commandBarFocus = CommandBarFocusReturn()
@@ -151,6 +155,17 @@ struct DashboardRootView: View {
             }
         }
         .animation(.easeOut(duration: 0.14), value: commandBar?.id)
+        .overlay {
+            if let session = compare {
+                CompareBoardView(session: session,
+                                 onClose: { compare = nil },
+                                 onSend: { sendFromCompare($0, more: false) },
+                                 onMore: { sendFromCompare($0, more: true) },
+                                 onDelete: deleteFromCompare)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.14), value: compare?.id)
         .sheet(isPresented: $generateVM.showConfigPicker) {
             ConfigPickerSheet(vm: generateVM)
         }
@@ -170,6 +185,9 @@ struct DashboardRootView: View {
         // Recipe loads and Send to Generate go on this window's undo list (Edit ▸ Undo).
         .onAppear { RecipeSession.shared.undoManager = undoManager }
         .onChange(of: undoManager) { _, manager in RecipeSession.shared.undoManager = manager }
+        // A choice belongs to the screen it was made on.
+        .onChange(of: mode) { _, _ in compareChoice.clear() }
+        .onChange(of: labsTab) { _, _ in compareChoice.clear() }
         .onChange(of: generateVM.isGenerating) { was, isNow in
             guard was, !isNow else { return }
             guard generateVM.errorMessage == nil, generateVM.lastRunDelivered else { return }
@@ -226,14 +244,16 @@ struct DashboardRootView: View {
                 }
             )
         case .focus:
-            FocusRoomView(vm: generateVM, assist: assist, modelContext: modelContext, onSelectImage: selectGalleryImage)
+            FocusRoomView(vm: generateVM, assist: assist, modelContext: modelContext, onSelectImage: selectGalleryImage,
+                          compareChoice: compareChoice, onCompare: compareChosen)
         case .projects:
             DTProjectBrowserView(vm: generateVM, onNavigateToGenerate: { navigate(to: .focus) },
                                  pendingProjectURL: $pendingDTProjectURL)
         case .styleBrowser:
             StyleBrowserView(controller: styleBrowser,
                              generateVM: generateVM,
-                             onNavigateToGenerate: { navigate(to: .focus) })
+                             onNavigateToGenerate: { navigate(to: .focus) },
+                             compareChoice: compareChoice, onCompare: compareStyles)
         case .palettes:
             PaletteBrowserView(controller: paletteBrowser,
                                generateVM: generateVM,
@@ -247,6 +267,8 @@ struct DashboardRootView: View {
                                   navigate(to: .styleBrowser)
                               },
                               renderQueue: renderQueue,
+                              compareChoice: compareChoice,
+                              onCompareJobs: compareJobs,
                               filmFinish: filmFinish,
                               selectedTab: $labsTab,
                               onNavigate: { navigate(to: $0) })
@@ -329,9 +351,82 @@ struct DashboardRootView: View {
         generateVM.errorMessage = "Could not load image at: \(tsImage.filePath)"
     }
 
+    // MARK: - Compare board
+
+    private func openCompare(_ items: [CompareItem], from source: CompareChoice.Source) {
+        guard items.count >= 2 else {
+            showCommandToast("Nothing to compare", "Fewer than two of those images are still there")
+            return
+        }
+        compareChoice.clear()
+        compare = CompareSession(items: Array(items.prefix(CompareSession.maxImages)), source: source.rawValue)
+    }
+
+    private func compareJobs(_ jobs: [RenderQueueJob]) {
+        openCompare(CompareSources.queue(jobs, in: modelContext), from: .renderQueue)
+    }
+
+    private func compareStyles(_ keys: [String]) {
+        guard let set = styleBrowser.selectedSet else { return }
+        openCompare(CompareSources.styles(keys, in: set, controller: styleBrowser), from: .styleBrowser)
+    }
+
+    /// Whatever is chosen on this screen: ⌘K's Compare, and the filmstrip's button.
+    private func compareChosen() {
+        let ids = compareChoice.ids
+        switch compareChoice.source {
+        case .filmstrip:
+            openCompare(CompareSources.gallery(ids, in: modelContext), from: .filmstrip)
+        case .renderQueue:
+            let jobs = (try? modelContext.fetch(FetchDescriptor<RenderQueueJob>())) ?? []
+            let byID = Dictionary(jobs.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { a, _ in a })
+            compareJobs(ids.compactMap { byID[$0] })
+        case .styleBrowser:
+            compareStyles(ids)
+        }
+    }
+
+    /// Send to Generate, or More like this: the image's settings through the recipe's send,
+    /// with its toast and Undo. More like this rolls a new seed and asks for 4 renders; it
+    /// never starts one.
+    private func sendFromCompare(_ item: CompareItem, more: Bool) {
+        RecipeSession.shared.noteSend(from: "Compare", vm: generateVM) {
+            var state = item.sendState(current: RecipeSession.state(of: generateVM))
+            if more {
+                state.randomizeSeed = true
+                state.config.batchCount = 4
+            }
+            RecipeSession.shared.apply(state, to: generateVM)
+            generateVM.prompt = item.metadata?.prompt ?? item.prompt
+            if let negative = item.metadata?.negativePrompt { generateVM.negativePrompt = negative }
+        }
+        compare = nil
+        navigate(to: .focus)
+    }
+
+    /// Delete rejected, after the board's confirm: the gallery's own delete, under the
+    /// folder grant (mirrors FocusRoomView.deleteImage).
+    private func deleteFromCompare(_ items: [CompareItem]) {
+        let ids = Set(items.compactMap(\.galleryID))
+        guard !ids.isEmpty else { return }
+        let doomed = (try? modelContext.fetch(FetchDescriptor<TSImage>()))?.filter { ids.contains($0.id) } ?? []
+        for image in doomed {
+            if image.id == generateVM.selectedGalleryID { generateVM.selectedGalleryID = nil }
+            let url = URL(fileURLWithPath: image.filePath)
+            let removed = ImageFolderAccess.withScopedFolder(containing: url) { () -> Bool in
+                (try? FileManager.default.removeItem(at: url)) != nil
+            }
+            if removed == nil { try? FileManager.default.removeItem(at: url) }
+            modelContext.delete(image)
+        }
+        try? modelContext.save()
+    }
+
     // MARK: - Command bar
 
     private func toggleCommandBar() {
+        // The Compare board covers the screen the commands act on; Esc closes it first.
+        guard compare == nil else { return }
         if commandBar != nil {
             closeCommandBar(restoreFocus: true)
             return
@@ -352,7 +447,7 @@ struct DashboardRootView: View {
         let before = mode
         command.perform()
         // Focus goes back where it was, unless the command took you somewhere else.
-        closeCommandBar(restoreFocus: mode == before)
+        closeCommandBar(restoreFocus: mode == before && compare == nil)
     }
 
     private func showCommandToast(_ title: String, _ subtitle: String = "") {
@@ -421,6 +516,15 @@ struct DashboardRootView: View {
                                           settings.applyLLMPreset(preset)
                                           showCommandToast("Switched to \(preset.name)", "LLM preset")
                                       }))
+        }
+
+        // What's chosen for Compare on this screen
+        if compareChoice.canCompare {
+            list.append(StudioCommand(id: "compare.selected",
+                                      title: "Compare \(compareChoice.ids.count) Selected Images",
+                                      subtitle: "side by side", group: .generate,
+                                      keywords: ["compare", "side by side", "a/b", "board"],
+                                      symbol: "rectangle.split.2x1", perform: compareChosen))
         }
 
         // Generate / Cancel
