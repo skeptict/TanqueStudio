@@ -78,6 +78,7 @@ LLM operations system. Operations are Markdown files with YAML frontmatter store
 - Tap to load image and metadata
 - Context menu: Reveal in Finder, Copy, Delete (files go to the Trash, with a warning if Story Studio scenes use the image)
 - Keyboard navigation in immersive mode (arrow keys, Escape)
+- ⌘-click images, then **Compare**, to see them side by side on the Compare board
 
 ---
 
@@ -114,6 +115,7 @@ A library of 414 art-style prompts across ten traditions (Photography, 3D Render
 - Render one card, a filtered section, or the whole library; pause, resume, or cancel; a style that fails never stops the rest. A batch keeps running when you go to another section, and the top bar shows a dot beside **Style Browser** while it renders or sits paused
 - Each preview is a PNG with its prompt and config embedded in Draw Things' own format. Dragging it onto Draw Things' canvas brings in the image only; to load its settings too, open it in Draw Things with **Select From Files**. Copy the style or the full prompt, re-render, or **Send to Generate** to carry the prompt, model, size and seed to the Focus Room
 - Previews live in the app's own Application Support folder — they never appear in Recent Generations or the filmstrip
+- ⌘-click rendered cards, then **Compare**, to see them side by side
 - Star styles into **Favorites** or your own named **collections**, then filter the grid to one and render just that
 - **Keyboard**: the arrow keys move a highlight across the grid and Return or Space opens it; in a preview, ← and → (or ‹ ›) flip through the grid's styles in its order and filters, stopping at the ends. Text fields keep their arrow keys
 - **Your own styles**: add a style (name, category, style paragraph), edit any style, hide bundled ones, and filter to **Mine** or **Hidden**. Your changes live in `user-styles.json`, kept apart from the bundled library, which is never written. **Revert to original** undoes one edit; **Restore default styles** undoes them all. A card whose paragraph changed since it was rendered says so
@@ -177,6 +179,7 @@ Batch rendering across a matrix of prompts, models, LoRAs, and settings — the 
 - Define axes (prompt, negative prompt, model, sampler, seed mode, LoRA sets, steps, seed, guidance scale, strength, shift) over a base prompt/config
 - Expand into a flat, editable list of concrete standalone jobs — prune, reorder, or leave any of them before running
 - Run, pause between jobs, and resume; a job that fails (unknown model, a server hiccup) never aborts the ones after it
+- **Compare Results** opens the finished images side by side, laid out by what differs
 - Every job's config and prompt are captured as a full standalone snapshot, so a row stays reproducible even after the axes that produced it change
 
 
@@ -368,6 +371,8 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 
 ### Completed
 
+- [x] **Compare board** — 0.9.70. Puts 2 to 16 images side by side, laid out by what differs: a row for one setting, a grid for two, otherwise a plain grid. Opens from Generate's filmstrip (⌘-click), the Render Queue, the Style Browser and ⌘K. Shared zoom and pan, A / B flipping, pick and reject, then Send to Generate, More Like This or Delete Rejected. Spec: `Docs/compare-board-spec.md`
+- [x] **Cancelling a render** — 0.9.70. It no longer shows "Generated", and the Cancel button keeps its size and stays readable during a render
 - [x] **Recipes: current presets, paste, one list** — 0.9.70. Draw Things' presets are downloaded from its own list once a day (the bundled copy was from June, with no Qwen Image 2.1), and the drawer's recommended settings follow. **Paste as Recipe…** saves a config copied in Draw Things without touching Generate's settings. "Saved configs" are now "recipes" everywhere, and Choose Recipe…, Use a recipe… and Cast & Staging's Assign… all list the same three groups. StoryFlow's import of `custom_configs.json` no longer skips every config
 - [x] **Which models DT+ has** — 0.9.70. Recipes are marked **On this server**, **On DT+** or **Not found on either**, from the connected server's list and the cloud's own. Warnings about a missing model now say which case it is, and a DT+ model is always stated as a condition on Bridge Mode. The Render Ledger reads **ok if via DT+** for those renders instead of flagging them
 - [x] **Removing and deleting images** — 0.9.69. In Pages, right-click a panel (or press Delete) to empty it, a take to remove it from its scene, or a gallery image to delete it. Deleted files now go to the Trash, the question says how many Story Studio scenes use the image, and Generate's **⋯** menu can delete only the images no story uses

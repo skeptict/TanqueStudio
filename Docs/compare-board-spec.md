@@ -1,6 +1,6 @@
 # Compare board — spec
 
-**Status:** approved design, 2026-12-21; in progress on `feature/compare-board`, aimed at 0.9.70.
+**Status:** approved design, 2026-12-21; shipped in 0.9.70.
 Design: concept 3 on the UX canvas, design pass 2
 (https://claude.ai/artifact/QnG6hecpVtNiRTVopJJMVw#artboard-P3-CompareBoard). Ned approved its
 three proposals on 2026-12-21 (Reject, More like this, where it lives — below).
