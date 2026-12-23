@@ -81,6 +81,8 @@ struct DashboardRootView: View {
     @State private var commandBar: CommandBarSession?
     /// The Compare board, while it's open. Closing it ends the comparison.
     @State private var compare: CompareSession?
+    /// What's ⌘-clicked for Compare on the current screen.
+    @State private var compareChoice = CompareChoice()
     /// Ids of recently run commands, newest first. This session only.
     @State private var commandRecents: [String] = []
     @State private var commandBarFocus = CommandBarFocusReturn()
@@ -183,6 +185,9 @@ struct DashboardRootView: View {
         // Recipe loads and Send to Generate go on this window's undo list (Edit ▸ Undo).
         .onAppear { RecipeSession.shared.undoManager = undoManager }
         .onChange(of: undoManager) { _, manager in RecipeSession.shared.undoManager = manager }
+        // A choice belongs to the screen it was made on.
+        .onChange(of: mode) { _, _ in compareChoice.clear() }
+        .onChange(of: labsTab) { _, _ in compareChoice.clear() }
         .onChange(of: generateVM.isGenerating) { was, isNow in
             guard was, !isNow else { return }
             guard generateVM.errorMessage == nil, generateVM.lastRunDelivered else { return }
@@ -240,14 +245,15 @@ struct DashboardRootView: View {
             )
         case .focus:
             FocusRoomView(vm: generateVM, assist: assist, modelContext: modelContext, onSelectImage: selectGalleryImage,
-                          onCompare: { openCompare($0.map(CompareItem.init(gallery:)), source: "filmstrip") })
+                          compareChoice: compareChoice, onCompare: compareChosen)
         case .projects:
             DTProjectBrowserView(vm: generateVM, onNavigateToGenerate: { navigate(to: .focus) },
                                  pendingProjectURL: $pendingDTProjectURL)
         case .styleBrowser:
             StyleBrowserView(controller: styleBrowser,
                              generateVM: generateVM,
-                             onNavigateToGenerate: { navigate(to: .focus) })
+                             onNavigateToGenerate: { navigate(to: .focus) },
+                             compareChoice: compareChoice, onCompare: compareStyles)
         case .palettes:
             PaletteBrowserView(controller: paletteBrowser,
                                generateVM: generateVM,
@@ -261,6 +267,8 @@ struct DashboardRootView: View {
                                   navigate(to: .styleBrowser)
                               },
                               renderQueue: renderQueue,
+                              compareChoice: compareChoice,
+                              onCompareJobs: compareJobs,
                               filmFinish: filmFinish,
                               selectedTab: $labsTab,
                               onNavigate: { navigate(to: $0) })
@@ -345,9 +353,37 @@ struct DashboardRootView: View {
 
     // MARK: - Compare board
 
-    private func openCompare(_ items: [CompareItem], source: String) {
-        guard items.count >= 2 else { return }
-        compare = CompareSession(items: Array(items.prefix(CompareSession.maxImages)), source: source)
+    private func openCompare(_ items: [CompareItem], from source: CompareChoice.Source) {
+        guard items.count >= 2 else {
+            showCommandToast("Nothing to compare", "Fewer than two of those images are still there")
+            return
+        }
+        compareChoice.clear()
+        compare = CompareSession(items: Array(items.prefix(CompareSession.maxImages)), source: source.rawValue)
+    }
+
+    private func compareJobs(_ jobs: [RenderQueueJob]) {
+        openCompare(CompareSources.queue(jobs, in: modelContext), from: .renderQueue)
+    }
+
+    private func compareStyles(_ keys: [String]) {
+        guard let set = styleBrowser.selectedSet else { return }
+        openCompare(CompareSources.styles(keys, in: set, controller: styleBrowser), from: .styleBrowser)
+    }
+
+    /// Whatever is chosen on this screen: ⌘K's Compare, and the filmstrip's button.
+    private func compareChosen() {
+        let ids = compareChoice.ids
+        switch compareChoice.source {
+        case .filmstrip:
+            openCompare(CompareSources.gallery(ids, in: modelContext), from: .filmstrip)
+        case .renderQueue:
+            let jobs = (try? modelContext.fetch(FetchDescriptor<RenderQueueJob>())) ?? []
+            let byID = Dictionary(jobs.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { a, _ in a })
+            compareJobs(ids.compactMap { byID[$0] })
+        case .styleBrowser:
+            compareStyles(ids)
+        }
     }
 
     /// Send to Generate, or More like this: the image's settings through the recipe's send,
@@ -389,6 +425,8 @@ struct DashboardRootView: View {
     // MARK: - Command bar
 
     private func toggleCommandBar() {
+        // The Compare board covers the screen the commands act on; Esc closes it first.
+        guard compare == nil else { return }
         if commandBar != nil {
             closeCommandBar(restoreFocus: true)
             return
@@ -409,7 +447,7 @@ struct DashboardRootView: View {
         let before = mode
         command.perform()
         // Focus goes back where it was, unless the command took you somewhere else.
-        closeCommandBar(restoreFocus: mode == before)
+        closeCommandBar(restoreFocus: mode == before && compare == nil)
     }
 
     private func showCommandToast(_ title: String, _ subtitle: String = "") {
@@ -478,6 +516,15 @@ struct DashboardRootView: View {
                                           settings.applyLLMPreset(preset)
                                           showCommandToast("Switched to \(preset.name)", "LLM preset")
                                       }))
+        }
+
+        // What's chosen for Compare on this screen
+        if compareChoice.canCompare {
+            list.append(StudioCommand(id: "compare.selected",
+                                      title: "Compare \(compareChoice.ids.count) Selected Images",
+                                      subtitle: "side by side", group: .generate,
+                                      keywords: ["compare", "side by side", "a/b", "board"],
+                                      symbol: "rectangle.split.2x1", perform: compareChosen))
         }
 
         // Generate / Cancel

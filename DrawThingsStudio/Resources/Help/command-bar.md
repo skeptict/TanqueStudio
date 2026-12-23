@@ -18,6 +18,7 @@ One search box for actions the app already has. Type part of a name instead of f
 - **Go to** any section or Labs tab.
 - **Switch** the Draw Things server preset or the LLM preset.
 - **Generate**, or **Cancel** while a render runs.
+- **Compare … Selected Images**, once you've ⌘-clicked two or more on this screen. See *Compare images*.
 - **Copy Config for Draw Things**, and **Copy Image's Config** when the canvas image was made with different settings.
 - **Assist operations** — picking one opens Generate's *Assist* section on that operation. Nothing is sent to your LLM until you press **Run**.
 - **The canvas image** — with an image on Generate's canvas: **Use as img2img Source**, **Add to Moodboard**, **Extract Palette**.

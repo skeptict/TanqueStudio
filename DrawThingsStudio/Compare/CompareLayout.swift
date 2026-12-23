@@ -17,6 +17,15 @@ struct CompareEntry: Identifiable {
     let id: UUID
     let state: RecipeState
     let prompt: String
+    var tag: CompareTag?
+}
+
+/// Something an image's own settings don't say, given by where it came from.
+struct CompareTag: Equatable {
+    /// "Style" or "Source image".
+    let kind: String
+    /// "Watercolor", "source 2".
+    let value: String
 }
 
 struct CompareLayout: Equatable {
@@ -76,7 +85,12 @@ struct CompareLayout: Equatable {
                      value: { item.isActive($0.state) ? item.value($0.state) : "off" },
                      chip: { item.isActive($0.state) ? item.chip($0.state) : nil })
             }
-        return [promptAxis] + recipeAxes
+        // First, so a style stands for the prompt it brings: an axis that splits the images
+        // the same way as an earlier one is dropped.
+        let tagAxis = entries.lazy.compactMap(\.tag).first.map { tag in
+            Axis(id: "tag", label: tag.kind, value: { $0.tag?.value ?? "" }, chip: { $0.tag?.value })
+        }
+        return [tagAxis].compactMap { $0 } + [promptAxis] + recipeAxes
     }
 
     /// Distinct values in a sensible order: numerically when they're all numbers, otherwise
@@ -114,7 +128,9 @@ struct CompareLayout: Equatable {
             varyingAxes.append(axis)
         }
         let commonAxes = all.filter { axis in
-            !varyingAxes.contains { $0.id == axis.id }
+            // Not just "isn't in varyingAxes": one dropped above for changing in step with
+            // another setting still differs.
+            Set(entries.map(axis.value)).count == 1
                 && (axis.id == "prompt" || axis.id == "model" || axis.id == "size" || axis.id == "steps")
         }
 

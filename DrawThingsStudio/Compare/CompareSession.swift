@@ -20,19 +20,23 @@ struct CompareItem: Identifiable {
     let prompt: String
     /// Set for an image in Generate's gallery: Delete rejected removes it there.
     let galleryID: UUID?
+    /// What tells this image apart that its settings don't: its style, or its source image.
+    let tag: CompareTag?
 
-    var entry: CompareEntry { CompareEntry(id: id, state: state, prompt: prompt) }
+    var entry: CompareEntry { CompareEntry(id: id, state: state, prompt: prompt, tag: tag) }
 
     /// The settings every image is projected against, so they compare fairly whatever
     /// Generate happens to hold.
     static let neutral = RecipeState(config: DrawThingsGenerationConfig(), randomizeSeed: false)
 
-    init(id: UUID, url: URL, thumbnail: NSImage?, metadata: PNGMetadata?, galleryID: UUID?) {
+    init(id: UUID, url: URL, thumbnail: NSImage?, metadata: PNGMetadata?, galleryID: UUID?,
+         tag: CompareTag? = nil) {
         self.id = id
         self.url = url
         self.thumbnail = thumbnail
         self.metadata = metadata
         self.galleryID = galleryID
+        self.tag = tag
         if let metadata {
             state = RecipeState.fromImage(metadata, current: Self.neutral)
             prompt = metadata.prompt ?? ""
@@ -43,7 +47,7 @@ struct CompareItem: Identifiable {
     }
 
     /// An image from Generate's gallery.
-    init(gallery image: TSImage) {
+    init(gallery image: TSImage, tag: CompareTag? = nil) {
         let url = URL(fileURLWithPath: image.filePath)
         let meta: PNGMetadata?
         if let json = image.configJSON, let decoded = ImageStorageManager.decodeConfigJSON(json) {
@@ -55,7 +59,7 @@ struct CompareItem: Identifiable {
         }
         self.init(id: image.id, url: url,
                   thumbnail: image.thumbnailData.flatMap { NSImage(data: $0) },
-                  metadata: meta, galleryID: image.id)
+                  metadata: meta, galleryID: image.id, tag: tag)
     }
 
     /// What Send writes into Generate: the image's settings with its seed locked, so

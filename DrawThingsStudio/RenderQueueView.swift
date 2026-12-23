@@ -24,6 +24,11 @@ struct RenderQueueView: View {
     /// again (a second loop alongside the first), and reset the job in flight to
     /// pending through `releaseStuckRunningJobs()`.
     let controller: RenderQueueController
+    /// The finished jobs ⌘-clicked for Compare.
+    let compareChoice: CompareChoice
+    /// Opens the Compare board on these jobs' results.
+    let onCompare: ([RenderQueueJob]) -> Void
+    @State private var compareNotice: String?
     @State private var jobPendingDelete: RenderQueueJob?
     @State private var showClearAllConfirm = false
     @State private var showingBasePicker = false
@@ -59,7 +64,11 @@ struct RenderQueueView: View {
             titleVisibility: .visible
         ) {
             Button("Delete", role: .destructive) {
-                if let job = jobPendingDelete { modelContext.delete(job); persist() }
+                if let job = jobPendingDelete {
+                    if compareChoice.number(of: job.id.uuidString, in: .renderQueue) != nil { toggleCompare(job) }
+                    modelContext.delete(job)
+                    persist()
+                }
                 jobPendingDelete = nil
             }
             Button("Cancel", role: .cancel) { jobPendingDelete = nil }
@@ -70,6 +79,7 @@ struct RenderQueueView: View {
             "Clear All Jobs", isPresented: $showClearAllConfirm, titleVisibility: .visible
         ) {
             Button("Clear All", role: .destructive) {
+                compareChoice.clear()
                 for job in jobs { modelContext.delete(job) }
                 persist()
             }
@@ -474,7 +484,12 @@ struct RenderQueueView: View {
                     .fixedSize()
                     .disabled(controller.isRunning || resultImageIDs.isEmpty)
                     .help("Put the images these jobs produced into a Source Image axis, in queue order — the second half of a stills-then-animate run, without hand-picking them out of the gallery.")
-                Button("Reset") { RenderQueueController.reset(finishedJobs, in: modelContext) }
+                Button(chosenCount > 0 ? "Compare \(chosenCount)" : "Compare Results") { compareResults() }
+                    .buttonStyle(DashboardGhostButtonStyle())
+                    .fixedSize()
+                    .disabled(chosenCount == 1 || comparableJobs.count < 2)
+                    .help("Opens the finished images side by side, laid out by what differs. \u{2318}-click finished jobs to compare just those.")
+                Button("Reset") { compareChoice.clear(); RenderQueueController.reset(finishedJobs, in: modelContext) }
                     .buttonStyle(DashboardGhostButtonStyle())
                     .fixedSize()
                     .disabled(controller.isRunning || finishedJobs.isEmpty)
@@ -483,6 +498,12 @@ struct RenderQueueView: View {
                     .buttonStyle(DashboardGhostButtonStyle())
                     .fixedSize()
                     .disabled(jobs.isEmpty)
+            }
+
+            if let compareNotice {
+                Text(compareNotice)
+                    .font(TanqueDS.Font.bodySmall)
+                    .foregroundStyle(DashboardDS.orange)
             }
 
             if jobs.isEmpty {
@@ -499,13 +520,46 @@ struct RenderQueueView: View {
                     // with whatever Draw Things substitutes.
                     modelPlace: RenderQueueExpander.model(inConfigJSON: job.configJSON)
                         .map { ModelAvailability.place(of: $0, onServer: knownModels) } ?? .unknown,
+                    compareNumber: compareChoice.number(of: job.id.uuidString, in: .renderQueue),
+                    onToggleCompare: CompareSources.isComparable(job) ? { toggleCompare(job) } : nil,
                     canMoveUp: index > 0, canMoveDown: index < jobs.count - 1,
                     onMoveUp: { swapOrder(jobs[index], jobs[index - 1]) },
                     onMoveDown: { swapOrder(jobs[index], jobs[index + 1]) },
-                    onRetry: { RenderQueueController.reset([job], in: modelContext) },
+                    onRetry: {
+                        if compareChoice.number(of: job.id.uuidString, in: .renderQueue) != nil { toggleCompare(job) }
+                        RenderQueueController.reset([job], in: modelContext)
+                    },
                     onDelete: { jobPendingDelete = job }
                 )
             }
+        }
+    }
+
+    // MARK: Compare
+
+    private var comparableJobs: [RenderQueueJob] { jobs.filter(CompareSources.isComparable) }
+
+    private var chosenCount: Int { compareChoice.count(in: .renderQueue) }
+
+    private func toggleCompare(_ job: RenderQueueJob) {
+        compareNotice = compareChoice.toggle(job.id.uuidString, in: .renderQueue) ? nil : CompareChoice.tooMany + "."
+    }
+
+    /// The chosen jobs, or every finished image when none are chosen.
+    private func compareResults() {
+        let chosen = compareChoice.source == .renderQueue ? compareChoice.ids : []
+        if chosen.isEmpty {
+            let all = comparableJobs
+            guard all.count <= CompareSession.maxImages else {
+                compareNotice = CompareChoice.tooMany + ", and this queue has \(all.count). \u{2318}-click the finished jobs you want, then press Compare."
+                return
+            }
+            compareNotice = nil
+            onCompare(all)
+        } else {
+            compareNotice = nil
+            let byID = Dictionary(jobs.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { a, _ in a })
+            onCompare(chosen.compactMap { byID[$0] })
         }
     }
 
@@ -784,6 +838,10 @@ private struct JobRow: View {
     /// only that it can't be confirmed. True whenever the inventory is unknown.
     /// See `RenderQueueModelCheck`.
     let modelPlace: ModelAvailability.Place
+    /// Its place among the jobs chosen for Compare, when it's one of them.
+    let compareNumber: Int?
+    /// Nil for a job with no still to compare.
+    let onToggleCompare: (() -> Void)?
     let canMoveUp: Bool
     let canMoveDown: Bool
     let onMoveUp: () -> Void
@@ -825,6 +883,9 @@ private struct JobRow: View {
                     .foregroundStyle(DashboardDS.muted)
             }
             thumbnail
+                .overlay(alignment: .topTrailing) {
+                    if let compareNumber { CompareNumberBadge(number: compareNumber).offset(x: 5, y: -5) }
+                }
             VStack(alignment: .leading, spacing: 2) {
                 Text(job.prompt.isEmpty ? "(no prompt)" : job.prompt)
                     .font(TanqueDS.Font.mono(11.5))
@@ -865,7 +926,15 @@ private struct JobRow: View {
         .background(isCurrent ? DashboardDS.brassSubtle : DashboardDS.surf2,
                    in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
-            isCurrent ? DashboardDS.brass : DashboardDS.border, lineWidth: isCurrent ? 1.5 : 1))
+            isCurrent || compareNumber != nil ? DashboardDS.brass : DashboardDS.border,
+            lineWidth: isCurrent || compareNumber != nil ? 1.5 : 1))
+        .contentShape(Rectangle())
+        .gesture(TapGesture().modifiers(.command).onEnded { onToggleCompare?() })
+        .contextMenu {
+            if let onToggleCompare {
+                Button(compareNumber == nil ? "Choose for Compare" : "Remove from Compare", action: onToggleCompare)
+            }
+        }
     }
 
     private var summaryLine: String {

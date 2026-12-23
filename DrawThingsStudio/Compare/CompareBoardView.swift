@@ -162,7 +162,8 @@ struct CompareBoardView: View {
     }
 
     private func label(for key: String) -> String {
-        key == "prompt" ? "prompt" : (RecipeCatalog.item(id: key)?.label.lowercased() ?? key)
+        if key == "tag" { return session.items.lazy.compactMap(\.tag).first?.kind.lowercased() ?? "image" }
+        return key == "prompt" ? "prompt" : (RecipeCatalog.item(id: key)?.label.lowercased() ?? key)
     }
 
     private var arrangement: String {
@@ -416,11 +417,14 @@ struct CompareBoardView: View {
                 .foregroundStyle(DashboardDS.muted)
                 .lineLimit(1)
             Spacer(minLength: 8)
-            Button("Delete Rejected\u{2026}") { confirmingDelete = true }
-                .buttonStyle(.bordered)
-                .tint(DashboardDS.red)
-                .disabled(!deletable)
-                .help("Delete the rejected images from the gallery. Asks first.")
+            // Only gallery images can be deleted from here; a style set's can't.
+            if session.items.contains(where: { $0.galleryID != nil }) {
+                Button("Delete Rejected\u{2026}") { confirmingDelete = true }
+                    .buttonStyle(.bordered)
+                    .tint(DashboardDS.red)
+                    .disabled(!deletable)
+                    .help("Delete the rejected images from the gallery. Asks first.")
+            }
             Button("More Like This") { if let target { onMore(target) } }
                 .buttonStyle(.bordered)
                 .disabled(target == nil)
@@ -474,8 +478,8 @@ struct CompareBoardView: View {
 }
 
 /// The board's keys while it's open. Like the command bar's monitor: a local monitor sees
-/// them before any text field behind the board can. Keys with ⌘/⌥/⌃ pass through, so ⌘K
-/// and the menus still work.
+/// them before any text field behind the board can. Keys with ⌘/⌥/⌃ pass through, so the
+/// menus still work. (⌘K itself does nothing while the board is open.)
 final class CompareKeyMonitor {
     enum Key { case left, right, up, down, space, pick, reject, more, send, escape }
     private var monitor: Any?
@@ -511,4 +515,18 @@ final class CompareKeyMonitor {
     }
 
     deinit { stop() }
+}
+
+/// The number on an image ⌘-clicked for Compare, in the order chosen.
+struct CompareNumberBadge: View {
+    let number: Int
+
+    var body: some View {
+        Text("\(number)")
+            .font(TanqueDS.Font.mono(9, weight: .semibold))
+            .foregroundStyle(DashboardDS.onBrass)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(DashboardDS.brass, in: Circle())
+            .accessibilityLabel("Chosen for Compare, \(number)")
+    }
 }

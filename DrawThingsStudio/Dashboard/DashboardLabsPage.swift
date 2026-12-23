@@ -18,6 +18,9 @@ struct DashboardLabsPage: View {
     /// Owned by DashboardRootView: this page is rebuilt every time Labs is
     /// entered, and a running queue has to outlive that.
     let renderQueue: RenderQueueController
+    let compareChoice: CompareChoice
+    /// Opens the Compare board on these jobs' results.
+    let onCompareJobs: ([RenderQueueJob]) -> Void
     /// Film Finish's image and settings, held above this page so they survive leaving it.
     let filmFinish: FilmFinishSession
     /// Held by DashboardRootView so Labs reopens on the tab it was left on —
@@ -86,7 +89,7 @@ struct DashboardLabsPage: View {
                     StoryStudioView(generateVM: generateVM,
                                     onNavigateToGenerate: onNavigateToGenerate)
                 case .renderQueue:
-                    RenderQueueView(controller: renderQueue)
+                    RenderQueueView(controller: renderQueue, compareChoice: compareChoice, onCompare: onCompareJobs)
                 case .library:
                     LibraryView(generateVM: generateVM, onNavigateToGenerate: onNavigateToGenerate)
                 case .writingDesk:

@@ -30,6 +30,7 @@ enum HelpTopicID {
     static let video           = "video"
     static let dtBrowser       = "dt-browser"
     static let styleBrowser    = "style-browser"
+    static let compare         = "compare"
     static let storyFlow       = "storyflow"
     static let storyStudio     = "story-studio"
     static let ledger          = "ledger"
@@ -68,6 +69,7 @@ enum HelpLibrary {
         HelpTopicID.video,
         HelpTopicID.dtBrowser,
         HelpTopicID.styleBrowser,
+        HelpTopicID.compare,
         HelpTopicID.storyFlow,
         HelpTopicID.storyStudio,
         HelpTopicID.ledger,

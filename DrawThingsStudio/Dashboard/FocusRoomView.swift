@@ -9,10 +9,10 @@ struct FocusRoomView: View {
     let assist: AssistController
     let modelContext: ModelContext
     let onSelectImage: (TSImage) -> Void
-    /// Opens the Compare board on the images ⌘-clicked in the filmstrip, in the order chosen.
-    var onCompare: ([TSImage]) -> Void = { _ in }
-    /// The filmstrip images ⌘-clicked for Compare, in the order chosen.
-    @State private var compareSelection: [UUID] = []
+    /// The filmstrip images ⌘-clicked for Compare.
+    let compareChoice: CompareChoice
+    /// Opens the Compare board on them.
+    let onCompare: () -> Void
     @State private var talk = TalkController.shared
 
     var body: some View {
@@ -562,7 +562,7 @@ struct FocusRoomView: View {
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 6) {
-                if compareSelection.count >= 2 { compareButton }
+                if compareChoice.count(in: .filmstrip) >= 2 { compareButton }
                 filmstripMenu
             }
         }
@@ -617,23 +617,12 @@ struct FocusRoomView: View {
     /// missing-file scan runs here, on an explicit click, never in `body`: it
     /// stats every row and would be far too expensive on each redraw.
     private func toggleCompare(_ image: TSImage) {
-        if let i = compareSelection.firstIndex(of: image.id) {
-            compareSelection.remove(at: i)
-        } else if compareSelection.count < CompareSession.maxImages {
-            compareSelection.append(image.id)
-        } else {
-            vm.transientWarning = "Compare takes up to \(CompareSession.maxImages) images"
-        }
+        if !compareChoice.toggle(image.id.uuidString, in: .filmstrip) { vm.transientWarning = CompareChoice.tooMany }
     }
 
     private var compareButton: some View {
-        Button {
-            let byID = Dictionary(savedImages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let chosen = compareSelection.compactMap { byID[$0] }
-            compareSelection = []
-            onCompare(chosen)
-        } label: {
-            Text("Compare \(compareSelection.count)")
+        Button(action: onCompare) {
+            Text("Compare \(compareChoice.ids.count)")
                 .font(TanqueDS.Font.mono(11, weight: .semibold))
                 .foregroundStyle(DashboardDS.onBrass)
                 .padding(.horizontal, 10)
@@ -642,7 +631,7 @@ struct FocusRoomView: View {
         }
         .buttonStyle(.plain)
         .padding(.top, 8)
-        .help("Open the \(compareSelection.count) chosen images side by side")
+        .help("Open the \(compareChoice.ids.count) chosen images side by side")
     }
 
     private var filmstripMenu: some View {
@@ -684,12 +673,12 @@ struct FocusRoomView: View {
                     toggleCompare(image)
                     return
                 }
-                compareSelection = []
+                compareChoice.clear()
                 vm.clearSeriesSelection()
                 onSelectImage(image)
             } label: {
                 filmstripThumbnail(image, selected: selected,
-                                   compareIndex: compareSelection.firstIndex(of: image.id))
+                                   compareNumber: compareChoice.number(of: image.id.uuidString, in: .filmstrip))
             }
             .buttonStyle(.plain)
             .help("\(image.source == .generated ? "Generated" : "Imported") \(image.createdAt.formatted(date: .abbreviated, time: .shortened)) \u{00B7} \u{2318}-click to choose for Compare")
@@ -723,7 +712,7 @@ struct FocusRoomView: View {
     }
 
     private func filmstripThumbnail(_ image: TSImage, selected: Bool, seriesCount: Int? = nil,
-                                    compareIndex: Int? = nil) -> some View {
+                                    compareNumber: Int? = nil) -> some View {
         ZStack(alignment: .bottom) {
             RoundedRectangle(cornerRadius: 8)
                 .fill(LinearGradient(colors: [DashboardDS.surf3, DashboardDS.surf2],
@@ -735,18 +724,10 @@ struct FocusRoomView: View {
         .frame(width: 76, height: 76)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8)
-            .strokeBorder(selected || compareIndex != nil ? DashboardDS.brass : DashboardDS.border,
-                          lineWidth: selected || compareIndex != nil ? 2 : 1))
+            .strokeBorder(selected || compareNumber != nil ? DashboardDS.brass : DashboardDS.border,
+                          lineWidth: selected || compareNumber != nil ? 2 : 1))
         .overlay(alignment: .topTrailing) {
-            if let compareIndex {
-                Text("\(compareIndex + 1)")
-                    .font(TanqueDS.Font.mono(9, weight: .semibold))
-                    .foregroundStyle(DashboardDS.onBrass)
-                    .frame(minWidth: 16, minHeight: 16)
-                    .background(DashboardDS.brass, in: Circle())
-                    .padding(3)
-                    .accessibilityLabel("Chosen for Compare, \(compareIndex + 1)")
-            }
+            if let compareNumber { CompareNumberBadge(number: compareNumber).padding(3) }
         }
         .overlay(alignment: .topLeading) {
             if let count = seriesCount {

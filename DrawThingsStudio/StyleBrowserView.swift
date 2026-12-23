@@ -18,6 +18,10 @@ struct StyleBrowserView: View {
     /// Read to snapshot a new set's config; written only by Send to Generate.
     let generateVM: GenerateViewModel
     let onNavigateToGenerate: () -> Void
+    /// The rendered cards ⌘-clicked for Compare.
+    let compareChoice: CompareChoice
+    /// Opens the Compare board on these styles from the selected set.
+    let onCompare: ([String]) -> Void
 
     @State private var isCreatingSet = false
     @State private var newSubject = ""
@@ -111,6 +115,7 @@ struct StyleBrowserView: View {
             takePendingSubject()
         }
         // Keep the highlight in view as the arrow keys (or the large view) move it.
+        .onChange(of: controller.selectedSetID) { _, _ in compareChoice.clear() }
         .onChange(of: selectedKey) { _, key in
             guard let key else { return }
             withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(key) }
@@ -780,6 +785,7 @@ struct StyleBrowserView: View {
                                          ? DashboardDS.brass : DashboardDS.muted)
                         .lineLimit(1)
                 }
+                compareButton(set)
                 if selectedSetIsBusy, case let count = visiblePending.count, count > 0 {
                     Button("Queue visible (\(count))") {
                         if count > Self.largeBatch { showLargeBatchConfirm = true } else { renderVisible() }
@@ -837,6 +843,39 @@ struct StyleBrowserView: View {
         }
     }
 
+    // MARK: Compare
+
+    private func toggleCompare(_ style: StyleEntry, in set: StyleBrowserSet) {
+        guard controller.isRendered(style, in: set) else {
+            generateVM.transientWarning = "Render \(StyleLibrary.displayName(style.name)) first to compare it"
+            return
+        }
+        if !compareChoice.toggle(style.key, in: .styleBrowser) { generateVM.transientWarning = CompareChoice.tooMany }
+    }
+
+    /// The chosen cards, or every rendered one the filters show when none are chosen.
+    @ViewBuilder
+    private func compareButton(_ set: StyleBrowserSet) -> some View {
+        let chosen = compareChoice.count(in: .styleBrowser)
+        let rendered = visibleStyles(in: set).filter { controller.isRendered($0, in: set) }
+        if rendered.count >= 2 || chosen > 0 {
+            Button(chosen > 0 ? "Compare \(chosen)" : "Compare") {
+                if chosen > 0 {
+                    onCompare(compareChoice.ids)
+                } else if rendered.count <= CompareSession.maxImages {
+                    onCompare(rendered.map(\.key))
+                } else {
+                    generateVM.transientWarning = "\u{2318}-click up to \(CompareSession.maxImages) rendered cards, then Compare"
+                }
+            }
+            .buttonStyle(DashboardGhostButtonStyle())
+            .fixedSize()
+            .disabled(chosen == 1)
+            .opacity(chosen == 1 ? 0.45 : 1)
+            .help("Opens rendered styles side by side. \u{2318}-click cards to choose them; with none chosen, every rendered style the filters show, up to \(CompareSession.maxImages).")
+        }
+    }
+
     private var progressLine: String? {
         guard controller.isRunning || controller.isPaused, controller.total > 0 else { return nil }
         var line = "\(controller.completed) / \(controller.total)"
@@ -889,11 +928,22 @@ struct StyleBrowserView: View {
                                   origin: controller.origin(of: style),
                                   isHidden: controller.isHidden(style),
                                   editedSinceRender: controller.isEditedSinceRender(style, in: set)) {
+                            // ⌘-click chooses cards for Compare; a plain click lets go of them.
+                            if NSEvent.modifierFlags.contains(.command) {
+                                toggleCompare(style, in: set)
+                                return
+                            }
+                            compareChoice.clear()
                             selectedKey = style.key
                             gridFocused = true
                             cardTapped(style, in: set)
                         }
                         .overlay(alignment: .topTrailing) { favoriteStar(style).padding(6) }
+                        .overlay(alignment: .top) {
+                            if let n = compareChoice.number(of: style.key, in: .styleBrowser) {
+                                CompareNumberBadge(number: n).padding(8).allowsHitTesting(false)
+                            }
+                        }
                         .overlay {
                             if selectedKey == style.key {
                                 RoundedRectangle(cornerRadius: 11)
@@ -903,6 +953,11 @@ struct StyleBrowserView: View {
                             }
                         }
                         .contextMenu {
+                            if controller.isRendered(style, in: set) {
+                                Button(compareChoice.number(of: style.key, in: .styleBrowser) == nil
+                                       ? "Choose for Compare" : "Remove from Compare") { toggleCompare(style, in: set) }
+                                Divider()
+                            }
                             styleMenuItems(for: style)
                             Divider()
                             collectionMenuItems(for: style)

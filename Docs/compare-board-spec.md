@@ -1,6 +1,6 @@
 # Compare board — spec
 
-**Status:** approved design, 2026-12-21; in progress on `feature/compare-board`, aimed at 0.9.69.
+**Status:** approved design, 2026-12-21; in progress on `feature/compare-board`, aimed at 0.9.70.
 Design: concept 3 on the UX canvas, design pass 2
 (https://claude.ai/artifact/QnG6hecpVtNiRTVopJJMVw#artboard-P3-CompareBoard). Ned approved its
 three proposals on 2026-12-21 (Reject, More like this, where it lives — below).
@@ -27,6 +27,8 @@ projected against the same neutral baseline so they compare fairly.
   seed): a grid. The setting with more values runs across; on a tie, seed runs down.
 - **One setting differs:** one row, in value order.
 - **Anything else** (several settings, or a partial grid): a free grid, about square.
+- **What the settings don't say:** a style's name and which source image a job used are given
+  by the place that sent them (`CompareTag`), and count as one more setting.
 - **Under each image:** only what differs, in the recipe's own chip wording.
 - **Above the board:** what is the same for all of them (model, size, steps, prompt…).
 
@@ -64,8 +66,8 @@ gallery's.
 | Version | Source | How |
 |---|---|---|
 | 1 | Generate filmstrip | ⌘-click to select two or more, then **Compare** |
-| 1 | Render Queue | **Compare results** on a finished batch |
-| 1 | Style Browser | **Compare** on a set |
+| 1 | Render Queue | **Compare Results** for every finished still, or ⌘-click jobs first |
+| 1 | Style Browser | ⌘-click rendered cards, then **Compare**; with none chosen, what the filters show |
 | 1 | ⌘K | **Compare selected** wherever a selection exists |
 | later | Library, Ledger, Project Browser | — |
 
