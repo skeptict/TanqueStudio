@@ -476,7 +476,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 63;
 				DEVELOPMENT_TEAM = AKR62MZF3K;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -490,7 +490,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.69;
+				MARKETING_VERSION = 0.9.70;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudio;
 				SPARKLE_FEED_URL = "https://github.com/skeptict/TanqueStudio/releases/latest/download/appcast.xml";
 				PRODUCT_NAME = "Tanque Studio";
@@ -519,7 +519,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 63;
 				DEVELOPMENT_TEAM = "";
 				"DEVELOPMENT_TEAM[sdk=macosx*]" = AKR62MZF3K;
 				ENABLE_APP_SANDBOX = YES;
@@ -534,7 +534,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.69;
+				MARKETING_VERSION = 0.9.70;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudio;
 				SPARKLE_FEED_URL = "https://github.com/skeptict/TanqueStudio/releases/latest/download/appcast.xml";
 				PRODUCT_NAME = "Tanque Studio";
@@ -554,10 +554,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 63;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.9.69;
+				MARKETING_VERSION = 0.9.70;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudioUITests;
 				PRODUCT_NAME = TanqueStudioUITests;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -574,10 +574,10 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 63;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.9.69;
+				MARKETING_VERSION = 0.9.70;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudioUITests;
 				PRODUCT_NAME = TanqueStudioUITests;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -595,10 +595,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 63;
 				DEVELOPMENT_TEAM = AKR62MZF3K;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.9.69;
+				MARKETING_VERSION = 0.9.70;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudioTests;
 				PRODUCT_NAME = TanqueStudioTests;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -618,11 +618,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 63;
 				DEVELOPMENT_TEAM = "";
 				"DEVELOPMENT_TEAM[sdk=macosx*]" = AKR62MZF3K;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.9.69;
+				MARKETING_VERSION = 0.9.70;
 				PRODUCT_BUNDLE_IDENTIFIER = tanque.org.TanqueStudioTests;
 				PRODUCT_NAME = TanqueStudioTests;
 				PROVISIONING_PROFILE_SPECIFIER = "";
