@@ -228,6 +228,7 @@ struct DTProjectBrowserView: View {
         HSplitView {
             projectListColumn
                 .frame(minWidth: 200, idealWidth: 240, maxWidth: 600)
+                .opensSplit(at: 300)
             thumbnailGridColumn
                 // Covered by the large view: out of reach of clicks, Tab and VoiceOver.
                 .disabled(largeViewOpen)
