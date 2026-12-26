@@ -227,7 +227,7 @@ struct DTProjectBrowserView: View {
     private var browserContent: some View {
         HSplitView {
             projectListColumn
-                .frame(minWidth: 200, idealWidth: 240, maxWidth: 300)
+                .frame(minWidth: 200, idealWidth: 240, maxWidth: 600)
             thumbnailGridColumn
                 // Covered by the large view: out of reach of clicks, Tab and VoiceOver.
                 .disabled(largeViewOpen)
@@ -337,7 +337,7 @@ struct DTProjectBrowserView: View {
         guard browser.folders.count > 1 else { return browser.projects }
         return browser.folders
             .filter { !collapsedFolders.contains($0.id) }
-            .flatMap { browser.projectsByFolder[$0.label] ?? [] }
+            .flatMap { browser.projectsByFolder[$0.url.path] ?? [] }
     }
 
     /// What Export… would act on: the selection, or the open project when nothing
@@ -376,6 +376,12 @@ struct DTProjectBrowserView: View {
         }
     }
 
+    private func copyPath(_ url: URL) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(url.path, forType: .string)
+    }
+
     private func folderSection(_ folder: DTBookmarkedFolder) -> some View {
         let isCollapsed = collapsedFolders.contains(folder.id)
         return VStack(alignment: .leading, spacing: 2) {
@@ -386,10 +392,20 @@ struct DTProjectBrowserView: View {
                 Image(systemName: folder.isAvailable ? "folder.fill" : "externaldrive.badge.xmark")
                     .font(.caption)
                     .foregroundStyle(folder.isAvailable ? DashboardDS.brass : DashboardDS.orange)
-                Text(folder.label)
-                    .font(TanqueDS.Font.monoSemiBold(10.5))
-                    .foregroundStyle(folder.isAvailable ? DashboardDS.brass : DashboardDS.orange)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(folder.displayName)
+                        .font(TanqueDS.Font.monoSemiBold(10.5))
+                        .foregroundStyle(folder.isAvailable ? DashboardDS.brass : DashboardDS.orange)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let parent = folder.parentDisplayPath {
+                        Text(parent)
+                            .font(TanqueDS.Font.mono(9.5))
+                            .foregroundStyle(DashboardDS.muted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
                 Spacer()
                 Button { browser.removeFolder(folder) } label: {
                     Image(systemName: "xmark.circle")
@@ -408,6 +424,14 @@ struct DTProjectBrowserView: View {
                     else { collapsedFolders.insert(folder.id) }
                 }
             }
+            .help(folder.url.path)
+            .contextMenu {
+                Button("Copy Path") { copyPath(folder.url) }
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([folder.url])
+                }
+                .disabled(!folder.isAvailable)
+            }
 
             if !isCollapsed {
                 if !folder.isAvailable {
@@ -418,7 +442,7 @@ struct DTProjectBrowserView: View {
                         .padding(.bottom, 4)
                 }
 
-                let folderProjects = browser.projectsByFolder[folder.label] ?? []
+                let folderProjects = browser.projectsByFolder[folder.url.path] ?? []
                 if folderProjects.isEmpty && folder.isAvailable {
                     Text("No databases found")
                         .font(.caption2)
@@ -468,6 +492,7 @@ struct DTProjectBrowserView: View {
                 gridFocused = true
             }
         }
+        .help(project.url.path)
         .contextMenu {
             // Like Finder: right-clicking outside the selection acts on that row alone.
             let targets = isSelected ? exportableProjects : [project]
@@ -475,6 +500,11 @@ struct DTProjectBrowserView: View {
                 beginProjectExport(targets)
             }
             .disabled(browser.projectExportRun != nil)
+            Divider()
+            Button("Copy Path") { copyPath(project.url) }
+            Button("Show in Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([project.url])
+            }
             Divider()
             Button("Select All Projects") {
                 browser.selectAllProjects(visibleOrder: visibleProjectOrder)

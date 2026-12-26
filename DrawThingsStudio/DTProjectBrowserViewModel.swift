@@ -18,6 +18,8 @@ struct DTProjectInfo: Identifiable, Hashable {
     let fileSize: Int64
     let modifiedDate: Date
     let folderName: String
+    /// Path of the bookmarked folder it was listed from. Labels can repeat; paths can't.
+    let folderPath: String
 }
 
 // MARK: - Bookmarked Folder
@@ -28,6 +30,26 @@ struct DTBookmarkedFolder: Identifiable {
     let label: String
     let isAvailable: Bool
     let bookmarkData: Data?
+
+    /// The folder's own name, which a long path would otherwise truncate away.
+    var displayName: String { url.lastPathComponent }
+
+    /// Where the folder lives, shortened for the line under its name.
+    var parentDisplayPath: String? {
+        // NSHomeDirectory() is the app's container when sandboxed.
+        let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
+        return Self.parentDisplayPath(for: url, home: home)
+    }
+
+    /// `~` for home, no `/Volumes/` prefix; nil for the root of a drive.
+    static func parentDisplayPath(for url: URL, home: String) -> String? {
+        let parent = url.deletingLastPathComponent().path
+        if parent == "/Volumes" { return nil }
+        if parent.hasPrefix("/Volumes/") { return String(parent.dropFirst("/Volumes/".count)) }
+        if parent == home { return "~" }
+        if parent.hasPrefix(home + "/") { return "~" + parent.dropFirst(home.count) }
+        return parent
+    }
 }
 
 // MARK: - ViewModel
@@ -153,6 +175,7 @@ final class DTProjectBrowserViewModel {
     var hasFolderAccess = false
     var folders: [DTBookmarkedFolder] = []
     var errorMessage: String?
+    /// Keyed by `DTProjectInfo.folderPath`.
     var projectsByFolder: [String: [DTProjectInfo]] = [:]
 
     var filteredEntries: [DTGenerationEntry] {
@@ -252,7 +275,7 @@ final class DTProjectBrowserViewModel {
         }
         UserDefaults.standard.set(bookmarks, forKey: bookmarksKey)
 
-        if let selected = selectedProject, selected.folderName == folder.label {
+        if let selected = selectedProject, selected.folderPath == folder.url.path {
             selectedProject = nil
             selectedEntry = nil
             // Same reason as in selectProject: the database these rowids belong to
@@ -352,14 +375,15 @@ final class DTProjectBrowserViewModel {
                         name: url.deletingPathExtension().lastPathComponent,
                         fileSize: Int64(values?.fileSize ?? 0),
                         modifiedDate: values?.contentModificationDate ?? Date.distantPast,
-                        folderName: folder.label
+                        folderName: folder.label,
+                        folderPath: folder.url.path
                     )
                 }
             allProjects.append(contentsOf: folderProjects)
         }
 
         projects = allProjects.sorted { $0.modifiedDate > $1.modifiedDate }
-        projectsByFolder = Dictionary(grouping: projects, by: \.folderName)
+        projectsByFolder = Dictionary(grouping: projects, by: \.folderPath)
         selectedProjectIDs.formIntersection(projects.map(\.id))
     }
 

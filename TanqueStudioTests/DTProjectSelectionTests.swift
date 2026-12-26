@@ -21,7 +21,8 @@ final class DTProjectSelectionTests: XCTestCase {
             name: "\(name).sqlite3",
             fileSize: 0,
             modifiedDate: .distantPast,
-            folderName: "test"
+            folderName: "test",
+            folderPath: "/nonexistent"
         )
     }
 
