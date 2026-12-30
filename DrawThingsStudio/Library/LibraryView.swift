@@ -8,36 +8,83 @@ struct LibraryView: View {
     @Bindable var store: LibraryStore = .shared
     let generateVM: GenerateViewModel
     let onNavigateToGenerate: () -> Void
+    /// The large view over the folders and grid; the detail panel stays beside it.
+    @State private var largeViewOpen = false
+    @State private var largeImage: LibraryLargeView.LoadedImage?
+    @State private var gridWidth: CGFloat = 0
+    @FocusState private var gridFocused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
-            LibrarySidebar(store: store)
-                .frame(width: 250)
-            Divider().overlay(DashboardDS.border)
-            VStack(spacing: 0) {
-                LibraryToolbar(store: store)
+            HStack(spacing: 0) {
+                LibrarySidebar(store: store)
+                    .frame(width: 250)
                 Divider().overlay(DashboardDS.border)
-                if let p = store.currentProject {
-                    LibraryProjectHeader(store: store, project: p)
+                VStack(spacing: 0) {
+                    LibraryToolbar(store: store)
                     Divider().overlay(DashboardDS.border)
+                    if let p = store.currentProject {
+                        LibraryProjectHeader(store: store, project: p)
+                        Divider().overlay(DashboardDS.border)
+                    }
+                    LibraryGrid(store: store, generateVM: generateVM, width: $gridWidth, focused: $gridFocused,
+                                largeViewOpen: largeViewOpen, onOpenLarge: openLargeView)
                 }
-                LibraryGrid(store: store, generateVM: generateVM)
             }
-            if store.selectedIDs.count > 1 {
-                Divider().overlay(DashboardDS.border)
-                LibrarySelectionPanel(store: store, generateVM: generateVM)
-                    .frame(width: 330)
-            } else if let d = store.detail {
-                Divider().overlay(DashboardDS.border)
-                LibraryDetailPanel(store: store, detail: d, generateVM: generateVM) {
-                    if store.loadIntoGenerate(d, vm: generateVM) { onNavigateToGenerate() }
+            // Covered by the large view: still laid out, so paging scrolls the grid
+            // underneath, but out of reach of clicks, Tab and VoiceOver.
+            .disabled(largeViewOpen)
+            .accessibilityHidden(largeViewOpen)
+            .overlay {
+                if largeViewOpen {
+                    LibraryLargeView(store: store, loaded: $largeImage, columns: LibraryGrid.columnCount(width: gridWidth),
+                                     onClose: closeLargeView)
                 }
-                .frame(width: 330)
             }
+            Divider().overlay(DashboardDS.border)
+            // Always there, even with nothing selected: if the first click of a
+            // double-click opened it, the grid would reflow and the second click would
+            // land on another image, or on one of this panel's buttons.
+            Group {
+                if store.selectedIDs.count > 1 {
+                    LibrarySelectionPanel(store: store, generateVM: generateVM)
+                } else if let d = store.detail {
+                    LibraryDetailPanel(store: store, detail: d, generateVM: generateVM, largeViewOpen: largeViewOpen,
+                                       largeImage: largeImage?.id == d.item.id ? largeImage?.image : nil,
+                                       onOpenLarge: { openLargeView(d.item.id) }) {
+                        if store.loadIntoGenerate(d, vm: generateVM) { onNavigateToGenerate() }
+                    }
+                } else {
+                    Text("Click an image to see its settings.\nDouble-click it, or press Space, to view it large.")
+                        .font(TanqueDS.Font.mono(10.5))
+                        .foregroundStyle(DashboardDS.muted)
+                        .multilineTextAlignment(.center)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(width: 330)
         }
         .background(DashboardDS.bg)
         .modifier(LibraryProjectDialogs(store: store))
         .onAppear { store.refreshRoots() }
+        // Taken out of the project, or no longer matched: nothing left to show large.
+        .onChange(of: store.selectedID) { _, id in
+            if id == nil, largeViewOpen { closeLargeView() }
+        }
+    }
+
+    private func openLargeView(_ id: Int64) {
+        store.click(id, modifiers: [])   // one image: paging moves a single selection
+        largeViewOpen = true
+    }
+
+    private func closeLargeView() {
+        largeViewOpen = false
+        largeImage = nil
+        // Next turn: the grid is still disabled under the large view in this one, and a
+        // disabled view can't take focus.
+        Task { @MainActor in gridFocused = true }
     }
 }
 
@@ -323,7 +370,7 @@ private struct LibrarySidebar: View {
             .padding(.horizontal, 8).padding(.vertical, 5)
             .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 7))
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border2, lineWidth: 1))
-            Text("X marks to delete · P to keep · U clears")
+            Text("X marks to delete · P to keep · U clears\nSpace or double-click views large")
                 .font(TanqueDS.Font.mono(9.5)).foregroundStyle(DashboardDS.muted)
         }
     }
@@ -459,7 +506,18 @@ private struct LibraryToolbar: View {
 private struct LibraryGrid: View {
     @Bindable var store: LibraryStore
     let generateVM: GenerateViewModel
-    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 8)]
+    @Binding var width: CGFloat
+    var focused: FocusState<Bool>.Binding
+    let largeViewOpen: Bool
+    let onOpenLarge: (Int64) -> Void
+    private static let minimumCellWidth: CGFloat = 150
+    private static let cellSpacing: CGFloat = 8
+    private let columns = [GridItem(.adaptive(minimum: minimumCellWidth, maximum: 220), spacing: cellSpacing)]
+
+    /// As many columns as the adaptive grid chooses at this width.
+    static func columnCount(width: CGFloat) -> Int {
+        StyleGridNavigation.columnCount(forWidth: width, minimumCardWidth: minimumCellWidth, spacing: cellSpacing)
+    }
 
     var body: some View {
         if store.items.isEmpty {
@@ -472,30 +530,50 @@ private struct LibraryGrid: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVGrid(columns: columns, spacing: 8) {
+                    LazyVGrid(columns: columns, spacing: Self.cellSpacing) {
                         ForEach(store.items) { item in
                             // A Button, not onTapGesture: it's reachable by VoiceOver and
                             // keyboard, and by the accessibility press used to test it.
-                            Button { store.click(item.id, modifiers: NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags) } label: {
+                            Button { clicked(item) } label: {
                                 LibraryCell(store: store, item: item, selected: store.selectedIDs.contains(item.id))
                             }
                             .buttonStyle(.plain)
                             .contextMenu { cellMenu(item) }
                             .accessibilityLabel((item.relativePath as NSString).lastPathComponent)
+                            .accessibilityAction(named: "View Large") { onOpenLarge(item.id) }
                             .id(item.id)
                             .onAppear { store.loadMoreIfNeeded(current: item) }
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                     .padding(12)
                 }
                 .onChange(of: store.query) { _, _ in
                     if let first = store.items.first { proxy.scrollTo(first.id, anchor: .top) }
                 }
+                // Keep the selection in view as the arrow keys (or the large view) move it.
+                .onChange(of: store.selectedID) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
+                // Back from the large view: the grid may have reflowed (the window was
+                // resized meanwhile), so bring the selection into view again.
+                .onChange(of: largeViewOpen) { _, open in
+                    if !open, let id = store.selectedID { proxy.scrollTo(id) }
+                }
             }
             .focusable()
+            .focused(focused)
             .focusEffectDisabled()
-            .onKeyPress(.leftArrow) { step(-1) }
-            .onKeyPress(.rightArrow) { step(1) }
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+                store.moveSelection(.init(press.key), columns: Self.columnCount(width: width))
+                return .handled
+            }
+            .onKeyPress(keys: [.return, .space]) { _ in
+                // Not with several selected: opening one would drop the rest.
+                guard let id = store.selectedID, store.selectedIDs.count == 1 else { return .ignored }
+                onOpenLarge(id)
+                return .handled
+            }
             .onKeyPress(.escape) { store.selectedID = nil; return .handled }
             .onKeyPress(characters: CharacterSet(charactersIn: "xXpPuUaA")) { press in
                 let key = press.characters.lowercased()
@@ -503,15 +581,22 @@ private struct LibraryGrid: View {
                     guard press.modifiers.contains(.command) else { return .ignored }
                     store.selectAllLoaded(); return .handled
                 }
-                guard let sel = store.selectedID else { return .ignored }
-                let flag: LibraryIndex.Flag = key == "x" ? .rejected : key == "p" ? .picked : .none
-                if store.selectedIDs.count > 1 {
-                    store.setFlag(flag, ids: store.orderedSelection)   // a batch stays selected
-                    return .handled
-                }
-                store.setFlag(flag, id: sel)
-                return step(1)   // Lightroom-style: flag, then move on
+                return store.markSelection(key: key) ? .handled : .ignored
             }
+        }
+    }
+
+    /// A click selects, so Shift-click ranges and the X / P / U keys keep working; a
+    /// double-click opens the image large.
+    private func clicked(_ item: LibraryIndex.Item) {
+        let event = NSApp.currentEvent
+        let modifiers = event?.modifierFlags ?? NSEvent.modifierFlags
+        focused.wrappedValue = true
+        // `clickCount` raises for anything but a mouse event (an accessibility press).
+        if event?.type == .leftMouseUp, event?.clickCount == 2, modifiers.isDisjoint(with: [.command, .shift]) {
+            onOpenLarge(item.id)
+        } else {
+            store.click(item.id, modifiers: modifiers)
         }
     }
 
@@ -519,6 +604,10 @@ private struct LibraryGrid: View {
     @ViewBuilder private func cellMenu(_ item: LibraryIndex.Item) -> some View {
         let ids = store.selectedIDs.contains(item.id) ? store.orderedSelection : [item.id]
         let noun = ids.count == 1 ? "" : " \(ids.count.formatted())"
+        if ids.count == 1 {
+            Button("View Large") { onOpenLarge(item.id) }
+            Divider()
+        }
         Menu("Add\(noun) to Project") { LibraryAddToProjectItems(store: store, ids: ids) }
         if let p = store.currentProject, !p.isSmart {
             Button("Remove\(noun) from “\(p.name)”") { store.remove(ids, fromProject: p.id) }
@@ -530,16 +619,6 @@ private struct LibraryGrid: View {
         if ids.count == 1 {
             Button("Reveal in Finder") { store.revealInFinder(item) }.disabled(!store.isOnline(item))
         }
-    }
-
-    private func step(_ delta: Int) -> KeyPress.Result {
-        guard let sel = store.selectedID, let i = store.items.firstIndex(where: { $0.id == sel }) else {
-            store.selectedID = store.items.first?.id; return .handled
-        }
-        let j = min(max(i + delta, 0), store.items.count - 1)
-        store.selectedID = store.items[j].id
-        store.loadMoreIfNeeded(current: store.items[j])
-        return .handled
     }
 }
 
@@ -606,23 +685,36 @@ private struct LibraryDetailPanel: View {
     let store: LibraryStore
     let detail: LibraryIndex.Detail
     let generateVM: GenerateViewModel
+    /// The picture is already on screen, so the panel leaves its own preview out.
+    let largeViewOpen: Bool
+    let largeImage: NSImage?
+    let onOpenLarge: () -> Void
     let onLoad: () -> Void
     @State private var preview: NSImage?
+    private var paletteSource: NSImage? { largeImage ?? preview }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                ZStack {
-                    DashboardDS.surf2
-                    if let preview {
-                        Image(nsImage: preview).resizable().scaledToFit()
-                    } else {
-                        ProgressView().controlSize(.small)
+                if !largeViewOpen {
+                    Button(action: onOpenLarge) {
+                        ZStack {
+                            DashboardDS.surf2
+                            if let preview {
+                                Image(nsImage: preview).resizable().scaledToFit()
+                            } else {
+                                ProgressView().controlSize(.small)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 300)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .contentShape(RoundedRectangle(cornerRadius: 8))
                     }
+                    .buttonStyle(.plain)
+                    .help("View large (Space, or double-click the image in the grid)")
+                    .accessibilityLabel("View Large")
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 300)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
 
                 HStack(spacing: 8) {
                     Button("Load into Generate", action: onLoad)
@@ -634,13 +726,13 @@ private struct LibraryDetailPanel: View {
                         .help("Reveal in Finder")
                         .disabled(!store.isOnline(detail.item))
                     Button {
-                        if let preview { NotificationCenter.default.post(name: .tanqueExtractPalette, object: preview) }
+                        if let paletteSource { NotificationCenter.default.post(name: .tanqueExtractPalette, object: paletteSource) }
                     } label: { Image(systemName: "paintpalette") }
                         .buttonStyle(DashboardGhostButtonStyle())
                         .fixedSize()
                         .help("Extract Palette: this image's main colours and the closest Wada palette")
                         .accessibilityLabel("Extract Palette")
-                        .disabled(preview == nil)
+                        .disabled(paletteSource == nil)
                     Button { store.selectedID = nil } label: { Image(systemName: "xmark") }
                         .buttonStyle(DashboardGhostButtonStyle())
                         .fixedSize()
@@ -683,15 +775,17 @@ private struct LibraryDetailPanel: View {
             }
             .padding(16)
         }
-        .task(id: detail.item.id) {
+        .task(id: PreviewKey(id: detail.item.id, largeViewOpen: largeViewOpen)) {
             preview = store.thumbnails.cached(detail.item.id)
-            guard store.isOnline(detail.item), let url = store.fileURL(for: detail.item) else { return }
+            guard !largeViewOpen, store.isOnline(detail.item), let url = store.fileURL(for: detail.item) else { return }
             let big = await Task.detached(priority: .userInitiated) {
                 LibraryThumbnails.makeThumbnail(url, maxPixel: 1200)
             }.value
             if let big { preview = NSImage(cgImage: big, size: NSSize(width: big.width, height: big.height)) }
         }
     }
+
+    private struct PreviewKey: Equatable { let id: Int64; let largeViewOpen: Bool }
 
     /// Which projects the image is in, and the project actions for it.
     private var projectsRow: some View {

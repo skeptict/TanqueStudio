@@ -627,6 +627,73 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(try idx.pruneUnseen(rootID: again).count, 0)
     }
 
+    // MARK: — Browsing with the keys (grid and large view)
+
+    @MainActor private func waitUntil(_ what: String, _ done: () -> Bool) async throws {
+        for _ in 0..<200 {
+            if done() { return }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTFail("timed out waiting for \(what)")
+    }
+
+    /// Paging past the first page loads more, and a refresh from elsewhere (a drive
+    /// mounting, a project change) keeps the place instead of dropping back to page one,
+    /// which would deselect the image and close the large view on it.
+    @MainActor func testPagingLoadsMoreAndARefreshKeepsThePlace() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("library-store-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let idx = try LibraryIndex(url: dir.appendingPathComponent("library.sqlite"))
+        let root = try idx.addRoot(path: "/Volumes/None/A", bookmark: nil)
+        try idx.upsert(rootID: root, records: (0..<600).map { rec("\($0).png", prompt: "owl", model: "m", taken: Double($0)) })
+
+        let store = LibraryStore(directory: dir)
+        try await waitUntil("the first page") { store.items.count == store.pageSize }
+        store.moveSelection(.right, columns: 4)
+        XCTAssertEqual(store.selectedID, store.items[0].id, "nothing selected starts at the first")
+        store.moveSelection(.down, columns: 4)
+        XCTAssertEqual(store.selectedID, store.items[4].id)
+        store.moveSelection(.up, columns: 4)
+        store.moveSelection(.left, columns: 4)
+        XCTAssertEqual(store.selectedID, store.items[0].id, "stops at the start")
+
+        for _ in 0..<(store.pageSize - 1) { store.moveSelection(.right, columns: 4) }
+        try await waitUntil("the second page") { store.items.count == 2 * store.pageSize }
+        for _ in 0..<10 { store.moveSelection(.right, columns: 4) }
+        let deep = store.selectedID
+        XCTAssertEqual(deep, store.items[store.pageSize + 9].id)
+
+        store.reload()
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(store.items.count, 2 * store.pageSize)
+        XCTAssertEqual(store.selectedID, deep, "a refresh keeps the place")
+
+        store.query.sort = .oldest
+        try await waitUntil("the new search") { store.items.count == store.pageSize }
+        XCTAssertNil(store.selectedID, "a new search starts from the top")
+    }
+
+    @MainActor func testMarkingOneImageMovesOnAndABatchStays() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("library-store-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let idx = try LibraryIndex(url: dir.appendingPathComponent("library.sqlite"))
+        let root = try idx.addRoot(path: "/Volumes/None/A", bookmark: nil)
+        try idx.upsert(rootID: root, records: (0..<3).map { rec("\($0).png", prompt: "owl", model: "m", taken: Double($0)) })
+        let store = LibraryStore(directory: dir)
+        try await waitUntil("the images") { store.items.count == 3 }
+
+        XCTAssertFalse(store.markSelection(key: "x"), "nothing selected, nothing marked")
+        store.click(store.items[0].id, modifiers: [])
+        XCTAssertTrue(store.markSelection(key: "X"))
+        XCTAssertEqual(store.items.map(\.flag), [.rejected, .none, .none])
+        XCTAssertEqual(store.selectedID, store.items[1].id, "moves on to the next")
+
+        store.click(store.items[2].id, modifiers: .command)
+        XCTAssertTrue(store.markSelection(key: "p"))
+        XCTAssertEqual(store.items.map(\.flag), [.rejected, .picked, .picked])
+        XCTAssertEqual(store.selectedIDs.count, 2, "a batch stays selected")
+    }
+
     // MARK: — Projects (phase 2a)
 
     private func ids(_ idx: LibraryIndex, _ q: LibraryIndex.Query) throws -> Set<String> {
