@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// Serialises all access to the index's single SQLite connection.
 actor LibraryDatabase {
     let index: LibraryIndex
-    init(url: URL) throws { index = try LibraryIndex(url: url) }
+    init(url: URL, hidesSensitive: Bool = false) throws { index = try LibraryIndex(url: url, hidesSensitive: hidesSensitive) }
     func perform<T>(_ body: (LibraryIndex) throws -> T) rethrows -> T { try body(index) }
 }
 
@@ -46,6 +46,27 @@ final class LibraryStore {
     private(set) var loras: [LibraryIndex.Facet] = []
     private(set) var detail: LibraryIndex.Detail?
     private(set) var rejectedCount = 0
+    /// Images the current search matches that are out of sight because they're tagged
+    /// NSFW or maybe.
+    private(set) var hiddenCount = 0
+    /// The last hand tag, for Undo: with NSFW hidden, a mistyped tag takes the image
+    /// straight out of sight.
+    private(set) var lastRatingChange: [LibraryIndex.RatingRecord] = []
+    /// The Library-wide switch: hide everything tagged NSFW or maybe. On until turned off.
+    var hidesSensitive: Bool {
+        didSet {
+            guard hidesSensitive != oldValue else { return }
+            defaults.set(hidesSensitive, forKey: Self.hidesSensitiveKey)
+            guard let db else { return }
+            let hide = hidesSensitive
+            Task {
+                await db.perform { $0.hidesSensitive = hide }
+                reload()
+            }
+        }
+    }
+    static let hidesSensitiveKey = "tanqueStudio.library.hidesSensitive"
+    private let defaults: UserDefaults
     /// Images that need a rescan before they can be matched as copies (indexed by an
     /// earlier build that didn't record their settings).
     private(set) var copiesNeedRescan = 0
@@ -89,11 +110,14 @@ final class LibraryStore {
     private var lastScanReload = Date.distantPast
     let thumbnails: LibraryThumbnails
 
-    init(directory: URL? = nil) {
+    init(directory: URL? = nil, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let hide = defaults.object(forKey: Self.hidesSensitiveKey) as? Bool ?? true
+        hidesSensitive = hide
         let dir = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("TanqueStudio/Library", isDirectory: true)
         thumbnails = LibraryThumbnails(directory: dir.appendingPathComponent("Thumbs", isDirectory: true))
-        do { db = try LibraryDatabase(url: dir.appendingPathComponent("library.sqlite")) }
+        do { db = try LibraryDatabase(url: dir.appendingPathComponent("library.sqlite"), hidesSensitive: hide) }
         catch { lastMessage = "Couldn't open the library index: \(error)" }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
@@ -258,13 +282,14 @@ final class LibraryStore {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
             do {
-                let (n, page, m, l, r, stale) = try await db.perform { idx in
+                let (n, page, m, l, r, stale, hidden) = try await db.perform { idx in
                     (try idx.count(q), try idx.items(q, limit: limit, offset: 0),
                      try idx.modelFacets(rootID: q.rootID), try idx.loraFacets(rootID: q.rootID),
-                     try idx.flagCount(.rejected), q.onlyCopies ? try idx.needsRereadForCopies() : 0)
+                     try idx.flagCount(.rejected), q.onlyCopies ? try idx.needsRereadForCopies() : 0,
+                     try idx.hiddenCount(q))
                 }
                 guard !Task.isCancelled else { return }
-                total = n; items = page; models = m; loras = l; rejectedCount = r; copiesNeedRescan = stale
+                total = n; items = page; models = m; loras = l; rejectedCount = r; copiesNeedRescan = stale; hiddenCount = hidden
                 if let sel = selectedID, !page.contains(where: { $0.id == sel }) { selectedID = nil }
                 let shown = Set(page.map(\.id))
                 if !selectedIDs.isSubset(of: shown) { selectedIDs.formIntersection(shown) }
@@ -280,11 +305,25 @@ final class LibraryStore {
         guard let db, !loadingMore, items.count < total,
               let idx = items.firstIndex(of: item), idx >= items.count - 40 else { return }
         loadingMore = true
-        let q = query, offset = items.count, limit = pageSize
+        // Images marked or tagged out of the current filter stay in the grid but no longer
+        // match, so they don't count towards the offset: counting them skipped as many
+        // images further down as you'd just worked through.
+        let q = query, offset = items.count { stillMatches($0) }, limit = pageSize
         Task {
             defer { loadingMore = false }
             guard let more = try? await db.perform({ try $0.items(q, limit: limit, offset: offset) }), q == query else { return }
-            items.append(contentsOf: more)
+            let loaded = Set(items.map(\.id))
+            items.append(contentsOf: more.filter { !loaded.contains($0.id) })
+        }
+    }
+
+    private func stillMatches(_ item: LibraryIndex.Item) -> Bool {
+        if let rating = query.rating, item.rating != rating { return false }
+        switch query.flag {
+        case .any: return true
+        case .picked: return item.flag == .picked
+        case .rejected: return item.flag == .rejected
+        case .unflagged: return item.flag == .none
         }
     }
 
@@ -335,19 +374,24 @@ final class LibraryStore {
         if let item = items.first(where: { $0.id == target }) { loadMoreIfNeeded(current: item) }
     }
 
-    /// X, P or U: marks the selection. One image moves on to the next (Lightroom-style);
-    /// a batch stays selected. False if nothing is selected.
+    /// The review keys. X, P, U mark (delete, keep, clear); N, M, S tag (NSFW, maybe,
+    /// safe). One image moves on to the next (Lightroom-style); a batch stays selected.
+    /// False if nothing is selected.
     func markSelection(key: String) -> Bool {
         guard let selectedID else { return false }
-        let key = key.lowercased()
-        let flag: LibraryIndex.Flag = key == "x" ? .rejected : key == "p" ? .picked : .none
-        if selectedIDs.count > 1 {
-            setFlag(flag, ids: orderedSelection)
-        } else {
-            setFlag(flag, id: selectedID)
-            // An image opened from outside the loaded grid (a kept copy) has no next one.
-            if items.contains(where: { $0.id == selectedID }) { moveSelection(.right, columns: 1) }
+        let batch = selectedIDs.count > 1
+        let ids = batch ? orderedSelection : [selectedID]
+        switch key.lowercased() {
+        case "x": setFlag(.rejected, ids: ids)
+        case "p": setFlag(.picked, ids: ids)
+        case "u": setFlag(.none, ids: ids)
+        case "n": if setRating(.nsfw, ids: ids) { return true }
+        case "m": if setRating(.maybe, ids: ids) { return true }
+        case "s": if setRating(.safe, ids: ids) { return true }
+        default: return false
         }
+        // An image opened from outside the loaded grid (a kept copy) has no next one.
+        if !batch, items.contains(where: { $0.id == selectedID }) { moveSelection(.right, columns: 1) }
         return true
     }
 
@@ -390,6 +434,69 @@ final class LibraryStore {
         }
     }
 
+    // MARK: NSFW tags
+
+    /// Tags images by hand (`.unchecked` clears). With NSFW hidden, images tagged NSFW or
+    /// maybe leave the grid at once and the selection moves to the next one still shown.
+    /// Returns whether that happened.
+    @discardableResult
+    func setRating(_ rating: LibraryIndex.Rating, ids: [Int64]) -> Bool {
+        guard let db, !ids.isEmpty else { return false }
+        let set = Set(ids)
+        for i in items.indices where set.contains(items[i].id) { items[i].rating = rating }
+        if let d = detail?.item.id, set.contains(d) { detail?.item.rating = rating }
+        let hides = hidesSensitive && rating.isSensitive
+        if hides {
+            let first = items.firstIndex { set.contains($0.id) } ?? 0
+            let shown = items.count
+            items.removeAll { set.contains($0.id) }
+            let gone = shown - items.count
+            total -= gone
+            hiddenCount += gone
+            if selectedID.map(set.contains) ?? false || !selectedIDs.isDisjoint(with: set) {
+                selectedIDs = []
+                selectedID = items.isEmpty ? nil : items[min(first, items.count - 1)].id
+            }
+        }
+        Task {
+            do {
+                lastRatingChange = try await db.perform { try $0.setRating(rating, ids: ids) }
+                reloadProjects()   // covers and counts
+                if hides, let last = items.last { loadMoreIfNeeded(current: last) }
+            } catch { lastMessage = "Couldn't save the tag: \(error)" }
+        }
+        return hides
+    }
+
+    func undoRating() {
+        guard let db, !lastRatingChange.isEmpty else { return }
+        let records = lastRatingChange
+        lastRatingChange = []
+        Task {
+            do {
+                try await db.perform { try $0.restoreRatings(records) }
+                reload()
+                loadDetail()
+            } catch { lastMessage = "Couldn't undo the tag: \(error)" }
+        }
+    }
+
+    /// Tags everything the current search and filters show.
+    func setRatingOnAllShown(_ rating: LibraryIndex.Rating) {
+        guard let db else { return }
+        let q = query
+        Task {
+            do {
+                let n = try await db.perform { try $0.setRating(rating, matching: q) }
+                lastRatingChange = []
+                lastMessage = rating == .unchecked ? "Cleared the NSFW tag on \(n.formatted()) images."
+                    : "Tagged \(n.formatted()) images “\(rating.title)”."
+                reload()
+                loadDetail()
+            } catch { lastMessage = "Couldn't save the tags: \(error)" }
+        }
+    }
+
     // MARK: Culling
 
     struct CullPlan: Equatable {
@@ -399,12 +506,15 @@ final class LibraryStore {
         var roots = 0
         /// Marked images on drives that aren't connected: left alone this time.
         var offlineCount = 0
+        /// Marked images the "Hide NSFW" switch keeps out of sight. They move too.
+        var hiddenCount = 0
     }
 
     /// What "Move to Cull" would do right now.
     func cullPlan() async -> CullPlan {
         guard let db, let tallies = try? await db.perform({ try $0.rejectedTally() }) else { return CullPlan() }
         var plan = CullPlan()
+        plan.hiddenCount = (try? await db.perform { try $0.hiddenRejectedCount() }) ?? 0
         for t in tallies {
             if roots.first(where: { $0.id == t.rootID })?.online == true {
                 plan.count += t.count; plan.bytes += t.bytes; plan.folders += t.folders; plan.roots += 1
@@ -665,7 +775,9 @@ final class LibraryStore {
         let rootPaths = Dictionary(uniqueKeysWithValues: roots.filter(\.online).map { ($0.id, $0.path) })
         moving = true
         Task {
-            let locs = (try? await db.perform { idx in try ids.map { try idx.locations(ids: $0) } ?? idx.locations(matching: q) }) ?? []
+            let (locs, hidden) = (try? await db.perform { idx in
+                (try ids.map { try idx.locations(ids: $0) } ?? idx.locations(matching: q), ids == nil ? try idx.hiddenCount(q) : 0)
+            }) ?? ([], 0)
             let r = await Task.detached(priority: .userInitiated) {
                 let scoped = dest.startAccessingSecurityScopedResource()
                 defer { if scoped { dest.stopAccessingSecurityScopedResource() } }
@@ -673,6 +785,7 @@ final class LibraryStore {
             }.value
             moving = false
             var msg = "Copied \(r.copied.formatted()) \(r.copied == 1 ? "image" : "images") to “\(dest.lastPathComponent)”."
+            if hidden > 0 { msg += " \(hidden.formatted()) hidden NSFW \(hidden == 1 ? "image wasn't" : "images weren't") copied." }
             if r.offline > 0 { msg += " \(r.offline.formatted()) skipped: drive not connected." }
             if let f = r.failures.first { msg += " \(r.failures.count.formatted()) failed — first: \(f)" }
             lastMessage = msg

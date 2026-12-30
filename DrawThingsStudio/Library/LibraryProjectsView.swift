@@ -246,6 +246,8 @@ struct LibrarySelectionPanel: View {
                     Button("Clear (U)") { store.setFlag(.none, ids: ids) }
                         .buttonStyle(DashboardGhostButtonStyle()).fixedSize()
                 }
+                DashboardCardLabel(text: "NSFW tag")
+                LibraryRatingButtons(current: nil) { store.setRating($0, ids: ids) }
                 Text("Cmd-click adds or removes one image, Shift-click selects a range, Cmd-A selects everything loaded.")
                     .font(TanqueDS.Font.mono(9.5)).foregroundStyle(DashboardDS.muted)
                     .fixedSize(horizontal: false, vertical: true)

@@ -45,8 +45,9 @@ struct LibraryLargeView: View {
             store.moveSelection(.init(press.key), columns: columns)
             return .handled
         }
-        .onKeyPress(characters: CharacterSet(charactersIn: "xXpPuU")) { press in
-            store.markSelection(key: press.characters) ? .handled : .ignored
+        .onKeyPress(characters: CharacterSet(charactersIn: LibraryView.reviewKeys)) { press in
+            guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+            return store.markSelection(key: press.characters) ? .handled : .ignored
         }
         .onAppear { focused = true }
         .task(id: LoadKey(id: item?.id, online: online)) {
@@ -76,6 +77,7 @@ struct LibraryLargeView: View {
                         .background(item.flag == .rejected ? DashboardDS.red : DashboardDS.green, in: Capsule())
                         .fixedSize()
                 }
+                LibraryRatingBadge(rating: item.rating)
             }
             Spacer()
             pageButton("chevron.left", help: "Previous (←)", enabled: (index ?? 0) > 0, move: .left)
