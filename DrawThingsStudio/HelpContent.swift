@@ -33,6 +33,7 @@ enum HelpTopicID {
     static let compare         = "compare"
     static let storyFlow       = "storyflow"
     static let storyStudio     = "story-studio"
+    static let renderQueue     = "render-queue"
     static let ledger          = "ledger"
     static let filmFinish      = "film-finish"
     static let troubleshooting = "troubleshooting"
@@ -72,6 +73,7 @@ enum HelpLibrary {
         HelpTopicID.compare,
         HelpTopicID.storyFlow,
         HelpTopicID.storyStudio,
+        HelpTopicID.renderQueue,
         HelpTopicID.ledger,
         HelpTopicID.filmFinish,
         HelpTopicID.troubleshooting,

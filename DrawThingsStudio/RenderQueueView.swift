@@ -510,6 +510,7 @@ struct RenderQueueView: View {
                 Text("No jobs yet — set up axes above and press Expand.")
                     .font(TanqueDS.Font.bodySmall)
                     .foregroundStyle(DashboardDS.muted)
+                HelpTopicLink(title: "Learn more…", topic: HelpTopicID.renderQueue)
             }
 
             ForEach(Array(jobs.enumerated()), id: \.element.id) { index, job in
