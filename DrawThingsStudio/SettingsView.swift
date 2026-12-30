@@ -724,7 +724,7 @@ struct SettingsView: View {
 
                         Rectangle().fill(DashboardDS.border).frame(height: 1)
 
-                        Text("Tanque Studio is MIT licensed. It is built on Sparkle, gRPC Swift, Draw Things' gRPC client and other open-source projects, whose licenses and notices are listed here.")
+                        Text("Tanque Studio is MIT licensed and is an independent app, not made by or affiliated with Draw Things. It is built on Sparkle, gRPC Swift, the DT-gRPC-Swift-Client library and other open-source projects, whose licenses and notices are listed here.")
                             .font(TanqueDS.Font.bodySmall)
                             .foregroundStyle(DashboardDS.muted)
                             .frame(maxWidth: .infinity, alignment: .leading)

@@ -7,6 +7,8 @@ order: 13
 
 StoryFlow is a **workflow engine**: instead of one prompt → one image, you build a list of steps that accumulate a config and a prompt, then generate — repeatedly, with loops and variables. Good for series work: same scene at ten seeds, one character in five settings, style sweeps.
 
+StoryFlow, its project format and its Draw Things Pipeline script are by wetcircuit (Cutscene Artist): [cutsceneartist.com/DrawThings](https://cutsceneartist.com/DrawThings). Tanque Studio opens, edits and runs StoryFlow projects.
+
 ## The three panels
 
 - **Variables** (left) — reusable pieces, referenced by prefix in step text:

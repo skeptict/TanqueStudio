@@ -3,17 +3,14 @@
 //  Tanque Studio
 //
 //  What the recipe compares against: Draw Things' own "recommended settings" for the
-//  model, worked out the way Draw Things' CLI works them out.
+//  model, written to match the results of Draw Things' CLI.
 //
-//  DT's `RecommendedSettingsResolver` (draw-things-community,
-//  Apps/DrawThingsCLI/DrawThingsCLI.swift:1025–1190) starts from
-//  `GenerationConfiguration.default` (Libraries/DataModels/Sources/Defaults.swift) and
-//  overlays the best-matching community config. It matches on the exact model file, then
-//  the same *prefix* (the filename with trailing quantization tokens stripped), then a
-//  prefix that starts the model's own, then the model version — at each step preferring a
-//  config whose LoRAs include the ones in use.
+//  The baseline is Draw Things' default settings with the best-matching preset laid over
+//  them. A preset matches on the exact model file, then the same *prefix* (the filename
+//  with trailing quantization tokens stripped), then a prefix that starts the model's own.
+//  A preset whose LoRAs include the ones in use is preferred, but an exact or same-prefix match without them beats a looser one with them.
 //
-//  Ported as written except the last step: the app doesn't keep model versions
+//  Draw Things' CLI also tries the model version last. The app doesn't keep versions
 //  (`DrawThingsModel` holds a name and a filename), and guessing one from a filename is
 //  how wrong-model bugs start.
 //
@@ -89,58 +86,62 @@ enum RecipeBaselineResolver {
         }
     }
 
-    // MARK: Matching (DT's CLI, ported)
+    // MARK: Matching
 
-    /// The tokens DT strips from the end of a model's stem: precision and quantization.
-    private static let quantizationTokens: Set<String> = ["f16", "svd", "q5p", "q6p", "q8p", "i8x"]
-
-    /// `krea_2_turbo_i8x.ckpt` → `krea_2_turbo`. Port of DT's `prefix(for:)`.
-    static func prefix(for file: String) -> String {
-        let stem = (file as NSString).deletingPathExtension
-        guard !stem.isEmpty else { return "" }
-        var components = stem.components(separatedBy: "_")
-        while let last = components.last, quantizationTokens.contains(last) {
-            components.removeLast()
-        }
-        return components.joined(separator: "_")
+    /// How closely a preset's model relates to the requested one.
+    private enum Fit {
+        case exact, family, parent
     }
 
-    /// The preset Draw Things would treat as this model's recommendation, or nil.
+    private static let precisionTags: Set<String> = ["f16", "svd", "q5p", "q6p", "q8p", "i8x"]
+
+    /// The model file's family name: no extension and no trailing precision tags.
+    /// Empty when the name consists only of tags.
+    static func prefix(for file: String) -> String {
+        let name = (file as NSString).deletingPathExtension
+        var parts = name.components(separatedBy: "_")
+        while let last = parts.last, precisionTags.contains(last) {
+            parts.removeLast()
+        }
+        return parts.joined(separator: "_")
+    }
+
+    /// The recommended preset for a model file, or nil when none is related to it.
+    /// A preset that includes all of `loras` is preferred, but an exact or family fit
+    /// without them still beats a parent fit. Earlier presets win ties.
     static func match(model: String, loras: Set<String>, in presets: [RecipePreset]) -> RecipePreset? {
         guard !model.isEmpty else { return nil }
-        let modelPrefix = prefix(for: model)
-        if let best = pick(presets, loras,
-                           first: { $0.model == model },
-                           second: {
-                               guard !modelPrefix.isEmpty, let m = $0.model else { return false }
-                               return prefix(for: m) == modelPrefix
-                           }) {
-            return best
+
+        let family = prefix(for: model)
+        let candidates = presets.compactMap { preset in
+            fit(of: preset, model: model, family: family).map { (preset: preset, fit: $0) }
         }
-        return pick(presets, loras, first: {
-            guard !modelPrefix.isEmpty, let m = $0.model else { return false }
-            let presetPrefix = prefix(for: m)
-            return !presetPrefix.isEmpty && modelPrefix.hasPrefix("\(presetPrefix)_")
-        }, second: nil)
+
+        // With no LoRAs requested every preset carries them, so this order covers both cases.
+        let priorities: [(fit: Fit, needsLoras: Bool)] = [
+            (.exact, true), (.family, true),
+            (.exact, false), (.family, false),
+            (.parent, true), (.parent, false)
+        ]
+        for priority in priorities {
+            let winner = candidates.first {
+                $0.fit == priority.fit
+                    && (!priority.needsLoras || loras.isSubset(of: $0.preset.loraFiles))
+            }
+            if let winner { return winner.preset }
+        }
+        return nil
     }
 
-    /// Port of DT's `matchWithLoRAs`: with LoRAs in use, a preset carrying all of them
-    /// beats one that doesn't, at each rung; without, the first match wins.
-    private static func pick(_ presets: [RecipePreset], _ loras: Set<String>,
-                             first: (RecipePreset) -> Bool,
-                             second: ((RecipePreset) -> Bool)?) -> RecipePreset? {
-        guard !loras.isEmpty else {
-            if let hit = presets.first(where: first) { return hit }
-            return second.flatMap { presets.first(where: $0) }
-        }
-        let carriesLoRAs: (RecipePreset) -> Bool = { loras.isSubset(of: $0.loraFiles) }
-        guard let second else {
-            return presets.first { first($0) && carriesLoRAs($0) } ?? presets.first(where: first)
-        }
-        return presets.first { first($0) && carriesLoRAs($0) }
-            ?? presets.first { second($0) && carriesLoRAs($0) }
-            ?? presets.first(where: first)
-            ?? presets.first(where: second)
+    /// The closest fit between a preset and the requested model, or nil if they are unrelated.
+    private static func fit(of preset: RecipePreset, model: String, family: String) -> Fit? {
+        guard let presetModel = preset.model else { return nil }
+        if presetModel == model { return .exact }
+
+        let presetFamily = prefix(for: presetModel)
+        if presetFamily.isEmpty { return nil }
+        if presetFamily == family { return .family }
+        return family.hasPrefix(presetFamily + "_") ? .parent : nil
     }
 
     // MARK: Resolving

@@ -1,9 +1,10 @@
 import XCTest
 @testable import Tanque_Studio
 
-/// Pins the playback frame rate, which since 2026-09-24 is a port of Draw Things'
-/// own `framesPerSecondForModel` and **never** reads `config.fps` (DT's SVD
-/// `fps_id`). `StoryFlowEngine.clipFPS` delegates to the same property.
+/// Pins the playback frame rate, which since 2026-09-24 matches the frame rate Draw
+/// Things uses for each model (its `ModelZoo.framesPerSecondForModel`) and **never**
+/// reads `config.fps` (DT's SVD `fps_id`). `StoryFlowEngine.clipFPS` delegates to the
+/// same property.
 ///
 /// `playbackFPS` serves surfaces with no duration math (the gallery's Export
 /// Movie, the Render Queue). `StoryFlowEngine.clipFPS` is the inverse of

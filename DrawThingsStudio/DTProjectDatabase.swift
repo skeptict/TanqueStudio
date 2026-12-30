@@ -579,38 +579,50 @@ final class DTProjectDatabase: @unchecked Sendable {
     private lazy var legacyTextHistory: [Int64: [DTTextHistoryEntry]] = fetchTextHistory()
     private lazy var legacyTextLineagePointers: [Int64: Int64] = fetchTextLineagePointers()
 
-    /// Ported from dtm's `TextHistory::get_edit` (`text_history.rs`): resolve the
-    /// prompt text at a given `(lineage, edits)` point by finding the closest
-    /// recorded starting point at or before it, then replaying modifications up
-    /// to that edit count.
-    private static func resolveLegacyPrompt(
+    /// Rebuilds a prompt stored as a starting text plus a list of edits.
+    /// Returns empty texts when the history has no entry at or before `edits`.
+    /// Written to match the results of dtm, which reads the same older projects.
+    static func resolveLegacyPrompt(
         lineage: Int64, edits: Int64,
         history: [Int64: [DTTextHistoryEntry]], pointers: [Int64: Int64]
     ) -> (positive: String, negative: String) {
-        let resolvedLineage = pointers[lineage] ?? lineage
-        guard let candidates = history[resolvedLineage],
-              let node = candidates.filter({ $0.startEdits <= edits }).max(by: { $0.startEdits < $1.startEdits })
-        else { return ("", "") }
+        let source = pointers[lineage] ?? lineage
+        guard let entry = latestEntry(in: history[source] ?? [], notAfter: edits) else {
+            return ("", "")
+        }
 
-        var positive = Array(node.startPositiveText)
-        var negative = Array(node.startNegativeText)
-        let replayCount = min(Int(edits - node.startEdits), node.modifications.count)
-        guard replayCount > 0 else { return (String(positive), String(negative)) }
+        // startEdits <= edits, so the wrapped difference is exact when read as unsigned.
+        let editCount = Int(clamping: UInt64(bitPattern: edits &- entry.startEdits))
 
-        for mod in node.modifications.prefix(replayCount) {
-            let chars = Array(mod.text)
-            switch mod.type {
-            case .positive:
-                let loc = min(max(mod.location, 0), positive.count)
-                let len = min(max(mod.length, 0), positive.count - loc)
-                positive.replaceSubrange(loc..<(loc + len), with: chars)
-            case .negative:
-                let loc = min(max(mod.location, 0), negative.count)
-                let len = min(max(mod.length, 0), negative.count - loc)
-                negative.replaceSubrange(loc..<(loc + len), with: chars)
+        // Character arrays keep positions stable: a String could merge neighbours after an edit.
+        var positive = Array(entry.startPositiveText)
+        var negative = Array(entry.startNegativeText)
+        for modification in entry.modifications.prefix(editCount) {
+            switch modification.type {
+            case .positive: apply(modification, to: &positive)
+            case .negative: apply(modification, to: &negative)
             }
         }
         return (String(positive), String(negative))
+    }
+
+    /// The entry with the largest `startEdits` that is not above `edits`; the first one on a tie.
+    private static func latestEntry(
+        in entries: [DTTextHistoryEntry], notAfter edits: Int64
+    ) -> DTTextHistoryEntry? {
+        var latest: DTTextHistoryEntry?
+        for entry in entries where entry.startEdits <= edits {
+            if let current = latest, current.startEdits >= entry.startEdits { continue }
+            latest = entry
+        }
+        return latest
+    }
+
+    /// Replaces the modification's range with its text, limiting the range to what exists.
+    private static func apply(_ modification: DTTextModification, to text: inout [Character]) {
+        let start = min(max(modification.location, 0), text.count)
+        let length = min(max(modification.length, 0), text.count - start)
+        text.replaceSubrange(start..<(start + length), with: modification.text)
     }
 
     // MARK: - Grouping
