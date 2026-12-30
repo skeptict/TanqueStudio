@@ -13,6 +13,8 @@ struct LibraryView: View {
     @State private var largeImage: LibraryLargeView.LoadedImage?
     @State private var gridWidth: CGFloat = 0
     @FocusState private var gridFocused: Bool
+    /// X / P / U mark, N / M / S tag: the same in the grid and the large view.
+    static let reviewKeys = "xXpPuUnNmMsS"
 
     var body: some View {
         HStack(spacing: 0) {
@@ -221,6 +223,7 @@ private struct LibrarySidebar: View {
                 .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border2, lineWidth: 1))
             }
             markMenu
+            ratingMenu
             checkRow("Has a copy elsewhere", isOn: $store.query.onlyCopies)
                 .help("Images whose prompt, seed, model, size and settings match another image. One copy of each group is never listed, so marking everything here for deletion still keeps one.")
             if store.query.onlyCopies && store.copiesNeedRescan > 0 {
@@ -246,8 +249,23 @@ private struct LibrarySidebar: View {
         } message: {
             Text("Only marks them in the Library. No files are moved or deleted, and you can clear the marks again.")
         }
+        .confirmationDialog(bulkRatingTitle, isPresented: Binding(get: { bulkRating != nil }, set: { if !$0 { bulkRating = nil } })) {
+            if let r = bulkRating {
+                Button(r == .unchecked ? "Clear Tags" : "Tag as \(r.title)") { store.setRatingOnAllShown(r) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Replaces any NSFW tag they already have, and can't be undone in one step. The image files aren't changed.")
+        }
     }
 
+    private var bulkRatingTitle: String {
+        guard let r = bulkRating else { return "" }
+        return r == .unchecked ? "Clear the NSFW tag on all \(store.total.formatted()) images shown?"
+            : "Tag all \(store.total.formatted()) images shown as “\(r.title)”?"
+    }
+
+    @State private var bulkRating: LibraryIndex.Rating?
     @State private var confirmBulkReject = false
     @State private var cullPlan: LibraryStore.CullPlan?
 
@@ -308,6 +326,9 @@ private struct LibrarySidebar: View {
             lines.append("\(p.count.formatted()) \(p.count == 1 ? "file" : "files"), \(size), from \(p.folders.formatted()) \(p.folders == 1 ? "folder" : "folders").")
             lines.append("They move into “Tanque Cull” inside \(p.roots == 1 ? "their Library folder" : "each Library folder"), keeping their paths. Nothing is deleted, and Restore puts them back.")
             lines.append("No space is freed until you delete the Cull folder yourself in Finder.")
+        }
+        if p.hiddenCount > 0 {
+            lines.append("This includes \(p.hiddenCount.formatted()) NSFW \(p.hiddenCount == 1 ? "image that is" : "images that are") hidden right now.")
         }
         if p.offlineCount > 0 {
             lines.append(p.offlineCount == 1 ? "1 marked image is on a drive that isn't connected and stays where it is."
@@ -375,6 +396,26 @@ private struct LibrarySidebar: View {
         }
     }
 
+    private var ratingMenu: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("NSFW tag").font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.muted2)
+            Menu {
+                Button("Any") { store.query.rating = nil }
+                Divider()
+                ForEach(LibraryIndex.Rating.allCases, id: \.self) { r in Button(r.title) { store.query.rating = r } }
+            } label: {
+                Text(store.query.rating?.title ?? "Any").lineLimit(1)
+            }
+            .menuStyle(.borderlessButton)
+            .font(TanqueDS.Font.mono(11))
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border2, lineWidth: 1))
+            Text("N tags NSFW · M maybe · S safe")
+                .font(TanqueDS.Font.mono(9.5)).foregroundStyle(DashboardDS.muted)
+        }
+    }
+
     /// Acts on everything the current filters match. Only offered once something is
     /// filtered, so the whole library can't be marked by accident.
     @ViewBuilder private var bulkActions: some View {
@@ -384,6 +425,16 @@ private struct LibrarySidebar: View {
                     .buttonStyle(DashboardGhostButtonStyle())
                 Button("Clear marks on all \(store.total.formatted())") { store.setFlagOnAllShown(.none) }
                     .buttonStyle(DashboardGhostButtonStyle())
+                Menu {
+                    ForEach(LibraryIndex.Rating.allCases.reversed(), id: \.self) { r in
+                        Button(r == .unchecked ? "Clear Tag" : r.title) { bulkRating = r }
+                    }
+                } label: {
+                    Text("Tag all \(store.total.formatted()) as")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .font(TanqueDS.Font.mono(11))
                 let targets = store.projects.filter { !$0.isSmart && $0.id != store.query.projectID }
                 Menu {
                     ForEach(targets) { p in Button(p.name) { store.addAllShown(toProject: p.id) } }
@@ -476,6 +527,21 @@ private struct LibraryToolbar: View {
                 .font(TanqueDS.Font.mono(11))
                 .foregroundStyle(DashboardDS.muted2)
                 .fixedSize()
+            if !store.lastRatingChange.isEmpty {
+                Button("Undo tag") { store.undoRating() }
+                    .buttonStyle(DashboardGhostButtonStyle())
+                    .fixedSize()
+                    .help("Puts back the tag the last tagged images had before")
+            }
+            Button { store.hidesSensitive.toggle() } label: {
+                Label(store.hidesSensitive ? "\(store.hiddenCount.formatted()) hidden" : "NSFW shown",
+                      systemImage: store.hidesSensitive ? "eye.slash" : "eye")
+            }
+            .buttonStyle(DashboardGhostButtonStyle())
+            .fixedSize()
+            .help(store.hidesSensitive ? "Images tagged NSFW or maybe are hidden across the Library. Click to show them."
+                                       : "Click to hide images tagged NSFW or maybe across the Library.")
+            .accessibilityLabel(store.hidesSensitive ? "Show NSFW images, \(store.hiddenCount) hidden" : "Hide NSFW images")
             // The Labs tab-bar pill, not `.segmented`, which takes the system accent colour.
             HStack(spacing: 2) {
                 ForEach(LibraryIndex.Query.Sort.allCases, id: \.self) { sort in
@@ -525,6 +591,12 @@ private struct LibraryGrid: View {
                 Image(systemName: "photo.on.rectangle.angled").font(.system(size: 28)).foregroundStyle(DashboardDS.muted)
                 Text(store.roots.isEmpty ? "No folders yet" : (store.scan != nil ? "Indexing…" : "No images match"))
                     .font(TanqueDS.Font.monoSemiBold(12)).foregroundStyle(DashboardDS.muted2)
+                if store.hiddenCount > 0 {
+                    Text("\(store.hiddenCount.formatted()) hidden because \(store.hiddenCount == 1 ? "it's" : "they're") tagged NSFW or maybe.")
+                        .font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.muted)
+                    Button("Show NSFW images") { store.hidesSensitive = false }
+                        .buttonStyle(DashboardGhostButtonStyle()).fixedSize()
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -575,12 +647,13 @@ private struct LibraryGrid: View {
                 return .handled
             }
             .onKeyPress(.escape) { store.selectedID = nil; return .handled }
-            .onKeyPress(characters: CharacterSet(charactersIn: "xXpPuUaA")) { press in
+            .onKeyPress(characters: CharacterSet(charactersIn: LibraryView.reviewKeys + "aA")) { press in
                 let key = press.characters.lowercased()
                 if key == "a" {
                     guard press.modifiers.contains(.command) else { return .ignored }
                     store.selectAllLoaded(); return .handled
                 }
+                guard press.modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
                 return store.markSelection(key: key) ? .handled : .ignored
             }
         }
@@ -607,6 +680,11 @@ private struct LibraryGrid: View {
         if ids.count == 1 {
             Button("View Large") { onOpenLarge(item.id) }
             Divider()
+        }
+        Menu("Tag\(noun)") {
+            ForEach(LibraryIndex.Rating.allCases.reversed(), id: \.self) { r in
+                Button(r == .unchecked ? "Clear Tag" : r.title) { store.setRating(r, ids: ids) }
+            }
         }
         Menu("Add\(noun) to Project") { LibraryAddToProjectItems(store: store, ids: ids) }
         if let p = store.currentProject, !p.isSmart {
@@ -652,6 +730,7 @@ private struct LibraryCell: View {
                     .padding(5)
             }
         }
+        .overlay(alignment: .topLeading) { LibraryRatingBadge(rating: item.rating).padding(6) }
         .overlay {
             if item.flag == .rejected { Color.black.opacity(0.45) }
         }
@@ -748,8 +827,11 @@ private struct LibraryDetailPanel: View {
                             .foregroundStyle(DashboardDS.muted2)
                     }
                 }
+                LibraryRatingButtons(current: detail.item.rating) { store.setRating($0, ids: [detail.item.id]) }
                 projectsRow
-                if let kept = detail.keptCopy {
+                if let kept = detail.keptCopy, store.hidesSensitive, kept.rating.isSensitive {
+                    Text("Copy of a hidden image kept elsewhere.").font(TanqueDS.Font.mono(10)).foregroundStyle(DashboardDS.muted)
+                } else if let kept = detail.keptCopy {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Copy of an image kept elsewhere:").font(TanqueDS.Font.mono(10)).foregroundStyle(DashboardDS.muted)
                         Button((store.roots.first { $0.id == kept.rootID }?.name ?? "") + "/" + kept.relativePath) {

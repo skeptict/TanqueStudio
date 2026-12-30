@@ -25,11 +25,31 @@ nonisolated final class LibraryIndex {
         let model: String?
         let hasPrompt: Bool
         var flag: Flag = .none
+        var rating: Rating = .unchecked
     }
 
     /// Lightroom-style review flags. Stored in the index only: rejecting never touches
     /// the file (moving rejects to a Cull folder is a separate step, `LibraryCull`).
     nonisolated enum Flag: Int, CaseIterable { case rejected = -1, none = 0, picked = 1 }
+
+    /// Whether an image is suitable to show. Separate from `Flag`: tagging never marks
+    /// or moves anything. Stored in the index only; the image files aren't changed.
+    nonisolated enum Rating: Int, CaseIterable, Codable {
+        case unchecked = 0, safe = 1, maybe = 2, nsfw = 3
+        /// What the "Hide NSFW" switch hides. An unchecked image stays visible, badged.
+        var isSensitive: Bool { self == .maybe || self == .nsfw }
+        var title: String {
+            switch self {
+            case .unchecked: return "Not checked"
+            case .safe: return "Safe"
+            case .maybe: return "Maybe NSFW"
+            case .nsfw: return "NSFW"
+            }
+        }
+    }
+
+    /// Who set a tag. A hand-set tag is never overwritten by an automatic one.
+    nonisolated enum RatingSource: Int { case you = 1 }
 
     nonisolated struct Detail: Equatable {
         var item: Item
@@ -66,19 +86,23 @@ nonisolated final class LibraryIndex {
         var onlyCopies = false
         /// Only images in this (manual) project.
         var projectID: Int64?
+        /// Only images with this NSFW tag.
+        var rating: Rating?
 
         init(text: String = "", model: String? = nil, lora: String? = nil, rootID: Int64? = nil,
              minSide: Int? = nil, from: Date? = nil, to: Date? = nil, onlyWithPrompt: Bool = false,
-             sort: Sort = .newest, flag: FlagFilter = .any, onlyCopies: Bool = false, projectID: Int64? = nil) {
+             sort: Sort = .newest, flag: FlagFilter = .any, onlyCopies: Bool = false, projectID: Int64? = nil,
+             rating: Rating? = nil) {
             self.text = text; self.model = model; self.lora = lora; self.rootID = rootID; self.minSide = minSide
             self.from = from; self.to = to; self.onlyWithPrompt = onlyWithPrompt; self.sort = sort
             self.flag = flag; self.onlyCopies = onlyCopies; self.projectID = projectID
+            self.rating = rating
         }
 
         // Smart projects store a Query as JSON. Every key is optional on the way in, so a
         // query saved by this build still opens after later builds add filters.
         nonisolated private enum CodingKeys: String, CodingKey {
-            case text, model, lora, rootID, minSide, from, to, onlyWithPrompt, sort, flag, onlyCopies, projectID
+            case text, model, lora, rootID, minSide, from, to, onlyWithPrompt, sort, flag, onlyCopies, projectID, rating
         }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -95,6 +119,7 @@ nonisolated final class LibraryIndex {
             flag = (try? c.decodeIfPresent(FlagFilter.self, forKey: .flag)) ?? .any
             onlyCopies = try c.decodeIfPresent(Bool.self, forKey: .onlyCopies) ?? false
             projectID = try c.decodeIfPresent(Int64.self, forKey: .projectID)
+            rating = (try? c.decodeIfPresent(Rating.self, forKey: .rating)) ?? nil
         }
     }
 
@@ -118,8 +143,12 @@ nonisolated final class LibraryIndex {
     nonisolated enum IndexError: Error { case open(String), sql(String) }
 
     private var db: OpaquePointer?
+    /// Leaves images tagged NSFW or maybe out of every query: the grid, counts, project
+    /// covers, and anything that acts on "all shown".
+    var hidesSensitive: Bool
 
-    init(url: URL) throws {
+    init(url: URL, hidesSensitive: Bool = false) throws {
+        self.hidesSensitive = hidesSensitive
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK else {
             throw IndexError.open(String(cString: sqlite3_errmsg(db)))
@@ -208,6 +237,33 @@ nonisolated final class LibraryIndex {
             root_path TEXT NOT NULL, relpath TEXT NOT NULL, added REAL NOT NULL,
             PRIMARY KEY(project_id, root_path, relpath)) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS project_members_file ON project_members(root_path, relpath);
+        """)
+        // NSFW tags, keyed by path for the same reason. `images.rating` is a copy kept in
+        // step by triggers, so the grid can filter without a join; an image that comes
+        // back (folder re-added, Cull → Restore) gets its tag back as it's inserted.
+        if !cols.contains("rating") {
+            try exec("ALTER TABLE images ADD COLUMN rating INTEGER NOT NULL DEFAULT 0")
+        }
+        try exec("""
+        CREATE TABLE IF NOT EXISTS image_ratings(
+            root_path TEXT NOT NULL, relpath TEXT NOT NULL, rating INTEGER NOT NULL,
+            source INTEGER NOT NULL, updated REAL NOT NULL,
+            PRIMARY KEY(root_path, relpath)) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS images_rating ON images(rating);
+        CREATE TRIGGER IF NOT EXISTS image_ratings_ai AFTER INSERT ON image_ratings BEGIN
+            UPDATE images SET rating = new.rating WHERE relpath = new.relpath
+                AND root_id = (SELECT id FROM roots WHERE path = new.root_path); END;
+        CREATE TRIGGER IF NOT EXISTS image_ratings_au AFTER UPDATE ON image_ratings BEGIN
+            UPDATE images SET rating = new.rating WHERE relpath = new.relpath
+                AND root_id = (SELECT id FROM roots WHERE path = new.root_path); END;
+        CREATE TRIGGER IF NOT EXISTS image_ratings_ad AFTER DELETE ON image_ratings BEGIN
+            UPDATE images SET rating = 0 WHERE relpath = old.relpath
+                AND root_id = (SELECT id FROM roots WHERE path = old.root_path); END;
+        CREATE TRIGGER IF NOT EXISTS images_rating_ai AFTER INSERT ON images BEGIN
+            UPDATE images SET rating = (SELECT t.rating FROM image_ratings t JOIN roots r ON r.path = t.root_path
+                WHERE r.id = new.root_id AND t.relpath = new.relpath)
+            WHERE id = new.id AND EXISTS (SELECT 1 FROM image_ratings t JOIN roots r ON r.path = t.root_path
+                WHERE r.id = new.root_id AND t.relpath = new.relpath); END;
         """)
     }
 
@@ -326,6 +382,78 @@ nonisolated final class LibraryIndex {
         Int(try scalarInt("SELECT COUNT(*) FROM images WHERE flag=?", [.int(Int64(flag.rawValue))]) ?? 0)
     }
 
+    // MARK: NSFW tags
+
+    /// A tag as it was before a change, for Undo.
+    nonisolated struct RatingRecord: Equatable {
+        let id: Int64
+        let rating: Rating
+        let source: Int
+    }
+
+    /// Tags images by hand; `.unchecked` clears the tag. Returns what they had before.
+    @discardableResult
+    func setRating(_ rating: Rating, ids: [Int64]) throws -> [RatingRecord] {
+        var before: [RatingRecord] = []
+        try transaction {
+            for id in ids {
+                before += try rows("""
+                    SELECT i.rating, COALESCE(t.source, 0) FROM images i JOIN roots r ON r.id = i.root_id
+                    LEFT JOIN image_ratings t ON t.root_path = r.path AND t.relpath = i.relpath WHERE i.id = ?
+                    """, [.int(id)]) { s in
+                    RatingRecord(id: id, rating: Rating(rawValue: Int(sqlite3_column_int(s, 0))) ?? .unchecked,
+                                 source: Int(sqlite3_column_int(s, 1)))
+                }
+                try writeRating(rating, source: RatingSource.you.rawValue, where: "WHERE i.id = ?", [.int(id)])
+            }
+        }
+        return before
+    }
+
+    func restoreRatings(_ records: [RatingRecord]) throws {
+        try transaction {
+            for r in records { try writeRating(r.rating, source: r.source, where: "WHERE i.id = ?", [.int(r.id)]) }
+        }
+    }
+
+    /// Tags every image the query matches. Returns how many.
+    @discardableResult
+    func setRating(_ rating: Rating, matching q: Query) throws -> Int {
+        let (w, b) = whereClause(q)
+        let n = try count(q)
+        try transaction { try writeRating(rating, source: RatingSource.you.rawValue, where: w.isEmpty ? "WHERE true" : w, b) }
+        return n
+    }
+
+    private func writeRating(_ rating: Rating, source: Int, where w: String, _ b: [Bind]) throws {
+        if rating == .unchecked {
+            try run("""
+                DELETE FROM image_ratings WHERE (root_path, relpath) IN
+                    (SELECT r.path, i.relpath FROM images i JOIN roots r ON r.id = i.root_id \(w))
+                """, b)
+        } else {
+            try run("""
+                INSERT INTO image_ratings(root_path, relpath, rating, source, updated)
+                SELECT r.path, i.relpath, ?, ?, ? FROM images i JOIN roots r ON r.id = i.root_id \(w)
+                ON CONFLICT(root_path, relpath) DO UPDATE SET rating=excluded.rating, source=excluded.source, updated=excluded.updated
+                """, [.int(Int64(rating.rawValue)), .int(Int64(source)), .real(Date().timeIntervalSince1970)] + b)
+        }
+    }
+
+    /// How many images `q` would also show if NSFW images weren't hidden.
+    func hiddenCount(_ q: Query) throws -> Int {
+        guard hidesSensitive else { return 0 }
+        let (w, b) = whereClause(q, hiding: false)
+        return Int(try scalarInt("SELECT COUNT(*) FROM images i \(w.isEmpty ? "WHERE" : w + " AND") i.rating >= 2", b) ?? 0)
+    }
+
+    /// Images marked for deletion that the "Hide NSFW" switch keeps out of sight: a cull
+    /// moves them all the same, so its summary says so.
+    func hiddenRejectedCount() throws -> Int {
+        guard hidesSensitive else { return 0 }
+        return Int(try scalarInt("SELECT COUNT(*) FROM images WHERE flag = -1 AND rating >= 2", []) ?? 0)
+    }
+
     // MARK: Culling
 
     nonisolated struct CullTally: Equatable {
@@ -395,7 +523,7 @@ nonisolated final class LibraryIndex {
         return words.map { "\"\($0)\"*" }.joined(separator: " ")
     }
 
-    private func whereClause(_ q: Query) -> (String, [Bind]) {
+    private func whereClause(_ q: Query, hiding: Bool? = nil) -> (String, [Bind]) {
         var parts: [String] = []
         var binds: [Bind] = []
         if let fts = Self.ftsQuery(q.text) {
@@ -414,6 +542,10 @@ nonisolated final class LibraryIndex {
         case .rejected: parts.append("i.flag = -1")
         case .unflagged: parts.append("i.flag = 0")
         }
+        if let r = q.rating { parts.append("i.rating = ?"); binds.append(.int(Int64(r.rawValue))) }
+        // The unary + keeps SQLite off the rating index: nearly every row passes, and
+        // using it would lose the date order and sort the whole library instead.
+        if hiding ?? hidesSensitive { parts.append("+i.rating < 2") }
         if q.onlyCopies { parts.append(Self.copyCondition) }
         if let p = q.projectID { parts.append("i.id IN (\(Self.memberIDs))"); binds.append(.int(p)) }
         return (parts.isEmpty ? "" : "WHERE " + parts.joined(separator: " AND "), binds)
@@ -428,7 +560,7 @@ nonisolated final class LibraryIndex {
         let (w, b) = whereClause(q)
         let order = q.sort == .newest ? "i.taken DESC, i.id DESC" : "i.taken ASC, i.id ASC"
         return try rows("""
-            SELECT i.id, i.root_id, i.relpath, i.width, i.height, i.taken, i.model, i.prompt IS NOT NULL, i.flag
+            SELECT i.id, i.root_id, i.relpath, i.width, i.height, i.taken, i.model, i.prompt IS NOT NULL, i.flag, i.rating
             FROM images i \(w) ORDER BY \(order) LIMIT ? OFFSET ?
             """, b + [.int(Int64(limit)), .int(Int64(offset))], Self.item)
     }
@@ -437,7 +569,8 @@ nonisolated final class LibraryIndex {
         Item(id: sqlite3_column_int64(s, 0), rootID: sqlite3_column_int64(s, 1), relativePath: text(s, 2) ?? "",
              width: optInt(s, 3), height: optInt(s, 4), taken: sqlite3_column_double(s, 5),
              model: text(s, 6), hasPrompt: sqlite3_column_int(s, 7) != 0,
-             flag: Flag(rawValue: Int(sqlite3_column_int(s, 8))) ?? .none)
+             flag: Flag(rawValue: Int(sqlite3_column_int(s, 8))) ?? .none,
+             rating: Rating(rawValue: Int(sqlite3_column_int(s, 9))) ?? .unchecked)
     }
 
     /// The copy kept in place of `id`, if `id` is a duplicate. Follows the same
@@ -446,7 +579,7 @@ nonisolated final class LibraryIndex {
         var current = id
         for _ in 0..<64 {   // a chain of better copies ends at the keeper
             guard let next = try rows("""
-                SELECT o.id, o.root_id, o.relpath, o.width, o.height, o.taken, o.model, o.prompt IS NOT NULL, o.flag
+                SELECT o.id, o.root_id, o.relpath, o.width, o.height, o.taken, o.model, o.prompt IS NOT NULL, o.flag, o.rating
                 FROM images i JOIN images o ON \(Self.betterCopy)
                 WHERE i.id = ? AND i.dupkey IS NOT NULL AND i.copy_core IS NOT NULL
                 ORDER BY (o.flag = 1) DESC, (o.source = 1) DESC, o.id LIMIT 1
@@ -455,20 +588,21 @@ nonisolated final class LibraryIndex {
         }
         guard current != id else { return nil }
         return try rows("""
-            SELECT id, root_id, relpath, width, height, taken, model, prompt IS NOT NULL, flag FROM images i WHERE id=?
+            SELECT id, root_id, relpath, width, height, taken, model, prompt IS NOT NULL, flag, rating FROM images i WHERE id=?
             """, [.int(current)], Self.item).first
     }
 
     func detail(id: Int64) throws -> Detail? {
         try rows("""
             SELECT id, root_id, relpath, width, height, taken, model, prompt, negative, sampler, steps, seed, guidance,
-                   loras, source, size, flag FROM images WHERE id=?
+                   loras, source, size, flag, rating FROM images WHERE id=?
             """, [.int(id)]) { s in
             let prompt = Self.text(s, 7)
             let item = Item(id: sqlite3_column_int64(s, 0), rootID: sqlite3_column_int64(s, 1), relativePath: Self.text(s, 2) ?? "",
                             width: Self.optInt(s, 3), height: Self.optInt(s, 4), taken: sqlite3_column_double(s, 5),
                             model: Self.text(s, 6), hasPrompt: prompt != nil,
-                            flag: Flag(rawValue: Int(sqlite3_column_int(s, 16))) ?? .none)
+                            flag: Flag(rawValue: Int(sqlite3_column_int(s, 16))) ?? .none,
+                            rating: Rating(rawValue: Int(sqlite3_column_int(s, 17))) ?? .unchecked)
             return Detail(item: item, fileSize: sqlite3_column_int64(s, 15), prompt: prompt, negativePrompt: Self.text(s, 8),
                           sampler: Self.text(s, 9), steps: Self.optInt(s, 10), seed: Self.optInt(s, 11),
                           guidance: sqlite3_column_type(s, 12) == SQLITE_NULL ? nil : sqlite3_column_double(s, 12),
@@ -560,10 +694,10 @@ nonisolated final class LibraryIndex {
                 return Project(id: r.id, name: r.name, notes: r.notes, rule: rule, count: try count(rule),
                                coverID: try items(rule, limit: 1, offset: 0).first?.id)
             }
-            let n = Int(try scalarInt("SELECT COUNT(*) FROM (\(Self.memberIDs))", [.int(r.id)]) ?? 0)
+            let n = try count(Query(projectID: r.id))
             let cover = try scalarInt("""
                 SELECT pi.id FROM project_members m JOIN roots rt ON rt.path = m.root_path
-                JOIN images pi ON pi.root_id = rt.id AND pi.relpath = m.relpath WHERE m.project_id = ?
+                JOIN images pi ON pi.root_id = rt.id AND pi.relpath = m.relpath WHERE m.project_id = ? \(hidesSensitive ? "AND pi.rating < 2" : "")
                 ORDER BY (m.root_path IS ? AND m.relpath IS ?) DESC, m.added, m.relpath LIMIT 1
                 """, [.int(r.id), .optText(r.coverRoot), .optText(r.coverRel)])
             return Project(id: r.id, name: r.name, notes: r.notes, rule: nil, count: n, coverID: cover)

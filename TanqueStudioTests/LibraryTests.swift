@@ -647,7 +647,7 @@ final class LibraryTests: XCTestCase {
         let root = try idx.addRoot(path: "/Volumes/None/A", bookmark: nil)
         try idx.upsert(rootID: root, records: (0..<600).map { rec("\($0).png", prompt: "owl", model: "m", taken: Double($0)) })
 
-        let store = LibraryStore(directory: dir)
+        let store = LibraryStore(directory: dir, defaults: try scratchDefaults())
         try await waitUntil("the first page") { store.items.count == store.pageSize }
         store.moveSelection(.right, columns: 4)
         XCTAssertEqual(store.selectedID, store.items[0].id, "nothing selected starts at the first")
@@ -679,7 +679,7 @@ final class LibraryTests: XCTestCase {
         let idx = try LibraryIndex(url: dir.appendingPathComponent("library.sqlite"))
         let root = try idx.addRoot(path: "/Volumes/None/A", bookmark: nil)
         try idx.upsert(rootID: root, records: (0..<3).map { rec("\($0).png", prompt: "owl", model: "m", taken: Double($0)) })
-        let store = LibraryStore(directory: dir)
+        let store = LibraryStore(directory: dir, defaults: try scratchDefaults())
         try await waitUntil("the images") { store.items.count == 3 }
 
         XCTAssertFalse(store.markSelection(key: "x"), "nothing selected, nothing marked")
@@ -692,6 +692,122 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(store.markSelection(key: "p"))
         XCTAssertEqual(store.items.map(\.flag), [.rejected, .picked, .picked])
         XCTAssertEqual(store.selectedIDs.count, 2, "a batch stays selected")
+    }
+
+    // MARK: — NSFW tags
+
+    private func scratchDefaults() throws -> UserDefaults {
+        let name = "library-tests-\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
+        return try XCTUnwrap(UserDefaults(suiteName: name))
+    }
+
+    func testRatingHidesImagesFromEveryQuery() throws {
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let root = try idx.addRoot(path: "/Volumes/T9/A", bookmark: nil)
+        try idx.upsert(rootID: root, records: ["a", "b", "c", "d"].enumerated().map { rec("\($1).png", prompt: "owl", model: "m", taken: Double($0)) })
+        let id = Dictionary(uniqueKeysWithValues: try idx.items(LibraryIndex.Query(), limit: 9, offset: 0).map { ($0.relativePath, $0.id) })
+        let project = try idx.createProject(name: "P")
+        try idx.addToProject(project, imageIDs: [id["a.png"]!, id["b.png"]!])
+        try idx.setCover(projectID: project, imageID: id["a.png"]!)
+
+        try idx.setRating(.nsfw, ids: [id["a.png"]!])
+        try idx.setRating(.maybe, ids: [id["b.png"]!])
+        try idx.setRating(.safe, ids: [id["c.png"]!])
+        XCTAssertEqual(try ids(idx, LibraryIndex.Query(rating: .nsfw)), ["a.png"])
+        XCTAssertEqual(try ids(idx, LibraryIndex.Query(rating: .unchecked)), ["d.png"])
+        XCTAssertEqual(try idx.hiddenCount(LibraryIndex.Query()), 0, "nothing is hidden with the switch off")
+
+        idx.hidesSensitive = true
+        XCTAssertEqual(try ids(idx, LibraryIndex.Query()), ["c.png", "d.png"], "unchecked images stay visible")
+        XCTAssertEqual(try idx.count(LibraryIndex.Query()), 2)
+        XCTAssertEqual(try idx.hiddenCount(LibraryIndex.Query()), 2)
+        XCTAssertEqual(try idx.hiddenCount(LibraryIndex.Query(text: "owl", rating: .nsfw)), 1)
+        XCTAssertEqual(try idx.projects().first?.count, 0)
+        XCTAssertNil(try idx.projects().first?.coverID, "a hidden image is never a cover")
+
+        XCTAssertEqual(try idx.setFlag(.rejected, matching: LibraryIndex.Query()), 2, "acts only on what's shown")
+        try idx.setFlag(.rejected, ids: [id["a.png"]!])
+        XCTAssertEqual(try idx.hiddenRejectedCount(), 1)
+    }
+
+    func testRatingSurvivesRescanAndReaddingAndUndoes() throws {
+        let (idx, url) = try makeIndex()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let root = try idx.addRoot(path: "/Volumes/T9/A", bookmark: nil)
+        let records = [rec("a.png", prompt: "owl", model: "m", taken: 1), rec("b.png", prompt: "owl", model: "m", taken: 2)]
+        try idx.upsert(rootID: root, records: records)
+        XCTAssertEqual(try idx.setRating(.maybe, matching: LibraryIndex.Query()), 2)
+        try idx.upsert(rootID: root, records: records)
+        XCTAssertEqual(try idx.count(LibraryIndex.Query(rating: .maybe)), 2, "a rescan keeps tags")
+
+        try idx.removeRoot(root)
+        let other = try idx.addRoot(path: "/Volumes/T9/B", bookmark: nil)
+        try idx.upsert(rootID: other, records: records)
+        XCTAssertEqual(try idx.count(LibraryIndex.Query(rating: .unchecked)), 2, "same names and reused ids in another folder aren't tagged")
+        let again = try idx.addRoot(path: "/Volumes/T9/A", bookmark: nil)
+        try idx.upsert(rootID: again, records: records)
+        XCTAssertEqual(try idx.count(LibraryIndex.Query(rootID: again, rating: .maybe)), 2, "the folder's tags come back with it")
+
+        let one = try XCTUnwrap(idx.items(LibraryIndex.Query(rootID: again), limit: 1, offset: 0).first?.id)
+        let before = try idx.setRating(.unchecked, ids: [one])
+        XCTAssertEqual(before.map(\.rating), [.maybe])
+        XCTAssertEqual(try idx.detail(id: one)?.item.rating, .unchecked)
+        try idx.restoreRatings(before)
+        XCTAssertEqual(try idx.detail(id: one)?.item.rating, .maybe)
+        _ = try LibraryIndex(url: url)   // reopening migrates nothing twice
+    }
+
+    @MainActor func testTaggingHidesAtOnceMovesOnAndUndoes() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("library-store-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let idx = try LibraryIndex(url: dir.appendingPathComponent("library.sqlite"))
+        let root = try idx.addRoot(path: "/Volumes/None/A", bookmark: nil)
+        try idx.upsert(rootID: root, records: (0..<4).map { rec("\($0).png", prompt: "owl", model: "m", taken: Double($0)) })
+        let store = LibraryStore(directory: dir, defaults: try scratchDefaults())
+        try await waitUntil("the images") { store.items.count == 4 }
+        XCTAssertTrue(store.hidesSensitive, "hidden until you turn it off")
+        let ids = store.items.map(\.id)
+
+        store.click(ids[1], modifiers: [])
+        XCTAssertTrue(store.markSelection(key: "s"))
+        XCTAssertEqual(store.items.count, 4, "a safe image stays")
+        XCTAssertEqual(store.selectedID, ids[2])
+        XCTAssertTrue(store.markSelection(key: "n"))
+        XCTAssertEqual(store.items.map(\.id), [ids[0], ids[1], ids[3]])
+        XCTAssertEqual(store.selectedID, ids[3], "on to the next, skipping none")
+        XCTAssertEqual(store.total, 3)
+        XCTAssertEqual(store.hiddenCount, 1)
+
+        try await waitUntil("Undo") { store.lastRatingChange.map(\.id) == [ids[2]] }
+        store.undoRating()
+        try await waitUntil("the image to come back") { store.items.map(\.id) == ids }
+        XCTAssertEqual(store.items[2].rating, .unchecked)
+
+        store.setRating(.nsfw, ids: [ids[0]])
+        try await waitUntil("the tag") { store.lastRatingChange.map(\.id) == [ids[0]] }
+        store.hidesSensitive = false
+        try await waitUntil("hidden images to show") { store.items.count == 4 }
+        XCTAssertEqual(store.items[0].rating, .nsfw)
+    }
+
+    /// Working through "Not marked" while it loads: the ones just marked no longer match,
+    /// and counting them in the offset skipped that many images.
+    @MainActor func testMarkingThroughAFilterSkipsNoImages() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("library-store-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let idx = try LibraryIndex(url: dir.appendingPathComponent("library.sqlite"))
+        let root = try idx.addRoot(path: "/Volumes/None/A", bookmark: nil)
+        try idx.upsert(rootID: root, records: (0..<400).map { rec("\($0).png", prompt: "owl", model: "m", taken: Double($0)) })
+        let store = LibraryStore(directory: dir, defaults: try scratchDefaults())
+        store.query.flag = .unflagged
+        try await waitUntil("the first page") { store.total == 400 && store.items.count == store.pageSize }
+        store.setFlag(.rejected, ids: store.items.prefix(100).map(\.id))
+        try await waitUntil("the marks") { store.rejectedCount == 100 }
+        store.loadMoreIfNeeded(current: try XCTUnwrap(store.items.last))
+        try await waitUntil("the rest") { store.items.count == 400 }
+        XCTAssertEqual(Set(store.items.map(\.id)).count, 400)
     }
 
     // MARK: — Projects (phase 2a)
