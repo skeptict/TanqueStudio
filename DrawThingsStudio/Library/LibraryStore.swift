@@ -78,7 +78,7 @@ final class LibraryStore {
     var namePrompt: NamePrompt?
     /// A project waiting for "Delete project?" confirmation.
     var projectToDelete: LibraryIndex.Project?
-    var query = LibraryIndex.Query() { didSet { if query != oldValue { reload() } } }
+    var query = LibraryIndex.Query() { didSet { if query != oldValue { reload(fromTop: true) } } }
 
     let pageSize = 240
     private(set) var db: LibraryDatabase?
@@ -246,10 +246,13 @@ final class LibraryStore {
 
     // MARK: Querying
 
-    func reload() {
+    /// `fromTop` for a new search. Otherwise it refreshes what's already loaded, as deep
+    /// as it goes: dropping back to page one would deselect an image further down and
+    /// close the large view on it (a drive mounting is enough to trigger a refresh).
+    func reload(fromTop: Bool = false) {
         guard let db else { return }
         reloadTask?.cancel()
-        let q = query, limit = pageSize
+        let q = query, limit = fromTop ? pageSize : max(pageSize, items.count)
         reloadTask = Task {
             // Debounce typing in the search field.
             try? await Task.sleep(for: .milliseconds(150))
@@ -322,6 +325,30 @@ final class LibraryStore {
     func selectAllLoaded() {
         selectedIDs = Set(items.map(\.id))
         if selectedID == nil { anchorID = items.first?.id; selectedID = items.first?.id }
+    }
+
+    /// An arrow key, in the grid and in the large view alike: ↑ and ↓ by a grid row,
+    /// stopping at the ends.
+    func moveSelection(_ move: StyleGridNavigation.Move, columns: Int) {
+        guard let target = StyleGridNavigation.move(move, from: selectedID, in: items.map(\.id), columns: columns) else { return }
+        selectedID = target
+        if let item = items.first(where: { $0.id == target }) { loadMoreIfNeeded(current: item) }
+    }
+
+    /// X, P or U: marks the selection. One image moves on to the next (Lightroom-style);
+    /// a batch stays selected. False if nothing is selected.
+    func markSelection(key: String) -> Bool {
+        guard let selectedID else { return false }
+        let key = key.lowercased()
+        let flag: LibraryIndex.Flag = key == "x" ? .rejected : key == "p" ? .picked : .none
+        if selectedIDs.count > 1 {
+            setFlag(flag, ids: orderedSelection)
+        } else {
+            setFlag(flag, id: selectedID)
+            // An image opened from outside the loaded grid (a kept copy) has no next one.
+            if items.contains(where: { $0.id == selectedID }) { moveSelection(.right, columns: 1) }
+        }
+        return true
     }
 
     /// The selection in grid order.
