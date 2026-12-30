@@ -1,23 +1,12 @@
 import SwiftUI
 
-/// An image's NSFW tag on its tile and in the large view's header. Safe shows nothing;
-/// an unchecked image gets a quiet mark, so it doesn't pass for safe.
+/// The NSFW tag in the large view's header. Safe and unchecked show nothing: the
+/// buttons beside it already say which.
 struct LibraryRatingBadge: View {
     let rating: LibraryIndex.Rating
 
     var body: some View {
-        switch rating {
-        case .safe:
-            EmptyView()
-        case .unchecked:
-            Image(systemName: "questionmark")
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(.white.opacity(0.85))
-                .frame(width: 16, height: 16)
-                .background(.black.opacity(0.4), in: Circle())
-                .help("Not checked for NSFW yet")
-                .accessibilityLabel("Not checked for NSFW")
-        case .maybe, .nsfw:
+        if rating.isSensitive {
             Text(rating == .nsfw ? "NSFW" : "MAYBE")
                 .font(TanqueDS.Font.monoSemiBold(9))
                 .foregroundStyle(.white)
@@ -25,6 +14,50 @@ struct LibraryRatingBadge: View {
                 .background(rating == .nsfw ? DashboardDS.red : DashboardDS.orange, in: Capsule())
                 .fixedSize()
                 .accessibilityLabel(rating.title)
+        }
+    }
+}
+
+/// Everything a grid tile says about its image, in one line along the bottom: the
+/// Keep/Delete mark on the left, the NSFW tag on the right. No strip when there's
+/// nothing to say.
+struct LibraryTileStrip: View {
+    let item: LibraryIndex.Item
+    /// Nearly every image starts out unchecked, so that's only worth saying while
+    /// you're filtering by NSFW tag.
+    let showsUnchecked: Bool
+
+    private var ratingText: String? {
+        switch item.rating {
+        case .nsfw: return "NSFW"
+        case .maybe: return "Maybe"
+        case .safe: return showsUnchecked ? "Safe" : nil
+        case .unchecked: return showsUnchecked ? "Not checked" : nil
+        }
+    }
+
+    var body: some View {
+        if item.flag != .none || ratingText != nil || !item.hasPrompt {
+            HStack(spacing: 6) {
+                if item.flag != .none {
+                    Label(item.flag == .rejected ? "Delete" : "Keep", systemImage: item.flag == .rejected ? "xmark" : "checkmark")
+                        .labelStyle(.titleAndIcon)
+                        .accessibilityLabel(item.flag == .rejected ? "Marked for deletion" : "Marked to keep")
+                } else if !item.hasPrompt {
+                    Text("no metadata").foregroundStyle(.white.opacity(0.75))
+                }
+                Spacer(minLength: 0)
+                if let ratingText {
+                    Text(ratingText)
+                        .foregroundStyle(item.rating == .unchecked ? .white.opacity(0.75) : .white)
+                        .accessibilityLabel(item.rating.title)
+                }
+            }
+            .font(TanqueDS.Font.monoSemiBold(9.5))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(.black.opacity(0.62))
         }
     }
 }

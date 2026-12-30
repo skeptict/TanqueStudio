@@ -720,35 +720,28 @@ private struct LibraryCell: View {
                 }
             }
             .clipped()
-        .overlay(alignment: .bottomLeading) {
-            if !item.hasPrompt {
-                Text("no metadata")
-                    .font(TanqueDS.Font.mono(9))
-                    .padding(.horizontal, 5).padding(.vertical, 2)
-                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
-                    .foregroundStyle(.white)
-                    .padding(5)
-            }
-        }
-        .overlay(alignment: .topLeading) { LibraryRatingBadge(rating: item.rating).padding(6) }
         .overlay {
             if item.flag == .rejected { Color.black.opacity(0.45) }
         }
-        .overlay(alignment: .topTrailing) {
-            if item.flag != .none {
-                Image(systemName: item.flag == .rejected ? "xmark" : "checkmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 22, height: 22)
-                    .background(item.flag == .rejected ? DashboardDS.red : DashboardDS.green, in: Circle())
-                    .padding(6)
-                    .accessibilityLabel(item.flag == .rejected ? "Marked for deletion" : "Marked to keep")
-            }
+        .overlay(alignment: .bottom) {
+            LibraryTileStrip(item: item, showsUnchecked: store.query.rating != nil)
         }
         .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(selected ? DashboardDS.brass : DashboardDS.border, lineWidth: selected ? 3 : 1))
+        .overlay {
+            // Inside the selection ring, so a selected image still shows its mark.
+            if item.flag != .none {
+                RoundedRectangle(cornerRadius: selected ? 3 : 6)
+                    .strokeBorder(item.flag == .rejected ? DashboardDS.red : DashboardDS.green, lineWidth: 3)
+                    .padding(selected ? 3 : 0)
+            }
+        }
+        .overlay {
+            if selected || item.flag == .none {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(selected ? DashboardDS.brass : DashboardDS.border, lineWidth: selected ? 3 : 1)
+            }
+        }
         .contentShape(Rectangle())
-        .help(item.relativePath)
         .task(id: item.id) {
             image = store.thumbnails.cached(item.id)
             if image == nil {
