@@ -411,10 +411,11 @@ struct DrawThingsGenerationConfig: Codable {
         case unknown     = "Unknown"
     }
 
-    /// Frame rate for **playing back** a rendered frame series: the rate Draw Things
-    /// itself uses for this model — a port of `ModelZoo.framesPerSecondForModel(_:)`
-    /// in draw-things-community. The model's own `frames_per_second` when its spec
-    /// carries one, otherwise a rate by architecture, otherwise 30.
+    /// Frame rate for **playing back** a rendered frame series. It matches the frame
+    /// rate Draw Things uses for each model (its `ModelZoo.framesPerSecondForModel`
+    /// in draw-things-community), using our own filename matching. Draw Things takes
+    /// the model's own `frames_per_second` when its spec carries one, otherwise a rate
+    /// by architecture, otherwise 30.
     ///
     /// One rule, every caller: `GenerateViewModel.seriesFPS` (the gallery's "Export
     /// Movie…"), `RenderQueueController.saveClip`, and `StoryFlowEngine.clipFPS`. The
@@ -426,7 +427,7 @@ struct DrawThingsGenerationConfig: Codable {
     /// from DT, read from a DT PNG, or taken from Story Studio's default (all of which
     /// carry 5) could export a 5 fps movie.
     ///
-    /// ⚠️ **Port DT's rule; don't reason from family names.** This was a hand-kept
+    /// ⚠️ **Match DT's rates; don't reason from family names.** This was a hand-kept
     /// table where only LTX (measured 2026-09-07) and MiniMax (measured 2026-09-22)
     /// were right. HunyuanVideo was 16 against DT's 30, Wan 2.2 5B was 16 against
     /// DT's 24, and the fallback was 16 against DT's 30. The client library's own
