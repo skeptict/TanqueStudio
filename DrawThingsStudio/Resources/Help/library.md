@@ -16,7 +16,7 @@ Your image files are never changed, and the app never deletes them. Marks, tags 
 3. Type in the search box. Results must contain every word you type, in any order.
 4. Click an image to see its prompt and settings on the right.
 
-The Library reads the settings Draw Things saves in its images, and the `.json` files that come with a Google Takeout export. Images without either still appear, marked "no metadata".
+The Library reads the settings that Draw Things, A1111 / Forge and ComfyUI save in PNG files, and the `.json` files that come with a Google Takeout export. Images without either still appear, marked "no metadata".
 
 After adding images to a folder, select it and press **Scan for changes**. **Remove** takes a folder out of the Library and leaves its images alone.
 

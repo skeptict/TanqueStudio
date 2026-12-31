@@ -185,6 +185,20 @@ Batch rendering across a matrix of prompts, models, LoRAs, and settings — the 
 - Every job's config and prompt are captured as a full standalone snapshot, so a row stays reproducible even after the axes that produced it change
 
 
+### Library (Labs)
+
+Search your image folders by the prompts and settings saved in them. Files stay where they are and are never changed; marks, tags and projects live in the Library's own index.
+
+- Reads PNGs from Draw Things, A1111 / Forge and ComfyUI, and Google Takeout's `.json` files. Images on a disconnected drive stay searchable
+- Filter by model, LoRA, size, date, mark, NSFW tag, or "has a copy elsewhere"
+- A large view with zoom, paging and the full settings beside it, and **Load into Generate**
+- Mark images to keep or delete, then move the rejects to a **Tanque Cull** folder you can restore from. The app never deletes them
+- Projects you fill by hand, and smart projects that save a search
+- NSFW tags (NSFW / maybe / safe), with one switch that hides NSFW and maybe across the Library
+- **Check prompts…** sorts images as safe or maybe from their saved prompts, using a word list and an LLM on your Mac or your own network. It reads prompts, not pictures, and tags nothing until you say so
+
+---
+
 ### Settings
 
 - **Draw Things connection** — host, port, shared secret, history dropdown, test connection (gRPC)
@@ -373,6 +387,11 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 
 ### Completed
 
+- [x] **Labs → Library: check prompts for NSFW** — 0.9.71. Splits Google Takeout prompts from their glued-on negative prompt, sorts by a word list and then a local LLM, once per different prompt, in the background with pause and resume. Random samples of each group, a trial of another model on the samples, and a second check of a whole group. Only ever tags safe or maybe, never over a hand-set tag, and only uses a server on this Mac or the local network
+- [x] **Labs → Library: large view and NSFW tags** — 0.9.71. Double-click or Space for a large view with zoom, paging and marking; N / M / S tags with one switch to hide NSFW and maybe; Keep and Delete shown as a coloured edge and a strip on each tile. Loading more while marking through a filter no longer skips images
+- [x] **Help topics: Render Queue and Library** — 0.9.71
+- [x] **Project Browser folder paths** — 0.9.71. Folders show their parent path, with Copy Path and Show in Finder, and two folders with the same name no longer list each other's projects
+- [x] **Credits and licences** — 0.9.71. Corrected third-party credits, added a missing fpzip notice, and rewrote two pieces that had been ported from GPL-3.0 projects
 - [x] **Compare board** — 0.9.70. Puts 2 to 16 images side by side, laid out by what differs: a row for one setting, a grid for two, otherwise a plain grid. Opens from Generate's filmstrip (⌘-click), the Render Queue, the Style Browser and ⌘K. Shared zoom and pan, A / B flipping, pick and reject, then Send to Generate, More Like This or Delete Rejected. Spec: `Docs/compare-board-spec.md`
 - [x] **Cancelling a render** — 0.9.70. It no longer shows "Generated", and the Cancel button keeps its size and stays readable during a render
 - [x] **Recipes: current presets, paste, one list** — 0.9.70. Draw Things' presets are downloaded from its own list once a day (the bundled copy was from June, with no Qwen Image 2.1), and the drawer's recommended settings follow. **Paste as Recipe…** saves a config copied in Draw Things without touching Generate's settings. "Saved configs" are now "recipes" everywhere, and Choose Recipe…, Use a recipe… and Cast & Staging's Assign… all list the same three groups. StoryFlow's import of `custom_configs.json` no longer skips every config
@@ -491,7 +510,7 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 - [ ] **README demo GIF** — a short GIF of one real workflow end to end. The four stills (Dashboard, Focus Room, DT Project Browser, Render Queue) are done — Screen Recording permission was granted to Claude 2026-08-01, `screencapture` works fine now
 - [ ] StoryFlow: remaining Vision-framework ops — `maskBody` (no single Vision API covers per-body-part segmentation), `depthExtract`/`depthCanvas`/`depthToCanvas` (fidelity risk vs. DT's own depth model), `poseExtract` (Vision's joint names need mapping to DT's undocumented pose JSON shape), `askZoom`/`maskAsk` (they need an LLM to answer about the image, which `interrogate` now does, plus a mask or crop from its answer)
 - [ ] **Style Browser: Reveal in Finder** on a rendered card's right-click menu. Reveals the full-size render, not its thumbnail. Renders live inside the app's own container (`~/Library/Containers/…/Application Support`), so Finder opens a deep Library folder; and a render renamed or moved there leaves a blank card, since the set records each file by relative path
-- [ ] **Labs → Library, later phases** — the prototype (0.9.59) and projects (0.9.62) are in. Still to come from the plan: characters with reference images, Takeout albums as projects, a lexicon with manual and bulk tagging, and AI tagging against it (on hold until the prototype has had real use). Plan: `Docs/library-plan.md`
+- [ ] **Labs → Library, later phases** — the prototype (0.9.59), projects (0.9.62), and NSFW tags with the prompt check (0.9.71) are in. Still to come from the plan: characters with reference images, Takeout albums as projects, a lexicon with manual and bulk tagging, and AI tagging against it. Also a picture check for images whose prompt says too little, after a 200-image accuracy trial. Plan: `Docs/library-plan.md`
 - [ ] Soft-edged inpaint brush (mask transport is binary today)
 - [ ] **Palettes: palette into prompt** — append the palette's colour names to the Generate prompt
 - [ ] **Palettes: export the colour-block image** — save the image Send to already draws (for img2img or an edit model elsewhere) as a PNG
