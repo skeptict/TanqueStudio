@@ -11,6 +11,10 @@ enum LLMProvider: String, CaseIterable, Codable {
     /// `/v1/chat/completions` and `/v1/models`, auth off unless started with
     /// `--api-key` (then Bearer). Binds 127.0.0.1 only unless `--host 0.0.0.0`.
     case splash   = "splash"
+    /// Local Code (Draw Things' local agent app), whose server is OpenAI-compatible on
+    /// `/v1/chat/completions` and `/v1/models`. It needs no key, answers with the model
+    /// chosen in Local Code whatever name is sent, and refuses `response_format` (400).
+    case localCode = "localCode"
 
     var displayName: String {
         switch self {
@@ -18,6 +22,7 @@ enum LLMProvider: String, CaseIterable, Codable {
         case .lmStudio: return "LM Studio"
         case .jan:      return "Jan"
         case .splash:   return "Splash"
+        case .localCode: return "Local Code"
         }
     }
 
@@ -28,7 +33,15 @@ enum LLMProvider: String, CaseIterable, Codable {
         case .jan:      return "http://localhost:1337"
         // 127.0.0.1, not localhost: Splash listens on IPv4 only, and its docs use this form.
         case .splash:   return "http://127.0.0.1:8000"
+        case .localCode: return "http://127.0.0.1:11435"
         }
+    }
+
+    /// How long a request waits when its caller doesn't say. Nil keeps URLSession's 60 s.
+    /// Local Code runs thinking models and nothing arrives until the whole reply is done,
+    /// so 60 s can cut a good answer off.
+    var defaultTimeout: TimeInterval? {
+        self == .localCode ? 180 : nil
     }
 }
 
@@ -207,7 +220,7 @@ struct LLMService {
         if let responseFormat { body["response_format"] = responseFormat }
         var request = URLRequest(url: url)
         // Nil keeps URLSession's 60 s, as Assist always had.
-        if let timeout { request.timeoutInterval = timeout }
+        if let timeout = timeout ?? provider.defaultTimeout { request.timeoutInterval = timeout }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if !apiKey.isEmpty {

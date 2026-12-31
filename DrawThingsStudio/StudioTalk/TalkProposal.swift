@@ -73,8 +73,8 @@ enum StudioTalk {
     // MARK: response_format
 
     /// Only Ollama is known to accept `json_object` on `/v1/chat/completions`. LM Studio
-    /// rejects it (it wants `json_schema`); Jan and Splash don't document it. Everyone
-    /// else gets plain text and the forgiving parser.
+    /// rejects it (it wants `json_schema`), Local Code answers 400 to any `response_format`,
+    /// and Jan and Splash don't document it. Everyone else gets plain text and the forgiving parser.
     static func responseFormat(for provider: LLMProvider) -> [String: Any]? {
         provider == .ollama ? ["type": "json_object"] : nil
     }

@@ -168,7 +168,7 @@ final class StudioTalkTests: XCTestCase {
 
     func testResponseFormatIsOllamaOnly() {
         XCTAssertNotNil(StudioTalk.responseFormat(for: .ollama))
-        for provider in [LLMProvider.lmStudio, .jan, .splash] {
+        for provider in [LLMProvider.lmStudio, .jan, .splash, .localCode] {
             XCTAssertNil(StudioTalk.responseFormat(for: provider), provider.rawValue)
         }
     }

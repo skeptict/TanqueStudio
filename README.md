@@ -61,7 +61,7 @@ LLM operations system. Operations are Markdown files with YAML frontmatter store
 - Operations selector
 - Prompt input seeded from the currently selected gallery image's metadata
 - Result preview with Apply / Discard
-- Supports Ollama, LM Studio, and Jan
+- Supports Ollama, LM Studio, Jan, Splash, and Local Code
 
 **Right panel — Actions tab**
 
@@ -202,7 +202,7 @@ Search your image folders by the prompts and settings saved in them. Files stay 
 ### Settings
 
 - **Draw Things connection** — host, port, shared secret, history dropdown, test connection (gRPC)
-- **LLM provider** — Ollama / LM Studio / Jan; host with history dropdown, model, max tokens, test connection
+- **LLM provider** — Ollama / LM Studio / Jan / Splash / Local Code; host with history dropdown, model, max tokens, test connection
 - **Save folder** — default save location (security-scoped bookmark)
 - **Diagnostics** — open or clear the request log, clear the render history
 - **Appearance** — panel width defaults
@@ -229,7 +229,7 @@ Search your image folders by the prompts and settings saved in them. Files stay 
 
 ### For Assist tab features (optional)
 
-1. Install Ollama, LM Studio, or Jan
+1. Install Ollama, LM Studio, Jan, Splash, or Local Code
 2. Configure the LLM provider in **Settings** → LLM Provider
 3. Test the connection
 4. In a Focus Room, click the **✨ Assist** button next to the prompt field — it expands the Assist section in the drawer and runs the default operation automatically

@@ -63,6 +63,8 @@ It never changes the model, and never adds or removes a LoRA. Shift can't be set
 
 Talk uses the LLM you've picked in **Settings ▸ LLM Assist** — the same one Assist uses — and nothing else. Nothing goes to an online service unless that's what your preset points at.
 
+**Local Code** (from the makers of Draw Things) needs its server turned on in Local Code first. It always answers with the model chosen there, whatever model is picked in Tanque Studio. It needs no API key.
+
 - **"Can't reach …"** — the server didn't answer. Check it's running, or pick another preset in Settings (the message has a link).
 - **"… didn't answer within 3 minutes"** — the model is loading, or thinking at length. Thinking models can take one to two minutes per request; a smaller model is much quicker.
 - **"The model didn't answer with settings"** — the reply had nothing Talk could use. Try rewording, or a larger model.
