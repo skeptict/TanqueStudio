@@ -65,7 +65,7 @@ struct LibraryTileStrip: View {
 /// NSFW, Maybe and Safe buttons for one image or a selection. Pressing the tag it
 /// already has clears it.
 struct LibraryRatingButtons: View {
-    /// Nil for a selection, whose images may differ.
+    /// Nil when the selected images' tags differ.
     let current: LibraryIndex.Rating?
     let onSet: (LibraryIndex.Rating) -> Void
 

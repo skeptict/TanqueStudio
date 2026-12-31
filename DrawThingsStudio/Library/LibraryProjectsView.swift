@@ -247,7 +247,13 @@ struct LibrarySelectionPanel: View {
                         .buttonStyle(DashboardGhostButtonStyle()).fixedSize()
                 }
                 DashboardCardLabel(text: "NSFW tag")
-                LibraryRatingButtons(current: nil) { store.setRating($0, ids: ids) }
+                let tags = store.selectionRatings
+                LibraryRatingButtons(current: tags.count == 1 ? tags[0].rating : nil) { store.setRating($0, ids: ids) }
+                if tags.count > 1 {
+                    Text(tags.map { "\($0.count.formatted()) \($0.rating.title)" }.joined(separator: " · "))
+                        .font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text("Cmd-click adds or removes one image, Shift-click selects a range, Cmd-A selects everything loaded.")
                     .font(TanqueDS.Font.mono(9.5)).foregroundStyle(DashboardDS.muted)
                     .fixedSize(horizontal: false, vertical: true)

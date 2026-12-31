@@ -398,6 +398,18 @@ final class LibraryStore {
     /// The selection in grid order.
     var orderedSelection: [Int64] { items.map(\.id).filter { selectedIDs.contains($0) } }
 
+    /// How many selected images carry each NSFW tag, strongest first. Tags nobody has are left out.
+    var selectionRatings: [(rating: LibraryIndex.Rating, count: Int)] {
+        Self.tally(items.filter { selectedIDs.contains($0.id) }.map(\.rating))
+    }
+
+    nonisolated static func tally(_ ratings: [LibraryIndex.Rating]) -> [(rating: LibraryIndex.Rating, count: Int)] {
+        [LibraryIndex.Rating.nsfw, .maybe, .safe, .unchecked].compactMap { r in
+            let n = ratings.count { $0 == r }
+            return n > 0 ? (r, n) : nil
+        }
+    }
+
     // MARK: Flags
 
     /// Flags one image. The grid keeps it in place even if the current filter would
@@ -444,7 +456,7 @@ final class LibraryStore {
         guard let db, !ids.isEmpty else { return false }
         let set = Set(ids)
         for i in items.indices where set.contains(items[i].id) { items[i].rating = rating }
-        if let d = detail?.item.id, set.contains(d) { detail?.item.rating = rating }
+        if let d = detail?.item.id, set.contains(d) { detail?.item.rating = rating; detail?.ratingSource = .you }
         let hides = hidesSensitive && rating.isSensitive
         if hides {
             let first = items.firstIndex { set.contains($0.id) } ?? 0

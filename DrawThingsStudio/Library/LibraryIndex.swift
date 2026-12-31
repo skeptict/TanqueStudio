@@ -49,7 +49,7 @@ nonisolated final class LibraryIndex {
     }
 
     /// Who set a tag. A hand-set tag is never overwritten by an automatic one.
-    nonisolated enum RatingSource: Int { case you = 1 }
+    nonisolated enum RatingSource: Int { case you = 1, prompt = 2 }
 
     nonisolated struct Detail: Equatable {
         var item: Item
@@ -62,6 +62,8 @@ nonisolated final class LibraryIndex {
         var guidance: Double?
         var loras: [String]
         var source: LibraryRecord.MetaSource
+        /// Who set the NSFW tag, if it has one.
+        var ratingSource: RatingSource?
         /// Projects this image belongs to (manual projects only).
         var projectIDs: [Int64] = []
         /// For a copy: the image this one duplicates (the copy the "has a copy
@@ -250,6 +252,8 @@ nonisolated final class LibraryIndex {
             source INTEGER NOT NULL, updated REAL NOT NULL,
             PRIMARY KEY(root_path, relpath)) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS images_rating ON images(rating);
+        CREATE TABLE IF NOT EXISTS prompt_verdicts(
+            key TEXT PRIMARY KEY, verdict INTEGER NOT NULL, word TEXT, model TEXT, version INTEGER NOT NULL) WITHOUT ROWID;
         CREATE TRIGGER IF NOT EXISTS image_ratings_ai AFTER INSERT ON image_ratings BEGIN
             UPDATE images SET rating = new.rating WHERE relpath = new.relpath
                 AND root_id = (SELECT id FROM roots WHERE path = new.root_path); END;
@@ -440,6 +444,104 @@ nonisolated final class LibraryIndex {
         }
     }
 
+    // MARK: NSFW prompt check
+
+    /// What the check made of one prompt. Kept apart from the images' tags: nothing is
+    /// tagged until the results are applied.
+    nonisolated struct PromptVerdict: Equatable {
+        nonisolated enum Kind: Int { case safe = 1, maybe = 2, unclear = 3 }
+        var kind: Kind
+        /// The word that settled it, when no model was asked.
+        var word: String?
+        var model: String?
+    }
+
+    /// One prompt text as stored, with the images that have it.
+    nonisolated struct PromptGroup {
+        let prompt: String
+        let source: LibraryRecord.MetaSource
+        let imageIDs: [Int64]
+        /// Of those, how many already have a tag you set by hand.
+        let handTagged: Int
+    }
+
+    func promptGroups() throws -> [PromptGroup] {
+        try rows("""
+            SELECT i.prompt, i.source, group_concat(i.id), SUM(COALESCE(t.source, 0) = 1)
+            FROM images i JOIN roots r ON r.id = i.root_id
+            LEFT JOIN image_ratings t ON t.root_path = r.path AND t.relpath = i.relpath
+            WHERE i.prompt IS NOT NULL AND trim(i.prompt) <> '' GROUP BY i.prompt, i.source
+            """, []) { s in
+            PromptGroup(prompt: Self.text(s, 0) ?? "", source: LibraryRecord.MetaSource(rawValue: Int(sqlite3_column_int(s, 1))) ?? .none,
+                        imageIDs: (Self.text(s, 2) ?? "").split(separator: ",").compactMap { Int64($0) },
+                        handTagged: Int(sqlite3_column_int64(s, 3)))
+        }
+    }
+
+    /// Prompts whose own metadata keeps the negative half apart: what the Takeout
+    /// splitter learns from.
+    func knownPromptPairs() throws -> [(prompt: String, negative: String)] {
+        try rows("SELECT DISTINCT prompt, COALESCE(negative, '') FROM images WHERE source = 1 AND prompt IS NOT NULL", []) { s in
+            (Self.text(s, 0) ?? "", Self.text(s, 1) ?? "")
+        }
+    }
+
+    func promptVerdicts(version: Int) throws -> [String: PromptVerdict] {
+        var out: [String: PromptVerdict] = [:]
+        _ = try rows("SELECT key, verdict, word, model FROM prompt_verdicts WHERE version = ?", [.int(Int64(version))]) { s -> Void in
+            guard let key = Self.text(s, 0), let kind = PromptVerdict.Kind(rawValue: Int(sqlite3_column_int(s, 1))) else { return }
+            out[key] = PromptVerdict(kind: kind, word: Self.text(s, 2), model: Self.text(s, 3))
+        }
+        return out
+    }
+
+    func savePromptVerdicts(_ verdicts: [String: PromptVerdict], version: Int) throws {
+        try transaction {
+            for (key, v) in verdicts {
+                try run("INSERT OR REPLACE INTO prompt_verdicts(key, verdict, word, model, version) VALUES(?,?,?,?,?)",
+                        [.text(key), .int(Int64(v.kind.rawValue)), .optText(v.word), .optText(v.model), .int(Int64(version))])
+            }
+        }
+    }
+
+    /// Tags the images of each prompt from its verdict, leaving every hand-set tag alone.
+    /// Returns how many were tagged. The prompt is checked again with the id, because ids
+    /// are reused: an image removed since the check can't pass its tag to another.
+    func applyPromptRatings(_ groups: [(group: PromptGroup, rating: Rating)]) throws -> Int {
+        var tagged = 0
+        let now = Date().timeIntervalSince1970
+        try transaction {
+            for (group, rating) in groups {
+                let ids = group.imageIDs.map(String.init).joined(separator: ",")
+                if rating == .unchecked {
+                    // The answer changed to unclear since an earlier tagging.
+                    try run("""
+                        DELETE FROM image_ratings WHERE source <> 1 AND (root_path, relpath) IN
+                            (SELECT r.path, i.relpath FROM images i JOIN roots r ON r.id = i.root_id
+                             WHERE i.id IN (\(ids)) AND i.prompt = ?)
+                        """, [.text(group.prompt)])
+                    continue
+                }
+                try run("""
+                    INSERT INTO image_ratings(root_path, relpath, rating, source, updated)
+                    SELECT r.path, i.relpath, ?, ?, ? FROM images i JOIN roots r ON r.id = i.root_id
+                    WHERE i.id IN (\(ids)) AND i.prompt = ?
+                    ON CONFLICT(root_path, relpath) DO UPDATE SET rating=excluded.rating, source=excluded.source, updated=excluded.updated
+                    WHERE image_ratings.source <> 1
+                    """, [.int(Int64(rating.rawValue)), .int(Int64(RatingSource.prompt.rawValue)), .real(now), .text(group.prompt)])
+                tagged += Int(sqlite3_changes(db))
+            }
+        }
+        return tagged
+    }
+
+    func automaticRatingCount() throws -> Int {
+        Int(try scalarInt("SELECT COUNT(*) FROM image_ratings WHERE source <> 1", []) ?? 0)
+    }
+
+    /// Takes back every tag the check set. Hand-set tags stay.
+    func clearAutomaticRatings() throws { try run("DELETE FROM image_ratings WHERE source <> 1", []) }
+
     /// How many images `q` would also show if NSFW images weren't hidden.
     func hiddenCount(_ q: Query) throws -> Int {
         guard hidesSensitive else { return 0 }
@@ -612,6 +714,10 @@ nonisolated final class LibraryIndex {
             var d = d
             d.keptCopy = try keptCopy(of: id)
             d.projectIDs = try projectIDs(containing: id)
+            d.ratingSource = try scalarInt("""
+                SELECT t.source FROM images i JOIN roots r ON r.id = i.root_id
+                JOIN image_ratings t ON t.root_path = r.path AND t.relpath = i.relpath WHERE i.id = ?
+                """, [.int(id)]).flatMap { RatingSource(rawValue: Int($0)) }
             return d
         }
     }

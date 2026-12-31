@@ -1,6 +1,6 @@
 ---
 title: Render Ledger & activity strip
-order: 16
+order: 17
 ---
 
 # Render Ledger & activity strip

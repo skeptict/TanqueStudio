@@ -12,6 +12,7 @@ struct LibraryView: View {
     @State private var largeViewOpen = false
     @State private var largeImage: LibraryLargeView.LoadedImage?
     @State private var gridWidth: CGFloat = 0
+    @State private var showPromptCheck = false
     @FocusState private var gridFocused: Bool
     /// X / P / U mark, N / M / S tag: the same in the grid and the large view.
     static let reviewKeys = "xXpPuUnNmMsS"
@@ -19,7 +20,7 @@ struct LibraryView: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 0) {
-                LibrarySidebar(store: store)
+                LibrarySidebar(store: store) { showPromptCheck = true }
                     .frame(width: 250)
                 Divider().overlay(DashboardDS.border)
                 VStack(spacing: 0) {
@@ -70,6 +71,7 @@ struct LibraryView: View {
         .background(DashboardDS.bg)
         .modifier(LibraryProjectDialogs(store: store))
         .onAppear { store.refreshRoots() }
+        .sheet(isPresented: $showPromptCheck) { LibraryPromptCheckView(store: store, check: .shared) }
         // Taken out of the project, or no longer matched: nothing left to show large.
         .onChange(of: store.selectedID) { _, id in
             if id == nil, largeViewOpen { closeLargeView() }
@@ -94,6 +96,8 @@ struct LibraryView: View {
 
 private struct LibrarySidebar: View {
     @Bindable var store: LibraryStore
+    let onCheckPrompts: () -> Void
+    private let promptCheck = LibraryPromptChecker.shared
 
     var body: some View {
         ScrollView {
@@ -101,6 +105,7 @@ private struct LibrarySidebar: View {
                 folders
                 LibraryProjectsSection(store: store)
                 if let scan = store.scan { scanCard(scan) }
+                if promptCheck.isWorking { promptCheckCard }
                 if let msg = store.lastMessage {
                     Text(msg)
                         .font(TanqueDS.Font.mono(10.5))
@@ -194,6 +199,24 @@ private struct LibrarySidebar: View {
             }
             Button("Stop") { store.cancelScan() }
                 .buttonStyle(DashboardGhostButtonStyle())
+        }
+        .padding(10)
+        .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(DashboardDS.border, lineWidth: 1))
+    }
+
+    private var promptCheckCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text(promptCheck.recheck == nil ? "Checking prompts" : "Checking again").font(TanqueDS.Font.monoSemiBold(11)).foregroundStyle(DashboardDS.text)
+            }
+            Text("\(promptCheck.progress.done.formatted()) of \(promptCheck.progress.total.formatted())")
+                .font(TanqueDS.Font.mono(10)).foregroundStyle(DashboardDS.muted2)
+            HStack(spacing: 6) {
+                Button("Pause") { promptCheck.pause() }.buttonStyle(DashboardGhostButtonStyle())
+                Button("Open") { onCheckPrompts() }.buttonStyle(DashboardGhostButtonStyle())
+            }
         }
         .padding(10)
         .background(DashboardDS.surf1, in: RoundedRectangle(cornerRadius: 9))
@@ -413,6 +436,10 @@ private struct LibrarySidebar: View {
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(DashboardDS.border2, lineWidth: 1))
             Text("N tags NSFW · M maybe · S safe")
                 .font(TanqueDS.Font.mono(9.5)).foregroundStyle(DashboardDS.muted)
+            Button("Check prompts…") { onCheckPrompts() }
+                .buttonStyle(DashboardGhostButtonStyle())
+                .disabled(store.roots.isEmpty)
+                .help("Finds potentially NSFW images from their saved prompts, using a model on this Mac or your own network.")
         }
     }
 
@@ -591,6 +618,7 @@ private struct LibraryGrid: View {
                 Image(systemName: "photo.on.rectangle.angled").font(.system(size: 28)).foregroundStyle(DashboardDS.muted)
                 Text(store.roots.isEmpty ? "No folders yet" : (store.scan != nil ? "Indexing…" : "No images match"))
                     .font(TanqueDS.Font.monoSemiBold(12)).foregroundStyle(DashboardDS.muted2)
+                if store.roots.isEmpty { HelpTopicLink(title: "Learn more…", topic: HelpTopicID.library) }
                 if store.hiddenCount > 0 {
                     Text("\(store.hiddenCount.formatted()) hidden because \(store.hiddenCount == 1 ? "it's" : "they're") tagged NSFW or maybe.")
                         .font(TanqueDS.Font.mono(10.5)).foregroundStyle(DashboardDS.muted)
@@ -821,6 +849,9 @@ private struct LibraryDetailPanel: View {
                     }
                 }
                 LibraryRatingButtons(current: detail.item.rating) { store.setRating($0, ids: [detail.item.id]) }
+                if detail.ratingSource == .prompt, detail.item.rating != .unchecked {
+                    Text("Tagged from the prompt, not the picture.").font(TanqueDS.Font.mono(10)).foregroundStyle(DashboardDS.muted)
+                }
                 projectsRow
                 if let kept = detail.keptCopy, store.hidesSensitive, kept.rating.isSensitive {
                     Text("Copy of a hidden image kept elsewhere.").font(TanqueDS.Font.mono(10)).foregroundStyle(DashboardDS.muted)
