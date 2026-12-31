@@ -38,4 +38,20 @@ final class LLMServiceURLTests: XCTestCase {
             LLMService.normalizedURL(LLMProvider.splash.defaultBaseURL, path: "v1/chat/completions", provider: .splash),
             "http://127.0.0.1:8000/v1/chat/completions")
     }
+
+    func testLocalCodeBareHostGetsPort11435() {
+        XCTAssertEqual(
+            LLMService.normalizedURL("192.168.0.52", path: "v1/models", provider: .localCode),
+            "http://192.168.0.52:11435/v1/models")
+        XCTAssertEqual(
+            LLMService.normalizedURL(LLMProvider.localCode.defaultBaseURL, path: "v1/chat/completions", provider: .localCode),
+            "http://127.0.0.1:11435/v1/chat/completions")
+    }
+
+    func testOnlyLocalCodeWaitsLongerByDefault() {
+        XCTAssertEqual(LLMProvider.localCode.defaultTimeout, 180)
+        for provider in LLMProvider.allCases where provider != .localCode {
+            XCTAssertNil(provider.defaultTimeout, provider.rawValue)
+        }
+    }
 }

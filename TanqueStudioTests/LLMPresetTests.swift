@@ -45,6 +45,13 @@ final class LLMPresetTests: XCTestCase {
         XCTAssertNil(LLMPresets.matching(provider: .ollama, baseURL: "http://192.168.0.52:11434", apiKey: "", in: [local, m4, nexus]))
     }
 
+    func testLocalCodePresetSurvivesSavingAndMatchesItsDefaultURL() {
+        let preset = LLMPreset(name: "Local Code", provider: .localCode)
+        XCTAssertEqual(LLMPresets.decode(LLMPresets.encode([preset])), [preset])
+        XCTAssertEqual(preset.summary, "Local Code · 127.0.0.1:11435")
+        XCTAssertEqual(LLMPresets.matching(provider: .localCode, baseURL: "http://127.0.0.1:11435", apiKey: "", in: [local, preset])?.id, preset.id)
+    }
+
     // MARK: saving
 
     func testSavingNewNameAppendsTrimmed() {
