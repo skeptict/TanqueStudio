@@ -28,6 +28,18 @@ Other step types: **Loop / End Loop** (repeat a block N times — wildcards re-r
 
 ## Projects
 
-Workflows and variables save as JSON files. Projects export and re-import losslessly, and workflows can also export as a Draw Things pipeline. Generated images land in the regular gallery.
+Workflows and variables save as JSON files. Projects export and re-import losslessly, and workflows can also export as a Draw Things pipeline.
+
+Projects from a newer StoryFlow Editor open too. Anything Tanque Studio doesn't recognise stays in the list, is skipped when you run, and is written back unchanged when you save. The note above the steps says what a run will skip.
+
+Steps switched off in the Editor show **Off** here. They aren't run or exported, and stay off when you save. A **group**'s steps run in order as part of the workflow. A **Selector** is kept, but a run skips it and all its options, and says so first.
+
+If a file can't be opened, a message says why and your open workflow stays as it was.
+
+If a project uses a variable name you already have, such as `#base`, runs use the version in your library. Saving the project keeps the file's own version unless you change yours after loading it.
+
+Wildcards and sweeps set to **menu** or **combobox** ask you to choose in Draw Things. Tanque Studio goes through their options in order instead, and says so before the run.
+
+Generated images land in the regular gallery.
 
 Story Studio builds on this same engine — it compiles scenes into StoryFlow workflows under the hood.

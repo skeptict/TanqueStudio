@@ -387,6 +387,7 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 
 ### Completed
 
+- [x] **StoryFlow: newer Editor projects open safely** — Projects from a newer StoryFlow Editor open, and steps, values and fields Tanque Studio doesn't recognise are written back unchanged on save. Each workflow keeps its own file's shortcuts instead of borrowing the last one loaded. A file that won't open now says why. Steps switched off in the Editor show as Off and aren't run or exported, and a group's steps run in place. A run says which steps it will skip, and which menu or combobox wildcards it will loop instead
 - [x] **Labs → Library: check prompts for NSFW** — 0.9.71. Splits Google Takeout prompts from their glued-on negative prompt, sorts by a word list and then a local LLM, once per different prompt, in the background with pause and resume. Random samples of each group, a trial of another model on the samples, and a second check of a whole group. Only ever tags safe or maybe, never over a hand-set tag, and only uses a server on this Mac or the local network
 - [x] **Labs → Library: large view and NSFW tags** — 0.9.71. Double-click or Space for a large view with zoom, paging and marking; N / M / S tags with one switch to hide NSFW and maybe; Keep and Delete shown as a coloured edge and a strip on each tile. Loading more while marking through a filter no longer skips images
 - [x] **Help topics: Render Queue and Library** — 0.9.71

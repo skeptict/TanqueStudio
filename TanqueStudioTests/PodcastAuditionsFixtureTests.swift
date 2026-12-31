@@ -378,9 +378,11 @@ final class PodcastAuditionsFixtureTests: XCTestCase {
             let stem = projectURL.deletingPathExtension().lastPathComponent
             guard let pipelineURL = bundle.url(forResource: "\(stem).pipeline", withExtension: "json")
             else { continue }   // hand-added fixtures without a generated pair
-            checked += 1
-
             let project = try StoryFlowProjectCodec.load(from: projectURL)
+            // Saved by the 261223 Editor, not by a generator, so the anchor-pattern rules below
+            // aren't its rules. StoryFlowNewerProjectTests compares its whole export.
+            guard project.extra["schemaVersion"] == nil else { continue }
+            checked += 1
             let generated = try XCTUnwrap(
                 JSONSerialization.jsonObject(with: try Data(contentsOf: pipelineURL)) as? [[String: Any]],
                 "\(stem): pipeline fixture is not an array"

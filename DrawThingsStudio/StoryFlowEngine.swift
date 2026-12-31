@@ -210,8 +210,8 @@ final class StoryFlowEngine {
         knownModels = nil
         submitApproval("")   // clear any approval left pending by a previous run
         currentStepIndex = 0
-        totalSteps = workflow.steps.count
-        runSteps = workflow.steps
+        runSteps = StoryFlowRunPlan.steps(for: workflow.steps)
+        totalSteps = runSteps.count
         runState = .running(stepIndex: 0)
         outputFolder = StoryFlowStorage.shared.outputFolder(for: workflow.name)
 
@@ -235,7 +235,7 @@ final class StoryFlowEngine {
 
         runTask = Task { @MainActor in
             do {
-                let steps = workflow.steps
+                let steps = runSteps
                 var idx = 0
                 while idx < steps.count {
                     if Task.isCancelled { break }
@@ -303,6 +303,10 @@ final class StoryFlowEngine {
     // MARK: — Step execution
 
     private func executeStep(_ step: WorkflowStep, allSteps: [WorkflowStep], currentIndex: Int, variables: [WorkflowVariable]) async throws {
+        guard StoryFlowPassthroughValue.isUnderstood(step) else {
+            log("  ↪ \(step.parameters["itemType"] ?? "unknown") is saved in a form Tanque Studio doesn\u{2019}t read yet (preserved, not executed)")
+            return
+        }
         switch step.type {
 
         case .configInstruction:

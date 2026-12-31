@@ -61,17 +61,39 @@ enum StoryFlowPassthroughValue {
     // MARK: Object fields
 
     static func object(of step: WorkflowStep) -> [String: Any] {
-        guard case .string(let json)? = value(of: step),
-              let data = json.data(using: .utf8),
-              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return [:] }
-        return dict
+        value(of: step)?.objectValue ?? [:]
+    }
+
+    /// Whether the value is in the shape this instruction's form and runner expect. A newer
+    /// Editor can store the same instruction differently; reading that as an empty field,
+    /// or as text, would lose it or misuse it.
+    static func isUnderstood(_ step: WorkflowStep) -> Bool {
+        guard step.type == .passthrough,
+              let schema = StoryFlowItemSchema.schema(for: step.parameters["itemType"] ?? ""),
+              let value = value(of: step) else { return true }
+        switch schema.shape {
+        case .flag:
+            return value.boolValue != nil
+        case .string:
+            // A folder step can hold an object as JSON text; that text isn't a folder name.
+            if schema.group == .loop, value.objectValue != nil { return false }
+            return value.stringValue != nil || (schema.pipelineType == "object" && value.objectValue != nil)
+        case .number:
+            return StoryFlowEngine.passthroughNumber(step.parameters["rawValueJSON"] ?? "") != nil
+        case .object:
+            return value.objectValue != nil
+        }
     }
 
     static func setObject(_ dict: [String: Any], on step: inout WorkflowStep) {
         guard let data = try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8) else { return }
-        set(.string(json), on: &step)
+        if case .object? = value(of: step),
+           let object = try? JSONDecoder().decode(StoryFlowItemValue.self, from: data) {
+            set(object, on: &step)
+        } else {
+            set(.string(json), on: &step)
+        }
     }
 
     static func setObjectField(_ key: String, to newValue: Any, on step: inout WorkflowStep) {
@@ -87,12 +109,14 @@ struct StoryFlowSchemaCard: View {
     let schema: StoryFlowItemSchema
     @Binding var step: WorkflowStep
     let allVariables: [WorkflowVariable]
+    var isOff = false
     let onDelete: () -> Void
     let onChange: () -> Void
 
     var body: some View {
         StoryFlowCardChrome(title: schema.itemType,
                             accent: schema.accent,
+                            isOff: isOff,
                             onDelete: onDelete) {
             switch schema.shape {
             case .flag:
@@ -215,8 +239,12 @@ struct StoryFlowSchemaCard: View {
 
         case .picklist(_, let options):
             labelled(field.label) {
-                Picker("", selection: objectTextBinding(field.key)) {
+                let selection = objectTextBinding(field.key)
+                let current = selection.wrappedValue
+                Picker("", selection: selection) {
                     ForEach(options, id: \.self) { Text($0).tag($0) }
+                    // A choice only the Editor offers, shown so the menu isn't blank.
+                    if !current.isEmpty, !options.contains(current) { Text(current).tag(current) }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
