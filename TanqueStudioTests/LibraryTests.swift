@@ -792,6 +792,33 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(store.items[0].rating, .nsfw)
     }
 
+    @MainActor func testTaggingASelectionShowsInItsPanel() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("library-store-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let idx = try LibraryIndex(url: dir.appendingPathComponent("library.sqlite"))
+        let root = try idx.addRoot(path: "/Volumes/None/A", bookmark: nil)
+        try idx.upsert(rootID: root, records: (0..<4).map { rec("\($0).png", prompt: "owl", model: "m", taken: Double($0)) })
+        let store = LibraryStore(directory: dir, defaults: try scratchDefaults())
+        try await waitUntil("the images") { store.items.count == 4 }
+        let ids = store.items.map(\.id)
+
+        store.click(ids[0], modifiers: [])
+        store.click(ids[2], modifiers: .shift)
+        XCTAssertEqual(store.selectionRatings.map(\.rating), [.unchecked])
+        XCTAssertTrue(store.markSelection(key: "s"))
+        XCTAssertEqual(store.selectedIDs.count, 3, "a batch stays selected")
+        XCTAssertEqual(store.selectionRatings.map(\.rating), [.safe])
+        XCTAssertEqual(store.selectionRatings.map(\.count), [3])
+        //SNAP1
+
+        store.click(ids[3], modifiers: .command)
+        XCTAssertEqual(store.selectionRatings.map(\.rating), [.safe, .unchecked])
+        XCTAssertEqual(store.selectionRatings.map(\.count), [3, 1])
+        //SNAP2
+        try await waitUntil("the tags to be saved") { store.lastRatingChange.count == 3 }
+        XCTAssertEqual(try idx.items(LibraryIndex.Query(), limit: 10, offset: 0).filter { $0.rating == .safe }.count, 3)
+    }
+
     /// Working through "Not marked" while it loads: the ones just marked no longer match,
     /// and counting them in the offset skipped that many images.
     @MainActor func testMarkingThroughAFilterSkipsNoImages() async throws {
