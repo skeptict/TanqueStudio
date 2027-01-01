@@ -1,4 +1,6 @@
 import XCTest
+import DrawThingsClient
+import FlatBuffers
 @testable import Tanque_Studio
 
 /// Unit coverage for the tiling group (gRPC config parity Batch D).
@@ -9,17 +11,15 @@ import XCTest
 /// crashes.
 ///
 ///   Tanque Studio config, DT config JSON, DT metadata, StoryFlow projects → pixels
-///   client wrapper + FlatBuffer wire                                      → ÷64 units
-///
-/// This is the reverse of Hires Fix, where the client itself does the division, so
-/// the two groups cannot be reasoned about together. See `DrawThingsProvider.swift`.
+///   client wrapper                                                        → pixels
+///   FlatBuffer wire                                                       → ÷64 units
 final class TilingConfigTests: XCTestCase {
 
     // MARK: - Defaults
 
     /// The defaults must equal what the client was already applying implicitly, or
-    /// surfacing these fields would silently change existing renders. The client's
-    /// 16/16/2 and 10/10/2 are ÷64 units.
+    /// surfacing these fields would silently change existing renders: 16/16/2 and
+    /// 10/10/2 in the wire's units of 64.
     func testDefaultsMatchTheClientsOwnImplicitValues() {
         let config = DrawThingsGenerationConfig()
 
@@ -52,40 +52,54 @@ final class TilingConfigTests: XCTestCase {
         XCTAssertEqual(config.decodingTileOverlap, 128)
     }
 
-    // MARK: - The pixels → wire conversion
+    // MARK: - On the wire
 
-    /// The conversion Tanque Studio owns. Note this is ours to do *because* the client
-    /// passes tile values through to the wire unchanged — unlike Hires Fix, where the
-    /// client divides by 64 itself. Getting this backwards is silent: a 1024 sent
-    /// unconverted lands as 65,536 pixels.
-    func testTilePixelsConvertToWireUnitsOf64() {
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(640), 10)   // client's decode default
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(1024), 16)  // client's diffusion default
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(128), 2)    // client's overlap default
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(1920), 30)  // from the real project
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(704), 11)
+    /// What Draw Things actually receives, in its units of 64. The conversion is split
+    /// between this app and the client library, so checking either half alone proves
+    /// nothing: in 0.9.69 both divided by 64, every tile went out as 0, and a tiled
+    /// render came back as a small blurry preview while the tests here stayed green.
+    @MainActor
+    private func wire(_ config: DrawThingsGenerationConfig) throws -> GenerationConfiguration {
+        let client = DrawThingsGRPCClient(host: "127.0.0.1", port: 7859)
+        var buffer = ByteBuffer(data: try client.convertConfig(config).toFlatBufferData())
+        return getRoot(byteBuffer: &buffer)
     }
 
-    /// A sub-64 value must floor to one tile unit, never to zero — zero on the wire
-    /// reads as "no tile" rather than "a small tile".
-    func testSubTileValuesFloorToOneUnitNotZero() {
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(63), 1)
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(1), 1)
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(0), 1)
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(-64), 1)
+    @MainActor
+    func testTileSizesArriveInUnitsOf64() throws {
+        var config = DrawThingsGenerationConfig()
+        config.tiledDecoding = true
+        config.decodingTileWidth = 256; config.decodingTileHeight = 704; config.decodingTileOverlap = 64
+        config.tiledDiffusion = true
+        config.diffusionTileWidth = 1920; config.diffusionTileHeight = 768; config.diffusionTileOverlap = 192
+
+        let sent = try wire(config)
+        XCTAssertTrue(sent.tiledDecoding)
+        XCTAssertEqual([sent.decodingTileWidth, sent.decodingTileHeight, sent.decodingTileOverlap], [4, 11, 1])
+        XCTAssertTrue(sent.tiledDiffusion)
+        XCTAssertEqual([sent.diffusionTileWidth, sent.diffusionTileHeight, sent.diffusionTileOverlap], [30, 12, 3])
     }
 
-    /// Round-tripping the defaults through the conversion must reproduce exactly the
-    /// values the client would have applied on its own, which is what makes surfacing
-    /// this group a no-op for existing renders.
-    func testDefaultsConvertBackToTheClientsOwnWireValues() {
-        let config = DrawThingsGenerationConfig()
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(config.diffusionTileWidth), 16)
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(config.diffusionTileHeight), 16)
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(config.diffusionTileOverlap), 2)
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(config.decodingTileWidth), 10)
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(config.decodingTileHeight), 10)
-        XCTAssertEqual(DrawThingsGRPCClient.tileUnits(config.decodingTileOverlap), 2)
+    /// 640/640/128 and 1024/1024/128, which are also Draw Things' own defaults.
+    @MainActor
+    func testDefaultTileSizesArriveAsDrawThingsDefaults() throws {
+        let sent = try wire(DrawThingsGenerationConfig())
+        XCTAssertEqual([sent.decodingTileWidth, sent.decodingTileHeight, sent.decodingTileOverlap], [10, 10, 2])
+        XCTAssertEqual([sent.diffusionTileWidth, sent.diffusionTileHeight, sent.diffusionTileOverlap], [16, 16, 2])
+    }
+
+    /// No value may reach Draw Things as a zero-size tile.
+    @MainActor
+    func testTinyTileSizesNeverArriveAsZero() throws {
+        for pixels in [63, 1, 0, -64] {
+            var config = DrawThingsGenerationConfig()
+            config.decodingTileWidth = pixels; config.decodingTileHeight = pixels; config.decodingTileOverlap = pixels
+            config.diffusionTileWidth = pixels; config.diffusionTileHeight = pixels; config.diffusionTileOverlap = pixels
+            let sent = try wire(config)
+            XCTAssertEqual([sent.decodingTileWidth, sent.decodingTileHeight, sent.decodingTileOverlap,
+                            sent.diffusionTileWidth, sent.diffusionTileHeight, sent.diffusionTileOverlap],
+                           [1, 1, 1, 1, 1, 1], "\(pixels) px")
+        }
     }
 
     // MARK: - DT config import/export

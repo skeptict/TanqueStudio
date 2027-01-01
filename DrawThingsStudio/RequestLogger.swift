@@ -112,20 +112,20 @@ final class RequestLogger {
             entry += "hiresFixHeight:           \(config.hiresFixHeight)\n"
             entry += "hiresFixStrength:         \(config.hiresFixStrength)\n"
         }
-        // Tiling values here are the client's, i.e. already in units of 64 — the
-        // pixel figure is what the UI shows. Logged both ways so the ÷64 boundary
-        // is verifiable from the log rather than inferred.
+        // Tile sizes here are the client's: pixels, which it divides by 64 at encode.
+        // Logged both ways so a wrong conversion shows up in the log.
+        func units(_ pixels: Int32) -> Int32 { pixels / 64 }
         entry += "tiledDiffusion:           \(config.tiledDiffusion)\n"
         if config.tiledDiffusion {
-            entry += "diffusionTile:            \(config.diffusionTileWidth)\u{00D7}\(config.diffusionTileHeight) units "
-            entry += "(\(config.diffusionTileWidth * 64)\u{00D7}\(config.diffusionTileHeight * 64) px)\n"
-            entry += "diffusionTileOverlap:     \(config.diffusionTileOverlap) units (\(config.diffusionTileOverlap * 64) px)\n"
+            entry += "diffusionTile:            \(units(config.diffusionTileWidth))\u{00D7}\(units(config.diffusionTileHeight)) units "
+            entry += "(\(config.diffusionTileWidth)\u{00D7}\(config.diffusionTileHeight) px)\n"
+            entry += "diffusionTileOverlap:     \(units(config.diffusionTileOverlap)) units (\(config.diffusionTileOverlap) px)\n"
         }
         entry += "tiledDecoding:            \(config.tiledDecoding)\n"
         if config.tiledDecoding {
-            entry += "decodingTile:             \(config.decodingTileWidth)\u{00D7}\(config.decodingTileHeight) units "
-            entry += "(\(config.decodingTileWidth * 64)\u{00D7}\(config.decodingTileHeight * 64) px)\n"
-            entry += "decodingTileOverlap:      \(config.decodingTileOverlap) units (\(config.decodingTileOverlap * 64) px)\n"
+            entry += "decodingTile:             \(units(config.decodingTileWidth))\u{00D7}\(units(config.decodingTileHeight)) units "
+            entry += "(\(config.decodingTileWidth)\u{00D7}\(config.decodingTileHeight) px)\n"
+            entry += "decodingTileOverlap:      \(units(config.decodingTileOverlap)) units (\(config.decodingTileOverlap) px)\n"
         }
         // SDXL size conditioning. Logged only when set — but note what "not set"
         // means downstream: the client substitutes the render's own width/height for

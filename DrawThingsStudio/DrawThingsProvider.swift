@@ -112,13 +112,9 @@ struct DrawThingsGenerationConfig: Codable {
     var hiresFixHeight: Int
     var hiresFixStrength: Double
 
-    // Tiling group. Stored in RAW PIXELS, like Hires Fix above — but note the
-    // conversion happens on OUR side here, not the client's. The client wrapper
-    // takes hires-fix dimensions in pixels and divides by 64 itself, while it
-    // takes tile dimensions already in ÷64 units and passes them straight through
-    // (Configuration.swift: `configT.decodingTileWidth = UInt16(decodingTileWidth)`,
-    // defaults 10/10/2 and 16/16/2 = 640/640/128 and 1024/1024/128 px). So
-    // `convertConfig` divides these by 64 at the boundary.
+    // Tiling group. Stored in RAW PIXELS, like Hires Fix above, and likewise divided
+    // by 64 by the client wrapper at encode (since client 1.6.3). `convertConfig` only
+    // rounds them down to a multiple of 64 and keeps them above zero.
     //
     // Pixels is the right storage unit regardless: Draw Things' own config JSON
     // uses pixels (`json["decoding_tile_width"] = decodingTileWidth * 64`,
