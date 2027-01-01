@@ -317,10 +317,16 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
     /// `model` decides how a 4-channel tensor is read. Qwen Image 2.1 returns finished
     /// ARGB pixels, which look exactly like an SDXL latent unless the decoder knows the
     /// family; without it the picture comes out pink and part-inverted.
+    ///
+    /// A 3-channel tensor is always a finished picture, so the family is left out there.
+    /// Given one, the client treats an LTX or H3 frame as a latent with sound packed
+    /// underneath and cuts its bottom row off.
     static func decodeFrames(_ tensors: [Data], expected: Int, model: String) throws -> [NSImage] {
         let family = LatentModelFamily.detect(from: model)
         do {
-            let frames = try tensors.map { try ImageHelpers.dtTensorToImage($0, modelFamily: family) }
+            let frames = try tensors.map {
+                try ImageHelpers.dtTensorToImage($0, modelFamily: channelCount(of: $0) == 3 ? nil : family)
+            }
             if expected > 1 && frames.count < expected {
                 // Decodable, but fewer than asked for. Not fatal — a short clip is
                 // still a clip — but the user asked for a length and did not get it,
@@ -352,6 +358,13 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
                 outright — try fewer frames, a smaller canvas, or turning off Hires Fix.
                 """)
         }
+    }
+
+    /// The channel count in a Draw Things tensor's header: the ninth of its 17 32-bit
+    /// fields, readable whether or not the pixels after it are compressed.
+    private static func channelCount(of tensor: Data) -> Int? {
+        guard tensor.count >= 68 else { return nil }
+        return tensor.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: 32, as: UInt32.self)) }
     }
 
     /// The audio-capturing requirement from `DrawThingsProvider`. Overrides the
