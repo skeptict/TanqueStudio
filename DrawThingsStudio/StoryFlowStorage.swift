@@ -415,11 +415,20 @@ final class StoryFlowStorage {
     func loadLoopImage(inRelativeDirectory relativeDirectory: String,
                        index: Int,
                        under folder: URL) -> LoopLoadOutcome {
+        loadLoopImage(inRelativeDirectory: relativeDirectory, under: folder) {
+            StoryFlowLoopPaths.entry(from: $0, at: index)
+        }
+    }
+
+    /// As above, with `pick` choosing from everything in the folder.
+    func loadLoopImage(inRelativeDirectory relativeDirectory: String,
+                       under folder: URL,
+                       pick: ([String]) -> String?) -> LoopLoadOutcome {
         withImageFolderAccess {
             let directory = loopPathURL(relativeDirectory, under: folder)
             let contents = (try? fm.contentsOfDirectory(at: directory,
                                                         includingPropertiesForKeys: nil)) ?? []
-            guard let path = StoryFlowLoopPaths.entry(from: contents.map(\.path), at: index) else {
+            guard let path = pick(contents.map(\.path)) else {
                 return .empty
             }
             guard let image = NSImage(contentsOfFile: path) else {

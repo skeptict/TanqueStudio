@@ -562,9 +562,9 @@ final class StoryFlowCastEmitterTests: XCTestCase {
                       "the pipeline applies a config with Object.assign and coerces nothing")
     }
 
-    func testAllowedKeysHasExactlyFiftyTwoEntries() {
-        XCTAssertEqual(StoryFlowCastValidator.allowedKeys.count, 52,
-                       "transcription drift from StoryflowPipeline.js:59-113")
+    func testAllowedKeysHasExactlyFiftyThreeEntries() {
+        XCTAssertEqual(StoryFlowCastValidator.allowedKeys.count, 53,
+                       "52 as of 260802, plus prefix from 261223")
         XCTAssertNil(StoryFlowCastValidator.allowedKeys["frames8"],
                      "frames8 is Editor-only; the Editor rewrites it to frames on export")
     }

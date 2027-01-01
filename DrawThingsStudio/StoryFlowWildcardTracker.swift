@@ -53,7 +53,7 @@ final class StoryFlowWildcardTracker {
     typealias RandomIndexProvider = (_ upperBound: Int) -> Int
 
     let mode: StoryFlowWildMode
-    private let cards: [String]
+    private var cards: [String]
     private var currentIndex = 0
     private var deck: [String] = []
     private let randomIndex: RandomIndexProvider
@@ -72,6 +72,13 @@ final class StoryFlowWildcardTracker {
                      cards: [String],
                      randomIndex: @escaping RandomIndexProvider = { Int.random(in: 0..<max(1, $0)) }) {
         self.init(mode: StoryFlowWildMode(rawValueOrFallback: wild), cards: cards, randomIndex: randomIndex)
+    }
+
+    /// Replaces the cards, for a folder listed afresh on each pass. A shuffled deck carries
+    /// on without any that have gone; new ones join at the next deal.
+    func update(cards: [String]) {
+        self.cards = cards
+        deck.removeAll { !cards.contains($0) }
     }
 
     /// The next card for this pass. Returns "" for an empty card list, matching

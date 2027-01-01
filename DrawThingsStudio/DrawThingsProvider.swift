@@ -347,7 +347,7 @@ struct DrawThingsGenerationConfig: Codable {
                lower.contains("seedance") ||
                lower.contains("cogvideo") || lower.contains("cog_video") ||
                lower.contains("mochi") ||
-               lower.contains("minimax") || lower.contains("mini_max") ||
+               lower.contains("minimax") || lower.contains("mini_max") || lower.contains("fasth3") ||
                lower.contains("longcat") ||
                lower.contains("skyreels") ||
                lower.contains("chronoedit") ||
@@ -466,7 +466,8 @@ struct DrawThingsGenerationConfig: Codable {
         if lower.contains("hunyuan") && lower.contains("video")         { return .hunyuan }
         if lower.contains("cogvideo") || lower.contains("cog_video")    { return .cogVideo }
         if lower.contains("mochi")                                      { return .mochi }
-        if lower.contains("minimax") || lower.contains("mini_max")      { return .miniMax }
+        // FastH3 is distilled from MiniMax H3; Draw Things gives it the same 24 fps settings.
+        if lower.contains("minimax") || lower.contains("mini_max") || lower.contains("fasth3") { return .miniMax }
         if lower.contains("flux")                                       { return .flux }
         if lower.contains("zimage") || lower.contains("z_image") || lower.contains("z-image") { return .zImage }
         if lower.contains("sd3") || lower.contains("sd_3") || lower.contains("stable-diffusion-3") { return .sd3 }

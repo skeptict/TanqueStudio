@@ -52,6 +52,10 @@ enum StoryFlowValueShape: Equatable {
     case flag
     case string(default: String, placeholder: String, prefix: String?, multiline: Bool)
     case number(default: Double, isInteger: Bool)
+    /// A frame count, saved with its video model once one is picked.
+    case videoFrames
+    /// A path under `~Pictures/`, saved with `option` once that is changed from its default.
+    case loopPath(placeholder: String, option: StoryFlowObjectField)
     case object([StoryFlowObjectField])
 }
 
@@ -120,6 +124,10 @@ struct StoryFlowItemSchema: Equatable {
             return .bool(true)
         case .string(let value, _, _, _):
             return .string(value)
+        case .videoFrames:
+            return .int(1)
+        case .loopPath:
+            return .string("")
         case .number(let value, let isInteger):
             return isInteger ? .int(Int(value)) : .double(value)
         case .object(let fields):
@@ -163,6 +171,13 @@ extension StoryFlowItemSchema {
                              prefix: nil, multiline: true),
               pipelineType: "string",
               summary: "Appends text to the running prompt without rendering."),
+
+        .init(itemType: "prefix", group: .prompt, icon: "text.insert",
+              shape: .string(default: "",
+                             placeholder: "Goes in front of the accumulated text \u{2014} @hero at $location",
+                             prefix: nil, multiline: true),
+              pipelineType: "string",
+              summary: "Adds text to the front of the running prompt without rendering."),
 
         .init(itemType: "wildcard", group: .prompt, icon: "shuffle",
               shape: .object([
@@ -213,7 +228,7 @@ extension StoryFlowItemSchema {
                   .init(key: "wps", label: "WPS",
                         kind: .number(default: 2.4, range: 1.2...3.2, step: 0.1, isInteger: false)),
                   .init(key: "padding", label: "Pad frames",
-                        kind: .number(default: 49, range: 1...4096, step: 8, isInteger: true)),
+                        kind: .number(default: 24, range: 1...4096, step: 8, isInteger: true)),
                   .init(key: "generate", label: "Generate", kind: .toggle(default: false)),
               ]),
               pipelineType: "object",
@@ -258,7 +273,7 @@ extension StoryFlowItemSchema {
               summary: "Replaces the negative prompt for every render that follows."),
 
         .init(itemType: "frames", group: .config, icon: "film",
-              shape: .number(default: 1, isInteger: true),
+              shape: .videoFrames,
               pipelineType: "number",
               summary: "Sets the video frame count."),
 
@@ -304,7 +319,7 @@ extension StoryFlowItemSchema {
               summary: "Inpaint settings for the renders that follow."),
 
         .init(itemType: "moodboardWeights", group: .moodboard, icon: "slider.horizontal.below.rectangle",
-              shape: .object((0..<6).map { i in
+              shape: .object((0..<8).map { i in
                   .init(key: "index_\(i)", label: "Idx \(i)",
                         kind: .number(default: i == 0 ? 1 : 0, range: 0...1, step: 0.1, isInteger: false))
               }),
@@ -418,26 +433,27 @@ extension StoryFlowItemSchema {
               summary: "Zooms to an object described in words. Needs Draw Things' answer model."),
 
         .init(itemType: "loopLoad", group: .loop, icon: "folder",
-              shape: .string(default: "", placeholder: "myProject/batchFolder/",
-                             prefix: "~Pictures/", multiline: false),
+              shape: .loopPath(placeholder: "myProject/batchFolder/", option: folderMode),
               pipelineType: "string",
               summary: "Loads the next image from a folder on each loop pass."),
         .init(itemType: "loopAddMB", group: .loop, icon: "folder.badge.plus",
-              shape: .string(default: "", placeholder: "myProject/batchFolder/",
-                             prefix: "~Pictures/", multiline: false),
+              shape: .loopPath(placeholder: "myProject/batchFolder/", option: folderMode),
               pipelineType: "string",
               summary: "Adds the next image from a folder to the moodboard each pass."),
         .init(itemType: "loopLoadMask", group: .loop, icon: "folder.badge.questionmark",
-              shape: .string(default: "", placeholder: "myProject/batchFolder/",
-                             prefix: "~Pictures/", multiline: false),
+              shape: .loopPath(placeholder: "myProject/batchFolder/", option: folderMode),
               pipelineType: "string",
               summary: "Loads the next mask from a folder on each loop pass."),
         .init(itemType: "loopSave", group: .loop, icon: "square.and.arrow.up",
-              shape: .string(default: "", placeholder: "myProject/image.png",
-                             prefix: "~Pictures/", multiline: false),
+              shape: .loopPath(placeholder: "myProject/image.png", option: saveStart),
               pipelineType: "string",
               summary: "Saves the render each loop pass, numbered."),
     ]
+
+    private static let folderMode = StoryFlowObjectField(
+        key: "wild", label: "Mode", kind: .picklist(default: "loop", options: wildModes))
+    private static let saveStart = StoryFlowObjectField(
+        key: "start", label: "Start at", kind: .number(default: 0, range: 0...999_999, step: 1, isInteger: true))
 
     /// `WildcardTracker.getNextCard` (`StoryflowPipeline_260723.js:386-414`) accepts
     /// exactly these four. Phase 2 only needs the picklist; Phase 3 ports the tracker.

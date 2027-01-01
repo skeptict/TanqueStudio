@@ -193,8 +193,10 @@ struct StoryFlowOutputPanel: View {
                     .foregroundStyle(DashboardDS.muted)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(vm.engine.stepLog.indices, id: \.self) { idx in
-                        Text(vm.engine.stepLog[idx])
+                    // Rows carry their own text: looking it up by index crashed when a second
+                    // run cleared the log.
+                    ForEach(Array(vm.engine.stepLog.enumerated()), id: \.offset) { _, line in
+                        Text(line)
                             .font(TanqueDS.Font.mono(10))
                             .foregroundStyle(DashboardDS.muted2)
                             .textSelection(.enabled)

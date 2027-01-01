@@ -77,11 +77,14 @@ struct StoryFlowRunPreflight {
     let choiceModes: [String]
     let choiceStepCount: Int
 
+    /// Video Frames counts that don't suit the model picked beside them.
+    let frameProblems: [String]
+
     /// Passthrough instruction types Tanque Studio now runs itself (Phase 3).
     /// Kept beside the preflight so the banner and the engine cannot disagree
     /// about what actually executes.
     static let nativelyExecuted: Set<String> = [
-        "concat", "wildcard", "sweep", "enhance", "interrogate",
+        "concat", "prefix", "wildcard", "sweep", "enhance", "interrogate",
         "size", "frames", "negPrompt", "adaptSize", "moodboardWeights",
         "framesDialog", "approve", "moodboardRemove", "inpaintTools",
         "xlMagic", "removeBkgd", "maskFG",
@@ -137,6 +140,15 @@ struct StoryFlowRunPreflight {
         choiceModes = Set(choices).sorted()
         choiceStepCount = choices.count
 
+        var problems: [String] = []
+        for step in steps where step.type == .passthrough && step.parameters["itemType"] == "frames" {
+            guard let value = StoryFlowFramesValue(rawJSON: step.parameters["rawValueJSON"] ?? ""),
+                  let problem = value.model?.problem(with: value.frames),
+                  !problems.contains(problem) else { continue }
+            problems.append(problem)
+        }
+        frameProblems = problems
+
         producesNoImages = !workflow.steps.isEmpty
             && !steps.contains { $0.type == .generate || Self.isRenderingFramesDialog($0) }
 
@@ -154,7 +166,7 @@ struct StoryFlowRunPreflight {
             // does, so a Generate after either is not blank. `approve` hands the
             // accumulator to a human who may type into an empty one, so it counts
             // as filling it — a warning it can't justify is worse than none here.
-            case .passthrough where ["concat", "wildcard", "approve"]
+            case .passthrough where ["concat", "prefix", "wildcard", "approve"]
                     .contains(step.parameters["itemType"] ?? "") && Self.executes(step):
                 accumulatorHasText = true
             case .promptInstruction:
@@ -191,7 +203,7 @@ struct StoryFlowRunPreflight {
     private static func severity(for itemType: String) -> Severity {
         switch itemType {
         // Prompt text and its accumulator.
-        case "concat", "wildcard", "enhance", "interrogate", "approve", "negPrompt":
+        case "concat", "prefix", "wildcard", "enhance", "interrogate", "approve", "negPrompt":
             return .altersRender
 
         // Generation config, canvas dimensions and frame counts.
@@ -225,7 +237,8 @@ struct StoryFlowRunPreflight {
     // MARK: — Summary
 
     /// Nothing worth telling the user about before they hit Run.
-    var isEmpty: Bool { groups.isEmpty && !producesNoImages && blankRenders == 0 && choiceStepCount == 0 }
+    var isEmpty: Bool { groups.isEmpty && !producesNoImages && blankRenders == 0 && choiceStepCount == 0
+        && frameProblems.isEmpty }
 
     /// Worth interrupting Run for. Canvas-only skips are not — they stay in the banner.
     var requiresConfirmation: Bool { altersRender || producesNoImages || blankRenders > 0 }
@@ -302,6 +315,8 @@ struct StoryFlowRunPreflight {
                        + "\(choiceModes.joined(separator: " or ")) will go through the options in order. "
                        + "Draw Things asks you to choose; Tanque Studio can't yet.")
         }
+
+        lines += frameProblems.map { "Video Frames: \($0) It will be sent as typed." }
 
         return lines
     }

@@ -42,7 +42,7 @@ final class StoryFlowEngine {
     /// The running workflow's steps, for counting the renders still to come.
     @ObservationIgnored private var runSteps: [WorkflowStep] = []
 
-    /// Set to 25 when `framesDialog` computed the current frame count, cleared when a bare
+    /// The rate `framesDialog` worked out the current frame count at, cleared when a bare
     /// `frames` item overwrites it. See `clipFPS(for:framesDialogFPS:)`.
     private var framesDialogFPS: Int32?
     var totalSteps: Int = 0
@@ -85,6 +85,17 @@ final class StoryFlowEngine {
     /// The pipeline's `_startCount` — the open loop's `start` field, the offset `loopSave`
     /// adds to the counter when it numbers a file (`StoryflowPipeline.js:1250`, `:1279`).
     private var loopStartCount = 0
+
+    /// How many files each Save Image step with its own start number has saved, and where
+    /// each folder step is in its once, shuffle or random order. Both start afresh whenever
+    /// a loop starts or finishes, as in the pipeline.
+    private var loopSaveCounts: [UUID: Int] = [:]
+    private var folderTrackers: [UUID: StoryFlowWildcardTracker] = [:]
+
+    private func resetLoopSteps() {
+        loopSaveCounts = [:]
+        folderTrackers = [:]
+    }
 
     /// One-shot guard for the "resolved loop folder" log line.
     private var didLogLoopRoot = false
@@ -221,6 +232,7 @@ final class StoryFlowEngine {
         wildcards = StoryFlowWildcardRegistry()
         globalLoopCounter = 0
         loopStartCount = 0
+        resetLoopSteps()
         framesDialogFPS = nil
         didLogLoopRoot = false
         jumpToIndex = nil
@@ -413,6 +425,7 @@ final class StoryFlowEngine {
                 // `_maxLoops` (`StoryflowPipeline.js:1245-1252`). Legacy bare-count
                 // loops carry no `start`; the codec and this both read that as 0.
                 loopStartCount = Int(step.parameters["start"] ?? "0") ?? 0
+                resetLoopSteps()
             }
             log("  ↩ Loop start (×\(loopCounters[step.id] ?? count) remaining)")
 
@@ -436,6 +449,7 @@ final class StoryFlowEngine {
                     // count. Two sequential blocks over the same six cards otherwise pair
                     // every pass of the second with the previous pass's card.
                     globalLoopCounter = 0
+                    resetLoopSteps()
                     log("  ✓ Loop complete")
                 }
             } else {
@@ -487,6 +501,12 @@ final class StoryFlowEngine {
             let resolved = resolveTokens(text, variables: variables)
             currentPrompt += resolved
             log("  ✓ concat → \(currentPrompt.prefix(80))\(currentPrompt.count > 80 ? "…" : "")")
+
+        case .passthrough where step.parameters["itemType"] == "prefix":
+            // `concat`'s counterpart: also raw, so spacing is the author's.
+            let text = Self.passthroughString(step.parameters["rawValueJSON"] ?? "")
+            currentPrompt = resolveTokens(text, variables: variables) + currentPrompt
+            log("  ✓ prefix → \(currentPrompt.prefix(80))\(currentPrompt.count > 80 ? "…" : "")")
 
         case .passthrough where step.parameters["itemType"] == "enhance":
             // Mirrors the reference JS: `concat = answer` — the system prompt is
@@ -580,16 +600,23 @@ final class StoryFlowEngine {
             log("  ✓ hrf → enabled \(currentConfig.hiresFix), \(currentConfig.hiresFixWidth)×\(currentConfig.hiresFixHeight) @ \(currentConfig.hiresFixStrength)")
 
         case .passthrough where step.parameters["itemType"] == "frames":
-            guard let n = Self.passthroughNumber(step.parameters["rawValueJSON"] ?? "") else {
+            guard let value = StoryFlowFramesValue(rawJSON: step.parameters["rawValueJSON"] ?? "") else {
                 log("  ⚠ frames: missing or invalid frame count — skipped")
                 return
             }
-            currentConfig.numFrames = Int(n)
+            currentConfig.numFrames = value.frames
             // A bare `frames` count carries no rate of its own, so fall back to the model family.
             // (The Editor's `frames` vs `frames8` split encodes 16fps Wan vs 25fps LTX, but that
             // distinction is erased on export — both become `frames` — so it cannot be read here.)
             framesDialogFPS = nil
-            log("  ✓ frames → \(Int(n))")
+            log("  ✓ frames → \(value.frames)")
+            // The model that will render decides, not the one picked in the step, unless
+            // no model has been set yet.
+            let model = currentConfig.model.isEmpty
+                ? value.model : StoryFlowVideoModel(family: currentConfig.modelFamily)
+            if let problem = model?.problem(with: value.frames) {
+                log("  ⚠ frames: \(problem) Sent as typed.")
+            }
 
         case .passthrough where step.parameters["itemType"] == "negPrompt":
             // DT holds `negativePrompt` as a pipeline variable and copies it
@@ -681,13 +708,15 @@ final class StoryFlowEngine {
                 return
             }
             let padding = Int(Self.numberValue(obj["padding"]) ?? 0)
-            let spoken = Self.spokenFrameCount(in: currentPrompt, wordsPerSecond: wps)
-            currentConfig.numFrames = spoken + padding
-            // framesDialog's formula is `words / wps * 25` — 25fps by construction, whatever the
-            // model. Recording it here is what lets clip assembly use the rate the frame count
-            // was actually derived from instead of guessing from the model name.
-            framesDialogFPS = 25
-            log("  ✓ framesDialog → \(spoken) + \(padding) pad = \(currentConfig.numFrames) frames")
+            let budget = Self.dialogFrames(in: currentPrompt, wordsPerSecond: wps,
+                                           padding: padding, config: currentConfig)
+            currentConfig.numFrames = budget.frames
+            // The rate the count was worked out at is the rate the clip has to play at.
+            framesDialogFPS = budget.fps
+            log("  ✓ framesDialog → \(budget.frames) frames at \(budget.fps) fps, \(padding) of padding")
+            if currentConfig.model.isEmpty {
+                log("  ℹ︎ framesDialog: no model set yet, so this uses LTX timing (25 fps)")
+            }
             // `if (value.generate) { generate(); concat = ""; }` — the only
             // instruction besides `prompt` that DT counts as a render, which is
             // why its own preflight scans for it (`genIndices`).
@@ -950,8 +979,14 @@ final class StoryFlowEngine {
     /// live, before anything renders. Generate's own `numFrames` field and its JSON-paste path
     /// have always been uncapped for the same reason.
     static func spokenFrameCount(in text: String, wordsPerSecond: Double) -> Int {
-        guard wordsPerSecond > 0,
-              let regex = try? NSRegularExpression(pattern: "\"([^\"]+)\"") else { return 1 }
+        guard wordsPerSecond > 0 else { return 1 }
+        let rawFrames = (Double(spokenWordCount(in: text)) / wordsPerSecond) * 25.0
+        return Int((rawFrames / 8).rounded(.up)) * 8 + 1
+    }
+
+    /// Words inside `"…"` spans.
+    private static func spokenWordCount(in text: String) -> Int {
+        guard let regex = try? NSRegularExpression(pattern: "\"([^\"]+)\"") else { return 0 }
         let ns = text as NSString
         var wordCount = 0
         for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
@@ -962,8 +997,23 @@ final class StoryFlowEngine {
             // pure whitespace counts as one word there. Match it.
             wordCount += span.isEmpty ? 1 : span.split(whereSeparator: \.isWhitespace).count
         }
-        let rawFrames = (Double(wordCount) / wordsPerSecond) * 25.0
-        return Int((rawFrames / 8).rounded(.up)) * 8 + 1
+        return wordCount
+    }
+
+    /// How many frames a line of dialogue needs, and the rate that was worked out at.
+    ///
+    /// Wan and H3 use the model's own rate, then round speech plus padding up to a length
+    /// the model accepts. Everything else, LTX included, keeps `spokenFrameCount` plus
+    /// padding at 25 fps. The pipeline adds padding last for every model, which can land H3
+    /// on a length it doesn't accept, so H3 and Wan counts differ from its on purpose.
+    static func dialogFrames(in text: String, wordsPerSecond: Double, padding: Int,
+                             config: DrawThingsGenerationConfig) -> (frames: Int, fps: Int32) {
+        guard wordsPerSecond > 0, let model = StoryFlowVideoModel(family: config.modelFamily), model != .ltx else {
+            return (spokenFrameCount(in: text, wordsPerSecond: wordsPerSecond) + padding, 25)
+        }
+        let fps = config.playbackFPS
+        let speech = (Double(spokenWordCount(in: text)) / wordsPerSecond * Double(fps)).rounded(.up)
+        return (model.roundedUp(Int(speech) + padding), fps)
     }
 
     /// Suspends the run until the approval sheet hands back an edited prompt.
@@ -1077,14 +1127,13 @@ final class StoryFlowEngine {
           + "(Draw Things uses ~/Pictures; Tanque Studio uses the run's output folder)")
     }
 
-    /// `loopSave` — `generatePath(value, _loopCounter + _startCount)`, then save the canvas
-    /// there (`StoryflowPipeline.js:1277`).
+    /// `loopSave` — number the path, then save the canvas there.
     ///
     /// Takes the same image `saveCanvas` does: the working canvas if there is one, else the
     /// last render. DT's `canvas.saveImage` has exactly one canvas to draw from.
     private func executeLoopSave(step: WorkflowStep) {
-        let value = Self.passthroughString(step.parameters["rawValueJSON"] ?? "")
-        guard !value.isEmpty else {
+        guard let value = StoryFlowLoopValue(rawJSON: step.parameters["rawValueJSON"] ?? ""),
+              !value.path.isEmpty else {
             log("  ⚠ loopSave: no path set — skipped")
             return
         }
@@ -1096,7 +1145,16 @@ final class StoryFlowEngine {
             log("  ⚠ loopSave: no canvas image to save")
             return
         }
-        let relative = StoryFlowLoopPaths.indexedPath(value, index: globalLoopCounter + loopStartCount)
+        // A step with its own start number counts its own saves. Without one, the number
+        // comes from the Loop, as in older projects.
+        let index: Int
+        if let start = value.start {
+            index = start + loopSaveCounts[step.id, default: 0]
+            loopSaveCounts[step.id, default: 0] += 1
+        } else {
+            index = globalLoopCounter + loopStartCount
+        }
+        let relative = StoryFlowLoopPaths.indexedPath(value.path, index: index)
         logLoopRootOnce(folder)
         do {
             try StoryFlowStorage.shared.saveLoopImagePNG(image, relativePath: relative, to: folder)
@@ -1110,8 +1168,8 @@ final class StoryFlowEngine {
     /// (`StoryflowPipeline.js:1255`). The index is the loop counter, **not** offset by
     /// `start`: only `loopSave` adds that.
     private func executeLoopLoad(step: WorkflowStep) {
-        let value = Self.passthroughString(step.parameters["rawValueJSON"] ?? "")
-        guard !value.isEmpty else {
+        guard let value = StoryFlowLoopValue(rawJSON: step.parameters["rawValueJSON"] ?? ""),
+              !value.path.isEmpty else {
             log("  ⚠ loopLoad: no folder set — skipped")
             return
         }
@@ -1120,17 +1178,25 @@ final class StoryFlowEngine {
             return
         }
         logLoopRootOnce(folder)
-        switch StoryFlowStorage.shared.loadLoopImage(inRelativeDirectory: value,
-                                                     index: globalLoopCounter,
-                                                     under: folder) {
+        // Listed afresh each time, so files saved earlier in this run are picked up.
+        let outcome = StoryFlowStorage.shared.loadLoopImage(inRelativeDirectory: value.path, under: folder) { paths in
+            guard value.mode != .loop else { return StoryFlowLoopPaths.entry(from: paths, at: globalLoopCounter) }
+            let entries = StoryFlowLoopPaths.imageEntries(from: paths)
+            guard !entries.isEmpty else { return nil }
+            let tracker = folderTrackers[step.id] ?? StoryFlowWildcardTracker(mode: value.mode, cards: entries)
+            folderTrackers[step.id] = tracker
+            tracker.update(cards: entries)
+            return tracker.nextCard(globalLoopCounter: globalLoopCounter)
+        }
+        switch outcome {
         case .loaded(let image, let path):
             // Same two assignments `loadCanvas` makes — DT's `canvas.loadImage` sets the
             // canvas, and the canvas is what img2img renders from.
             savedCanvases["__img2img__"] = image
             currentCanvasImage = image
-            log("  ✓ loopLoad [\(globalLoopCounter)] → \(StoryFlowLoopPaths.fileName(of: path))")
+            log("  ✓ loopLoad [\(value.mode == .loop ? String(globalLoopCounter) : value.mode.rawValue)] → \(StoryFlowLoopPaths.fileName(of: path))")
         case .empty:
-            log("  ⚠ loopLoad: no .png/.jpg/.jpeg/.webp in '\(value)' — canvas unchanged")
+            log("  ⚠ loopLoad: no .png/.jpg/.jpeg/.webp in '\(value.path)' — canvas unchanged")
         case .unreadable(let path):
             log("  ⚠ loopLoad: could not read \(StoryFlowLoopPaths.fileName(of: path)) — canvas unchanged")
         }

@@ -26,6 +26,33 @@ A **Config** step sets or merges generation settings; a **Prompt** step appends 
 
 Other step types: **Loop / End Loop** (repeat a block N times — wildcards re-roll each pass), canvas operations (load/save/clear canvas, move/scale, crop), moodboard operations (add image, canvas to moodboard, clear), and **Note** for annotations.
 
+**Prefix** puts text in front of the accumulated prompt; **Concat** adds it to the end. Neither adds a space or comma for you.
+
+## Video lengths
+
+Each video model only accepts certain lengths:
+
+- **Wan**: 5, 9, 13… frames, at 16 fps
+- **LTX**: 9, 17, 25… frames, at 25 fps
+- **H3**: 22, 39, 56… frames, at 24 fps
+
+In **Video Frames**, pick the model and drag to a length; the seconds are shown beside it. You can type any number, including longer ones. If it doesn't fit, the step names the nearest lengths that do and sends yours as typed.
+
+**Frames by Dialog** works out a length from the quoted words in the prompt. For Wan and H3 it uses the model's own frame rate and rounds up to a length the model accepts, padding included. For H3 that can differ by a few frames from what the Draw Things script picks. Put the Config step with your model before it: with no model set, it uses LTX timing.
+
+## Folders in loops
+
+A folder step takes one image each time it runs:
+
+- **loop** — in order, then round again
+- **once** — in order, then stays on the last one
+- **shuffle** — every image once in random order before any repeats
+- **random** — any image each time
+
+Files saved earlier in the same run are included. Each loop starts the order again. **Add to Moodboard** and **Load Mask** folder steps have the same modes, but only Draw Things runs those two.
+
+**Save Image** in a loop numbers its files from its own **Start at**, so two of them can count separately. In older projects the start number is on the Loop, and those still number the same way until you change **Start at**.
+
 ## Projects
 
 Workflows and variables save as JSON files. Projects export and re-import losslessly, and workflows can also export as a Draw Things pipeline.

@@ -625,8 +625,8 @@ enum StoryFlowProjectCodec {
                 // Holds a whole instruction as typed, so it's written as is.
                 result.append(item.value.objectValue ?? [:])
 
-            case "concat":
-                result.append(["concat": item.value.stringValue.map {
+            case "concat", "prefix":
+                result.append([item.type: item.value.stringValue.map {
                     expandPromptTokens($0, promptTriggers: project.promptTriggers)
                 } ?? item.value.foundationValue])
 
