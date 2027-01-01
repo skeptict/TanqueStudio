@@ -20,6 +20,7 @@ struct StoryStudioView: View {
     let onNavigateToGenerate: () -> Void
 
     @State private var openProject: StoryProject?
+    @Environment(\.modelContext) private var modelContext
 
     var body: some View {
         Group {
@@ -45,6 +46,12 @@ struct StoryStudioView: View {
         // dark on dark: the scene's Setting picker read as an empty box that still
         // opened. Same fix as PagesView, at the root so every editor gets it.
         .environment(\.colorScheme, .dark)
+        // ⌘K's Letter This Page: open its project; the workspace and page editor do the rest.
+        .onChange(of: LetterShortcut.shared.request, initial: true) { _, request in
+            guard let id = request?.projectID, openProject?.id != id else { return }
+            let match = FetchDescriptor<StoryProject>(predicate: #Predicate { $0.id == id })
+            if let project = try? modelContext.fetch(match).first { openProject = project }
+        }
     }
 }
 
@@ -106,6 +113,9 @@ struct StoryStudioWorkspaceView: View {
         }
         .background(TanqueDS.Color.surface0)
         .onAppear { renderController.configure(modelContext: modelContext) }
+        .onChange(of: LetterShortcut.shared.request, initial: true) { _, request in
+            if let request, request.projectID == project.id { selection = .pages(request.chapterID) }
+        }
     }
 
     @ViewBuilder

@@ -72,6 +72,18 @@ struct PagesView: View {
         }
         // Painted dark: system controls must draw for a dark background.
         .environment(\.colorScheme, .dark)
+        .onChange(of: LetterShortcut.shared.request, initial: true) { _, request in
+            guard let request, request.chapterID == chapter.id else { return }
+            LetterShortcut.shared.request = nil
+            mode = .pages
+            if let id = request.pageID {
+                selectedPageID = id
+                lettering = true
+            }
+        }
+        .onChange(of: selectedPageID, initial: true) { _, id in
+            if let id { LetterShortcut.shared.noteShown(id) }
+        }
     }
 
     private var pagesBody: some View {
