@@ -459,6 +459,16 @@ struct DashboardRootView: View {
                                       perform: { navigate(to: target) }))
         }
 
+        // Lettering is four clicks deep in Story Studio; this goes straight there.
+        let letter = LetterShortcut.shared.target(in: modelContext)
+        list.append(StudioCommand(id: "story.letter",
+                                  title: letter?.isLastShown == true ? "Letter This Page" : "Letter a Page",
+                                  subtitle: letter?.label ?? "Story Studio", group: .labs,
+                                  keywords: ["lettering", "balloon", "speech", "bubble", "caption", "text",
+                                             "comic", "story studio", "this page"],
+                                  symbol: "character.bubble",
+                                  perform: { openLettering(letter) }))
+
         // Labs tabs
         for tab in DashboardLabsPage.LabsTab.available {
             list.append(StudioCommand(id: "labs.\(tab.rawValue)", title: tab.rawValue, subtitle: "Labs",
@@ -590,6 +600,17 @@ struct DashboardRootView: View {
         }
 
         return list
+    }
+
+    private func openLettering(_ target: LetterShortcut.Target?) {
+        LetterShortcut.shared.request = target
+        labsTab = .storyStudio
+        navigate(to: .labs)
+        if target == nil {
+            showCommandToast("No story to letter yet", "Add a project and a chapter first")
+        } else if target?.pageID == nil {
+            showCommandToast("No pages yet", "Add Page… starts one, then choose Letter")
+        }
     }
 
     /// The last row when nothing matches: search the Library for the typed text.

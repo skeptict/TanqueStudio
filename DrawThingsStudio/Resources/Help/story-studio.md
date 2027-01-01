@@ -65,7 +65,7 @@ The **Pages | Showcase** switch at the top of the page editor turns the chapter 
 
 ## Lettering
 
-Switch the page editor from **Layout** to **Letter** to add balloons, captions and sound effects. They sit on top of the art and stay editable; the images themselves don't change.
+Switch the page editor from **Layout** to **Letter** to add balloons, captions and sound effects. They sit on top of the art and stay editable; the images themselves don't change. From anywhere in the app, **⌘K → Letter This Page** opens the last page you were on, already in Letter.
 
 - **Add** Speech, Thought, Caption or Sound effect from the bar above the page. It goes to the selected panel, or to the page if none is selected.
 - **Edit.** Drag a balloon to move it, the round handle at its side to change its width, and the end of its tail to point at the speaker. The arrow keys nudge it 1 pt, or 10 pt with ⇧. The inspector on the right has the words, speaker, font, size, rotation, reading order and layer. ⌘D duplicates; Delete asks first.

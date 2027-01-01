@@ -17,6 +17,7 @@ One search box for actions the app already has. Type part of a name instead of f
 
 - **Go to** any section or Labs tab.
 - **Switch** the Draw Things server preset or the LLM preset.
+- **Letter This Page** — opens the last page you had in Story Studio's page editor, ready for balloons. It says **Letter a Page** if you haven't opened one yet. See *Story Studio*.
 - **Generate**, or **Cancel** while a render runs.
 - **Compare … Selected Images**, once you've ⌘-clicked two or more on this screen. See *Compare images*.
 - **Copy Config for Draw Things**, and **Copy Image's Config** when the canvas image was made with different settings.
