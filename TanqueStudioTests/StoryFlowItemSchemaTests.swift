@@ -97,7 +97,7 @@ final class StoryFlowItemSchemaTests: XCTestCase {
     /// Together with the 14 first-class types and the two deliberate exclusions, the
     /// table should account for the entire instruction universe — 49 keys as of spec
     /// §8 (authorable coverage 14 of 49 to 47 of 49), 52 as of the 260802 pipeline
-    /// update (`hrf`, `sizex2`, `matte` added).
+    /// update (`hrf`, `sizex2`, `matte` added), 53 with 261223's `prefix`.
     func testTablePlusFirstClassCoversTheWholeInstructionUniverse() {
         let firstClassKeys: Set<String> = [
             "note", "prompt", "config", "canvasClear", "canvasSave", "canvasLoad",
@@ -159,7 +159,7 @@ final class StoryFlowItemSchemaTests: XCTestCase {
     /// used to crash the decoder outright.
     func testOnlyTheThreeKnownNumericTypesAreNumbers() {
         let numeric = StoryFlowItemSchema.all
-            .filter { if case .number = $0.shape { return true } else { return false } }
+            .filter { if case .int = $0.defaultProjectValue { return true } else { return false } }
             .map(\.itemType)
         XCTAssertEqual(Set(numeric), ["frames", "frames8", "moodboardRemove"])
     }
@@ -175,7 +175,8 @@ final class StoryFlowItemSchemaTests: XCTestCase {
             "loop":             ["loop": 4, "start": 1],
             "xlMagic":          ["original": 3, "target": 4, "negative": 7],
             "moodboardWeights": ["index_0": 1, "index_1": 0, "index_2": 0,
-                                 "index_3": 0, "index_4": 0, "index_5": 0],
+                                 "index_3": 0, "index_4": 0, "index_5": 0,
+                                 "index_6": 0, "index_7": 0],
             "maskBody":         ["upper": false, "lower": false, "clothes": true,
                                  "neck": false, "extra": 5],
             "size":             ["width": 1024, "height": 1024],
@@ -183,7 +184,7 @@ final class StoryFlowItemSchemaTests: XCTestCase {
                                  "preserveOriginalAfterInpaint": true],
             "wildcard":         ["wild": "shuffle", "cards": ["aardvark", "badger", "cat", "dog"]],
             "sweep":            ["paramName": "steps", "wild": "loop", "cards": ["6", "7", "8", "9"]],
-            "framesDialog":     ["wps": 2.4, "padding": 49, "generate": false],
+            "framesDialog":     ["wps": 2.4, "padding": 24, "generate": false],
             // 260802 additions, quoted from StoryflowEditor.html's ITEM_CONFIGS.
             "hrf":              ["hiresFix": true, "hiresFixWidth": 1024,
                                  "hiresFixHeight": 576, "hiresFixStrength": 0.4],
@@ -326,5 +327,7 @@ final class StoryFlowItemSchemaTests: XCTestCase {
         "enhance": "string",
         // 260802 additions
         "hrf": "object", "sizex2": "flag", "matte": "object",
+        // 261223 addition
+        "prefix": "string",
     ]
 }

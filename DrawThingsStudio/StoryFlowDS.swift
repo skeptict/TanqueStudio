@@ -94,6 +94,8 @@ struct StoryFlowCardChrome<Content: View>: View {
     let accent: StoryFlowDS.Accent
     /// Dimmed presentation for steps that are preserved but won't execute.
     var isInert: Bool = false
+    /// Switched off in the StoryFlow Editor: kept and saved, but not run or exported.
+    var isOff: Bool = false
     let onDelete: () -> Void
     @ViewBuilder let content: Content
 
@@ -127,6 +129,20 @@ struct StoryFlowCardChrome<Content: View>: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
+            .opacity(isOff ? 0.45 : 1)
+
+            if isOff {
+                Text("Off")
+                    .font(TanqueDS.Font.monoSemiBold(10))
+                    .foregroundStyle(DashboardDS.muted2)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(DashboardDS.surf2, in: Capsule())
+                    .overlay(Capsule().strokeBorder(DashboardDS.border2, lineWidth: 1))
+                    .padding(.trailing, 6)
+                    .help("Switched off in the StoryFlow Editor. It isn\u{2019}t run or exported.")
+                    .accessibilityLabel("\(title) is off")
+            }
 
             Button(action: onDelete) {
                 Image(systemName: "xmark")

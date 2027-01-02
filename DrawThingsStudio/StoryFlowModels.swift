@@ -231,6 +231,11 @@ struct WorkflowStep: Identifiable, Codable {
     ///   passthrough:       itemType (original editor type), rawValueJSON (JSON-encoded original value)
     var parameters: [String: String] = [:]
     var isExpanded: Bool = true
+    /// The project item this step was loaded from, and the parameters it produced. While
+    /// the parameters are unchanged, saving writes the item back exactly as it was.
+    /// Absent on steps made in Tanque Studio and in workflows saved by older versions.
+    var sourceItem: StoryFlowItem?
+    var sourceParameters: [String: String]?
 
     var displayLabel: String {
         label.isEmpty ? type.displayName : label
@@ -314,4 +319,10 @@ struct Workflow: Identifiable, Codable {
     var steps: [WorkflowStep] = []
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
+    /// The project this workflow was loaded from, without its items: its shortcut lists
+    /// and any fields Tanque Studio doesn't know. Belongs to this workflow alone.
+    var sourceProject: StoryFlowProject?
+    /// Shortcuts whose library value differed from the file's when it was loaded, keyed
+    /// with their prefix. If the library value hasn't changed since, saving keeps the file's.
+    var libraryValuesAtLoad: [String: String]?
 }

@@ -372,10 +372,18 @@ final class StoryFlowPhase3Tests: XCTestCase {
 
     /// The banner has to shrink as coverage grows or it cries wolf — every type the
     /// engine now dispatches must be absent from the skipped list.
-    func testPhase3InstructionsNoLongerReportAsSkipped() {
+    /// Each carries its own default value: one in a shape the engine can't read is
+    /// skipped, and rightly reported.
+    func testPhase3InstructionsNoLongerReportAsSkipped() throws {
         let types = ["size", "frames", "negPrompt", "adaptSize",
                      "moodboardWeights", "framesDialog", "approve"]
-        let preflight = StoryFlowRunPreflight(workflow: workflow(types.map { passthrough($0) }))
+        let steps = try types.map { type -> WorkflowStep in
+            var step = passthrough(type)
+            let schema = try XCTUnwrap(StoryFlowItemSchema.schema(for: type))
+            StoryFlowPassthroughValue.set(schema.defaultProjectValue, on: &step)
+            return step
+        }
+        let preflight = StoryFlowRunPreflight(workflow: workflow(steps))
         XCTAssertTrue(preflight.groups.isEmpty,
                       "still reported as skipped: \(preflight.groups.map(\.itemType))")
     }

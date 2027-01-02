@@ -8,6 +8,12 @@ struct StoryFlowVariablesPanel: View {
     @Bindable var vm: StoryFlowViewModel
     @State private var collapsedSections: Set<WorkflowVariableType> = []
     @State private var importToast: String?
+    @State private var loadFailure: LoadFailure?
+
+    private struct LoadFailure {
+        let fileName: String
+        let reason: String
+    }
 
     private let sectionOrder: [WorkflowVariableType] = [.prompt, .config, .wildcard, .image, .lora]
 
@@ -38,6 +44,14 @@ struct StoryFlowVariablesPanel: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: importToast)
+        .alert("Couldn\u{2019}t open \u{201C}\(loadFailure?.fileName ?? "")\u{201D}",
+               isPresented: Binding(get: { loadFailure != nil },
+                                    set: { if !$0 { loadFailure = nil } }),
+               presenting: loadFailure) { _ in
+            Button("OK", role: .cancel) { }
+        } message: { failure in
+            Text("\(failure.reason) The workflow you have open wasn\u{2019}t changed.")
+        }
     }
 
     // MARK: - Header
@@ -90,14 +104,21 @@ struct StoryFlowVariablesPanel: View {
         panel.canChooseDirectories = false
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let result = vm.loadProject(from: url)
+        let result: (steps: Int, unsupported: [String], libraryVersions: [String])
+        do { result = try vm.loadProject(from: url) } catch {
+            loadFailure = LoadFailure(fileName: url.lastPathComponent, reason: error.localizedDescription)
+            return
+        }
 
         let name = vm.selectedWorkflow?.name ?? "project"
         var msg = "Loaded '\(name)': \(result.steps) steps"
         if !result.unsupported.isEmpty { msg += " (\(result.unsupported.count) unsupported preserved)" }
+        if !result.libraryVersions.isEmpty {
+            msg += ". Runs use your library\u{2019}s version of \(result.libraryVersions.joined(separator: ", "))"
+        }
         importToast = msg
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(result.libraryVersions.isEmpty ? 4 : 8))
             importToast = nil
         }
     }
@@ -143,12 +164,11 @@ struct StoryFlowVariablesPanel: View {
     }
 
     private func exportPipelineFile() {
-        guard vm.loadedProject != nil else { return }
+        guard let workflow = vm.selectedWorkflow else { return }
         let panel = NSSavePanel()
         panel.title = "Export Pipeline Instruction Array"
         panel.allowedContentTypes = [.text]
-        let name = vm.loadedProject?.projectName ?? vm.selectedWorkflow?.name ?? "pipeline"
-        panel.nameFieldStringValue = "\(name).txt"
+        panel.nameFieldStringValue = "\(workflow.name).txt"
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {

@@ -129,8 +129,9 @@ final class PlaybackFPSTests: XCTestCase {
     /// added, `modelFamily` returned `.unknown` for them and every minimax clip
     /// TanqueStudio assembled played at 16 fps — 50% slow.
     func testMiniMaxIsTwentyFourNotTheSixteenFallback() {
-        for model in ["minimax_h3_i8x.ckpt", "minimax_h3_ref2va_i8x.ckpt"] {
+        for model in ["minimax_h3_i8x.ckpt", "minimax_h3_ref2va_i8x.ckpt", "fasth3_omni_i8x.ckpt"] {
             let c = config(model)
+            XCTAssertTrue(c.isVideoModel, model)
             XCTAssertEqual(c.modelFamily, .miniMax,
                            "\(model) is not being recognised as a family")
             XCTAssertEqual(c.playbackFPS, 24,

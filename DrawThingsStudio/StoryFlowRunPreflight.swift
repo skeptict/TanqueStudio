@@ -72,11 +72,19 @@ struct StoryFlowRunPreflight {
     /// accumulator, a `generate` empties it, and `clearPrompt` empties it too.
     let blankRenders: Int
 
+    /// Modes that ask you to choose during a Draw Things run (`menu`, `combobox`), on
+    /// steps Tanque Studio runs. It has no such prompt, so those steps loop instead.
+    let choiceModes: [String]
+    let choiceStepCount: Int
+
+    /// Video Frames counts that don't suit the model picked beside them.
+    let frameProblems: [String]
+
     /// Passthrough instruction types Tanque Studio now runs itself (Phase 3).
     /// Kept beside the preflight so the banner and the engine cannot disagree
     /// about what actually executes.
     static let nativelyExecuted: Set<String> = [
-        "concat", "wildcard", "sweep", "enhance", "interrogate",
+        "concat", "prefix", "wildcard", "sweep", "enhance", "interrogate",
         "size", "frames", "negPrompt", "adaptSize", "moodboardWeights",
         "framesDialog", "approve", "moodboardRemove", "inpaintTools",
         "xlMagic", "removeBkgd", "maskFG",
@@ -87,6 +95,13 @@ struct StoryFlowRunPreflight {
         // below and keep being reported.
         "loopSave", "loopLoad",
     ]
+
+    /// Whether the engine runs this passthrough step: it knows the instruction, and the
+    /// value is in a shape it reads.
+    static func executes(_ step: WorkflowStep) -> Bool {
+        nativelyExecuted.contains(step.parameters["itemType"] ?? "")
+            && StoryFlowPassthroughValue.isUnderstood(step)
+    }
 
     /// True if this step is a `framesDialog` with its `generate` flag set.
     ///
@@ -105,21 +120,41 @@ struct StoryFlowRunPreflight {
     // MARK: — Construction
 
     init(workflow: Workflow) {
+        let steps = StoryFlowRunPlan.steps(for: workflow.steps)
         var counts: [String: Int] = [:]
-        for step in workflow.steps where step.type == .passthrough {
+        for step in steps where step.type == .passthrough {
             let itemType = step.parameters["itemType"] ?? "unknown"
             // Phase 3 executes these natively, so they are no longer skipped.
             // The banner has to shrink as coverage grows, or it cries wolf.
-            guard !Self.nativelyExecuted.contains(itemType) else { continue }
+            guard !Self.executes(step) else { continue }
             counts[itemType, default: 0] += 1
         }
 
+        let choices = steps.compactMap { step -> String? in
+            guard step.type == .passthrough,
+                  ["wildcard", "sweep"].contains(step.parameters["itemType"] ?? ""),
+                  let mode = StoryFlowEngine.passthroughObject(step.parameters["rawValueJSON"] ?? "")?["wild"] as? String,
+                  ["menu", "combobox"].contains(mode.lowercased()) else { return nil }
+            return mode.lowercased()
+        }
+        choiceModes = Set(choices).sorted()
+        choiceStepCount = choices.count
+
+        var problems: [String] = []
+        for step in steps where step.type == .passthrough && step.parameters["itemType"] == "frames" {
+            guard let value = StoryFlowFramesValue(rawJSON: step.parameters["rawValueJSON"] ?? ""),
+                  let problem = value.model?.problem(with: value.frames),
+                  !problems.contains(problem) else { continue }
+            problems.append(problem)
+        }
+        frameProblems = problems
+
         producesNoImages = !workflow.steps.isEmpty
-            && !workflow.steps.contains { $0.type == .generate || Self.isRenderingFramesDialog($0) }
+            && !steps.contains { $0.type == .generate || Self.isRenderingFramesDialog($0) }
 
         var accumulatorHasText = false
         var blanks = 0
-        for step in workflow.steps {
+        for step in steps {
             // Fires a render and empties the accumulator, exactly like `.generate`.
             if Self.isRenderingFramesDialog(step) {
                 if !accumulatorHasText { blanks += 1 }
@@ -131,8 +166,8 @@ struct StoryFlowRunPreflight {
             // does, so a Generate after either is not blank. `approve` hands the
             // accumulator to a human who may type into an empty one, so it counts
             // as filling it — a warning it can't justify is worse than none here.
-            case .passthrough where ["concat", "wildcard", "approve"]
-                    .contains(step.parameters["itemType"] ?? ""):
+            case .passthrough where ["concat", "prefix", "wildcard", "approve"]
+                    .contains(step.parameters["itemType"] ?? "") && Self.executes(step):
                 accumulatorHasText = true
             case .promptInstruction:
                 if !(step.parameters["text"] ?? "").isEmpty { accumulatorHasText = true }
@@ -168,7 +203,7 @@ struct StoryFlowRunPreflight {
     private static func severity(for itemType: String) -> Severity {
         switch itemType {
         // Prompt text and its accumulator.
-        case "concat", "wildcard", "enhance", "interrogate", "approve", "negPrompt":
+        case "concat", "prefix", "wildcard", "enhance", "interrogate", "approve", "negPrompt":
             return .altersRender
 
         // Generation config, canvas dimensions and frame counts.
@@ -191,7 +226,7 @@ struct StoryFlowRunPreflight {
             return .canvasOnly
 
         // Pipeline terminator — the codec emits it on export regardless.
-        case "end":
+        case "end", "note":
             return .benign
 
         default:
@@ -202,7 +237,8 @@ struct StoryFlowRunPreflight {
     // MARK: — Summary
 
     /// Nothing worth telling the user about before they hit Run.
-    var isEmpty: Bool { groups.isEmpty && !producesNoImages && blankRenders == 0 }
+    var isEmpty: Bool { groups.isEmpty && !producesNoImages && blankRenders == 0 && choiceStepCount == 0
+        && frameProblems.isEmpty }
 
     /// Worth interrupting Run for. Canvas-only skips are not — they stay in the banner.
     var requiresConfirmation: Bool { altersRender || producesNoImages || blankRenders > 0 }
@@ -213,7 +249,10 @@ struct StoryFlowRunPreflight {
     /// the run will render something the project does not describe.
     var altersRender: Bool { groups.contains { $0.severity == .altersRender } }
 
-    private var renderAltering: [SkippedGroup] { groups.filter { $0.severity == .altersRender } }
+    private var renderAltering: [SkippedGroup] {
+        // A Selector gets a line of its own.
+        groups.filter { $0.severity == .altersRender && $0.itemType != "selector" }
+    }
     private var canvasOnly: [SkippedGroup] { groups.filter { $0.severity == .canvasOnly } }
 
     /// How many instruction types to name before collapsing the rest into a count.
@@ -252,7 +291,12 @@ struct StoryFlowRunPreflight {
                        + "Generate needs its own prompt step.")
         }
 
-        if altersRender {
+        if let selector = groups.first(where: { $0.itemType == "selector" }) {
+            lines.append("\(selector.count) Selector\(selector.count == 1 ? "" : "s") will be skipped with all "
+                       + "\(selector.count == 1 ? "its" : "their") options. Tanque Studio can't choose between them yet.")
+        }
+
+        if !renderAltering.isEmpty {
             var text = "Skipping \(Self.summarize(renderAltering)). "
                      + "The prompt or generation config this run uses won't match the project."
             let canvasStepCount = canvasOnly.reduce(0) { $0 + $1.count }
@@ -265,6 +309,14 @@ struct StoryFlowRunPreflight {
             lines.append("Skipping \(Self.summarize(canvasOnly)) — Draw Things canvas operations "
                        + "Tanque Studio can't drive yet. The renders themselves are unaffected.")
         }
+
+        if choiceStepCount > 0 {
+            lines.append("\(choiceStepCount) step\(choiceStepCount == 1 ? "" : "s") set to "
+                       + "\(choiceModes.joined(separator: " or ")) will go through the options in order. "
+                       + "Draw Things asks you to choose; Tanque Studio can't yet.")
+        }
+
+        lines += frameProblems.map { "Video Frames: \($0) It will be sent as typed." }
 
         return lines
     }

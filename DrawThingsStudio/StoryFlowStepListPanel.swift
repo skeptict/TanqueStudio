@@ -217,6 +217,7 @@ struct StoryFlowStepListPanel: View {
                 // Precompute loop depth per step ID so we can indent without
                 // changing the ForEach structure (preserves Binding + .onMove).
                 let depths = loopDepths(for: steps)
+                let offIDs = StoryFlowRunPlan.offStepIDs(in: steps)
 
                 List {
                     // Bound by step ID, not by the built-in ForEach(Binding<[T]>) sugar's
@@ -230,10 +231,12 @@ struct StoryFlowStepListPanel: View {
                         // gets a real form; anything else keeps the read-only card.
                         // Both use the same chrome, so they read as one list.
                         if step.type == .passthrough,
+                           StoryFlowPassthroughValue.isUnderstood(step),
                            let schema = StoryFlowItemSchema.schema(for: step.parameters["itemType"] ?? "") {
                             StoryFlowSchemaCard(schema: schema,
                                                 step: stepBinding,
                                                 allVariables: vm.variables,
+                                                isOff: offIDs.contains(step.id),
                                                 onDelete: { vm.deleteStep(id: step.id) },
                                                 onChange: { vm.updateStep(stepBinding.wrappedValue) })
                                 .padding(.leading, CGFloat(depths[step.id] ?? 0) * 16)
@@ -243,6 +246,7 @@ struct StoryFlowStepListPanel: View {
                         } else {
                         StoryFlowStepCard(step: stepBinding,
                                           allVariables: vm.variables,
+                                          isOff: offIDs.contains(step.id),
                                           onDelete: { vm.deleteStep(id: step.id) },
                                           onChange: { vm.updateStep(stepBinding.wrappedValue) })
                             .padding(.leading, CGFloat(depths[step.id] ?? 0) * 16)
@@ -512,6 +516,7 @@ struct StoryFlowVariableField: View {
 private struct StoryFlowStepCard: View {
     @Binding var step: WorkflowStep
     let allVariables: [WorkflowVariable]
+    var isOff = false
     let onDelete: () -> Void
     let onChange: () -> Void
 
@@ -534,7 +539,8 @@ private struct StoryFlowStepCard: View {
         StoryFlowCardChrome(
             title: title,
             accent: step.type.accent,
-            isInert: step.type == .passthrough,
+            isInert: step.type == .passthrough && step.groupChildren == nil,
+            isOff: isOff,
             onDelete: onDelete
         ) {
             primaryField
@@ -690,8 +696,26 @@ private struct StoryFlowStepCard: View {
         case .passthrough:
             // The instruction name is the card's title now, so the body only has
             // to explain the consequence.
-            fixedBehaviour("preserved on save, not executable yet")
+            if let children = step.groupChildren {
+                fixedBehaviour(containerSummary(
+                    name: step.sourceItem?.extra["name"]?.stringValue,
+                    contents: "\(children.count) step\(children.count == 1 ? "" : "s") (\(children.map(\.type).joined(separator: ", ")))",
+                    note: isOff ? nil : "runs in order"))
+            } else if let options = step.sourceItem?.selectorOptions {
+                fixedBehaviour(containerSummary(
+                    name: step.sourceItem?.value.objectValue?["name"] as? String,
+                    contents: "\(options.count) option\(options.count == 1 ? "" : "s")",
+                    note: isOff ? nil : "preserved on save, skipped in a run"))
+            } else {
+            fixedBehaviour(StoryFlowPassthroughValue.isUnderstood(step)
+                ? "preserved on save, not executable yet"
+                : "saved in a form Tanque Studio doesn\u{2019}t read yet: kept as is, and skipped in a run")
+            }
         }
+    }
+
+    private func containerSummary(name: String?, contents: String, note: String?) -> String {
+        [name.flatMap { $0.isEmpty ? nil : $0 }, contents, note].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var weightSlider: some View {

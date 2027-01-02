@@ -303,6 +303,10 @@ enum StoryFlowCastEmitter {
         case .bool(let b):   return .bool(b)
         case .int(let i):    return .int(i)
         case .double(let d): return .double(d)
+        case .array(let a):  return .array(a.map(ordered))
+        case .object(let o):
+            return .object(o.sorted { $0.key < $1.key }.map { .init(key: $0.key, value: ordered($0.value)) })
+        case .null:          return .null
         }
     }
 

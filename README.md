@@ -309,6 +309,7 @@ DrawThingsStudio/
 │   ├── StoryFlowModels.swift          # Variables, steps, workflows
 │   ├── StoryFlowStorage.swift         # JSON-per-file storage, output folders, canvas PNG I/O
 │   ├── StoryFlowProjectCodec.swift    # Lossless project export/import + DT pipeline export
+│   ├── StoryFlowVideoFrames.swift     # Clip lengths Wan, LTX and H3 accept; frame and loop step values
 │   ├── StoryFlowLoopPaths.swift       # loopSave/loopLoad path + directory-index rules, ported exactly
 │   └── StoryFlowView/ViewModel/*Panel.swift
 │
@@ -387,6 +388,8 @@ Story Studio adds `StoryProject` / `StoryCharacter` / `StorySetting` / `StoryCha
 
 ### Completed
 
+- [x] **StoryFlow: video lengths, Prefix and folder modes** — Video Frames offers the lengths Wan, LTX and H3 accept, with the seconds shown, and warns about a typed count that doesn't fit without changing it. Frames by Dialog uses the model's own frame rate for Wan and H3 and lands on a length they accept; LTX timing is unchanged. New Prefix step. Each Save Image step in a loop can have its own start number, folder steps can loop, play once, shuffle or pick at random, and Moodboard Weights has eight slots. FastH3 is now treated as H3 everywhere, so its clips play at 24 fps. Running a workflow a second time no longer crashes the app
+- [x] **StoryFlow: newer Editor projects open safely** — Projects from a newer StoryFlow Editor open, and steps, values and fields Tanque Studio doesn't recognise are written back unchanged on save. Each workflow keeps its own file's shortcuts instead of borrowing the last one loaded. A file that won't open now says why. Steps switched off in the Editor show as Off and aren't run or exported, and a group's steps run in place. A run says which steps it will skip, and which menu or combobox wildcards it will loop instead
 - [x] **Labs → Library: check prompts for NSFW** — 0.9.71. Splits Google Takeout prompts from their glued-on negative prompt, sorts by a word list and then a local LLM, once per different prompt, in the background with pause and resume. Random samples of each group, a trial of another model on the samples, and a second check of a whole group. Only ever tags safe or maybe, never over a hand-set tag, and only uses a server on this Mac or the local network
 - [x] **Labs → Library: large view and NSFW tags** — 0.9.71. Double-click or Space for a large view with zoom, paging and marking; N / M / S tags with one switch to hide NSFW and maybe; Keep and Delete shown as a coloured edge and a strip on each tile. Loading more while marking through a filter no longer skips images
 - [x] **Help topics: Render Queue and Library** — 0.9.71

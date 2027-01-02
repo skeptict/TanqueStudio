@@ -15,9 +15,6 @@ final class StoryFlowViewModel {
     var showTextView: Bool = false
     var workflowJSON: String = ""
 
-    /// The most-recently loaded StoryFlowProject, kept for lossless round-trip save.
-    var loadedProject: StoryFlowProject?
-
     let engine = StoryFlowEngine()
 
     private let storage = StoryFlowStorage.shared
@@ -232,11 +229,13 @@ final class StoryFlowViewModel {
     // MARK: — Project Load / Save
 
     /// Load a StoryFlow Editor project JSON, project it into the engine model, and select it.
-    /// Stores the original StoryFlowProject for lossless round-trip on saveProject.
-    /// Returns (stepCount, unsupportedTypeNames) for UI feedback.
+    /// The workflow keeps what it needs from the file for a lossless save.
+    /// Throws, leaving the open workflow alone, when the file won't open. Returns the step
+    /// count, the unsupported instruction names, and the shortcuts whose library version
+    /// differs from the file's, for UI feedback.
     @discardableResult
-    func loadProject(from url: URL) -> (steps: Int, unsupported: [String]) {
-        guard let project = try? StoryFlowProjectCodec.load(from: url) else { return (0, []) }
+    func loadProject(from url: URL) throws -> (steps: Int, unsupported: [String], libraryVersions: [String]) {
+        let project = try StoryFlowProjectCodec.load(from: url)
         let result = StoryFlowProjectCodec.toWorkflow(project)
 
         // Persist new variables; skip names already in the library
@@ -245,40 +244,40 @@ final class StoryFlowViewModel {
             try? storage.saveVariable(v)
         }
 
+        variables = storage.loadVariables()
+
         var workflow = result.workflow
         workflow.updatedAt = Date()
+        workflow.libraryValuesAtLoad = StoryFlowProjectCodec.libraryDifferences(from: project, variables: variables)
         try? storage.saveWorkflow(workflow)
         workflows.insert(workflow, at: 0)
         selectedWorkflow = workflow
         updateWorkflowJSON()
-        variables = storage.loadVariables()
-        loadedProject = project
-        return (workflow.steps.count, result.unsupported)
+        let libraryVersions = (workflow.libraryValuesAtLoad ?? [:]).keys
+            .filter { existingNames.contains(String($0.dropFirst())) }
+            .sorted()
+        return (workflow.steps.count, result.unsupported, libraryVersions)
     }
 
     /// Save the selected workflow as a StoryFlow Editor project JSON.
-    /// Uses the stored `loadedProject` as the original for lossless round-trip.
     func saveProject(to url: URL) throws {
         guard let workflow = selectedWorkflow else { return }
         let project = StoryFlowProjectCodec.toProject(
             workflow: workflow,
-            variables: variables,
-            original: loadedProject
+            variables: variables
         )
         try StoryFlowProjectCodec.save(project, to: url)
     }
 
     /// Export the current live workflow state as a pipeline instruction array JSON string.
     /// Rebuilds a StoryFlowProject from the editable workflow + variables so any edits
-    /// made since loading are included. Passes `loadedProject` as `original:` so
-    /// passthrough/unsupported items and project-level fields survive the rebuild.
+    /// made since loading are included.
     /// Returns nil only when there is no active workflow at all.
     func exportPipeline() -> String? {
         guard let workflow = selectedWorkflow else { return nil }
         let project = StoryFlowProjectCodec.toProject(
             workflow: workflow,
-            variables: variables,
-            original: loadedProject
+            variables: variables
         )
         return try? StoryFlowProjectCodec.exportPipelineJSON(project)
     }
@@ -288,8 +287,7 @@ final class StoryFlowViewModel {
         guard let workflow = selectedWorkflow else { return }
         let project = StoryFlowProjectCodec.toProject(
             workflow: workflow,
-            variables: variables,
-            original: loadedProject
+            variables: variables
         )
         let json = try StoryFlowProjectCodec.exportPipelineJSON(project)
         try json.write(to: url, atomically: true, encoding: .utf8)

@@ -1,0 +1,308 @@
+{
+  "schemaVersion": 4,
+  "projectName": "All of 261223",
+  "items": [
+    {
+      "type": "note",
+      "value": "Every 261223 feature\nin one project",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "canvasClear",
+      "value": true,
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "config",
+      "value": "#base",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "config",
+      "value": "",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "frames",
+      "value": "{\"model\":\"ltx\",\"frames\":25}",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "framesDialog",
+      "value": "{\"wps\":2.4,\"padding\":24,\"generate\":false}",
+      "enabled": false,
+      "collapsed": false
+    },
+    {
+      "type": "group",
+      "name": "Subject",
+      "description": "who is in it",
+      "enabled": true,
+      "collapsed": false,
+      "children": [
+        {
+          "type": "concat",
+          "value": "a photo of @hero",
+          "enabled": true,
+          "collapsed": false
+        },
+        {
+          "type": "concat",
+          "value": " never exported",
+          "enabled": false,
+          "collapsed": false
+        },
+        {
+          "type": "prefix",
+          "value": "Cinematic. ",
+          "enabled": true,
+          "collapsed": false
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "name": "Switched off",
+      "description": "",
+      "enabled": false,
+      "collapsed": true,
+      "children": [
+        {
+          "type": "concat",
+          "value": " off with its group",
+          "enabled": true,
+          "collapsed": false
+        },
+        {
+          "type": "loop",
+          "value": "{\"loop\":2}",
+          "enabled": true,
+          "collapsed": false
+        },
+        {
+          "type": "loopEnd",
+          "value": true,
+          "enabled": true,
+          "collapsed": false
+        }
+      ]
+    },
+    {
+      "type": "swapCanvas",
+      "value": true,
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "swapMoodboard",
+      "value": true,
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "getPrompt",
+      "value": true,
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "depthExtractToMoodboard",
+      "value": true,
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "canvasSaveArea",
+      "value": "ref/area.png",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "loop",
+      "value": "{\"loop\":3}",
+      "enabled": false,
+      "collapsed": false
+    },
+    {
+      "type": "concat",
+      "value": " runs once",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "loopEnd",
+      "value": true,
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "loop",
+      "value": "{\"loop\":4}",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "loopLoad",
+      "value": "{\"path\":\"ref/in/\",\"wild\":\"shuffle\"}",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "loopAddMB",
+      "value": "{\"path\":\"ref/boards/\",\"wild\":\"once\"}",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "wildcard",
+      "value": "{\"wild\":\"menu\",\"cards\":[\"red\",\"blue\"]}",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "sweep",
+      "value": "{\"paramName\":\"steps\",\"wild\":\"combobox\",\"cards\":[\"6\",\"8\"]}",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "selector",
+      "value": "{\"wild\":\"answer\",\"query\":\"Which mood fits?\",\"name\":\"Mood\"}",
+      "enabled": true,
+      "collapsed": false,
+      "options": [
+        {
+          "type": "group",
+          "name": "Stormy",
+          "description": "",
+          "enabled": true,
+          "collapsed": false,
+          "children": [
+            {
+              "type": "concat",
+              "value": ", storm clouds",
+              "enabled": true,
+              "collapsed": false
+            },
+            {
+              "type": "config",
+              "value": "{\"steps\":9}",
+              "enabled": true,
+              "collapsed": false
+            }
+          ]
+        },
+        {
+          "type": "item",
+          "itemType": "concat",
+          "value": ", a clear blue sky with not a cloud in it",
+          "enabled": true,
+          "collapsed": false
+        },
+        {
+          "type": "item",
+          "itemType": "wildcard",
+          "value": "{\"wild\":\"random\",\"cards\":[\"fog\",\"mist\"]}",
+          "enabled": true,
+          "collapsed": false,
+          "meta": {
+            "selectorOptionName": "Murky"
+          }
+        },
+        {
+          "type": "item",
+          "itemType": "concat",
+          "value": ", never offered",
+          "enabled": false,
+          "collapsed": false
+        },
+        {
+          "type": "group",
+          "name": "Hidden",
+          "description": "",
+          "enabled": false,
+          "collapsed": false,
+          "children": [
+            {
+              "type": "concat",
+              "value": "x",
+              "enabled": true,
+              "collapsed": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "prompt",
+      "value": ", 35mm",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "loopSave",
+      "value": "{\"path\":\"ref/out/shot.png\",\"start\":10}",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "loopEnd",
+      "value": true,
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "poseJSON",
+      "value": "#armsup",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "poseJSON",
+      "value": "",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "rawInstruction",
+      "value": "{\"concat\": \"typed by hand\"}",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "enhance",
+      "value": "Make it\n  shorter",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "interrogate",
+      "value": "What is\nthis?",
+      "enabled": true,
+      "collapsed": false
+    },
+    {
+      "type": "moodboardWeights",
+      "value": "{\"index_0\":1,\"index_1\":0,\"index_2\":0,\"index_3\":0,\"index_4\":0,\"index_5\":0,\"index_6\":0,\"index_7\":0}",
+      "enabled": true,
+      "collapsed": false
+    }
+  ],
+  "promptTriggers": {
+    "@hero": "an astronaut"
+  },
+  "configShortcuts": {
+    "#base": "{\"steps\":8,\"width\":1024,\"height\":576}"
+  },
+  "poseJSONShortcuts": {
+    "#armsup": "{\"people\":[{\"pose\":\"armsup\"}]}"
+  },
+  "wildcardShortcuts": {
+    "$place": "a beach\na forest"
+  }
+}

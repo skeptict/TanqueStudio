@@ -136,7 +136,7 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
 
     /// The watchdog budget for one render, derived from the work the request asks for.
     ///
-    /// Pure and `static` so it can be asserted directly, the same way `tileUnits` is:
+    /// Pure and `static` so it can be asserted directly, the same way `tilePixels` is:
     /// the risk in this whole change is a budget that is too *short*, and that failure
     /// mode is a healthy render killed mid-flight, which no build or smoke test catches.
     /// See `GenerateTimeoutTests`.
@@ -317,10 +317,16 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
     /// `model` decides how a 4-channel tensor is read. Qwen Image 2.1 returns finished
     /// ARGB pixels, which look exactly like an SDXL latent unless the decoder knows the
     /// family; without it the picture comes out pink and part-inverted.
+    ///
+    /// A 3-channel tensor is always a finished picture, so the family is left out there.
+    /// Given one, the client treats an LTX or H3 frame as a latent with sound packed
+    /// underneath and cuts its bottom row off.
     static func decodeFrames(_ tensors: [Data], expected: Int, model: String) throws -> [NSImage] {
         let family = LatentModelFamily.detect(from: model)
         do {
-            let frames = try tensors.map { try ImageHelpers.dtTensorToImage($0, modelFamily: family) }
+            let frames = try tensors.map {
+                try ImageHelpers.dtTensorToImage($0, modelFamily: channelCount(of: $0) == 3 ? nil : family)
+            }
             if expected > 1 && frames.count < expected {
                 // Decodable, but fewer than asked for. Not fatal — a short clip is
                 // still a clip — but the user asked for a length and did not get it,
@@ -352,6 +358,13 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
                 outright — try fewer frames, a smaller canvas, or turning off Hires Fix.
                 """)
         }
+    }
+
+    /// The channel count in a Draw Things tensor's header: the ninth of its 17 32-bit
+    /// fields, readable whether or not the pixels after it are compressed.
+    private static func channelCount(of tensor: Data) -> Int? {
+        guard tensor.count >= 68 else { return nil }
+        return tensor.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: 32, as: UInt32.self)) }
     }
 
     /// The audio-capturing requirement from `DrawThingsProvider`. Overrides the
@@ -937,19 +950,18 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
             negativeOriginalImageWidth: Int32(config.negativeOriginalImageWidth),
             resolutionDependentShift: useResolutionDependentShift,
             t5TextEncoder: useT5,
-            // Tiling is the OPPOSITE of hires fix below: the client passes tile
-            // dimensions through to the wire unchanged, so the ÷64 is ours to do.
-            // (Configuration.swift: `configT.decodingTileWidth = UInt16(decodingTileWidth)`,
-            // versus `configT.hiresFixStartWidth = UInt16(hiresFixWidth / 64)`.)
-            // Floored to at least one tile unit so a small value can't encode as 0.
+            // Raw pixels, like hires fix below: the client divides by 64 at encode.
+            // ⚠️ Before client 1.6.3 it did not, and this app did. Dividing in both
+            // places sends every tile as 0 — so if the client is ever updated again,
+            // `TilingConfigTests` checks the numbers that actually go out.
             tiledDiffusion: config.tiledDiffusion,
-            diffusionTileWidth: Self.tileUnits(config.diffusionTileWidth),
-            diffusionTileHeight: Self.tileUnits(config.diffusionTileHeight),
-            diffusionTileOverlap: Self.tileUnits(config.diffusionTileOverlap),
+            diffusionTileWidth: Self.tilePixels(config.diffusionTileWidth),
+            diffusionTileHeight: Self.tilePixels(config.diffusionTileHeight),
+            diffusionTileOverlap: Self.tilePixels(config.diffusionTileOverlap),
             tiledDecoding: config.tiledDecoding,
-            decodingTileWidth: Self.tileUnits(config.decodingTileWidth),
-            decodingTileHeight: Self.tileUnits(config.decodingTileHeight),
-            decodingTileOverlap: Self.tileUnits(config.decodingTileOverlap),
+            decodingTileWidth: Self.tilePixels(config.decodingTileWidth),
+            decodingTileHeight: Self.tilePixels(config.decodingTileHeight),
+            decodingTileOverlap: Self.tilePixels(config.decodingTileOverlap),
             // Raw pixels — the client divides by 64 and floors to a multiple of
             // 64 on its own at encode time.
             hiresFix: config.hiresFix,
@@ -971,15 +983,10 @@ final class DrawThingsGRPCClient: DrawThingsProvider {
         return configuration
     }
 
-    /// Pixels → the wire's units of 64, clamped to at least 1 so a sub-64 value
-    /// encodes as one tile rather than zero.
-    ///
-    /// Internal and static so it can be asserted directly: this conversion is the
-    /// entire risk surface of the tiling group, and getting it wrong is silent —
-    /// a 1024 sent unconverted means 65,536 pixels, and a 32 rounding to 0 means
-    /// "no tile". See `TilingConfigTests`.
-    static func tileUnits(_ pixels: Int) -> Int32 {
-        Int32(max(1, pixels / 64))
+    /// A tile size in pixels as Draw Things can use it: a whole multiple of 64, and
+    /// never less than 64, which the client would encode as a zero-size tile.
+    static func tilePixels(_ pixels: Int) -> Int32 {
+        Int32(max(1, pixels / 64) * 64)
     }
 
     private func mapSampler(_ name: String) -> SamplerType {

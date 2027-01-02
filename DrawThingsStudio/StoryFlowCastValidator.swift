@@ -81,7 +81,7 @@ enum StoryFlowCastValidator {
         "loopAddMB": .string, "loopLoadMask": .string, "loopSave": .string, "loopEnd": .flag,
         "end": .flag, "concat": .string, "approve": .flag, "wildcard": .object, "sweep": .object,
         "interrogate": .string, "enhance": .string, "sizex2": .flag, "matte": .object,
-        "hrf": .object,
+        "hrf": .object, "prefix": .string,
     ]
 
     /// A string that is really a number or a bool wearing quotes. `"2"` is valid JSON, exports
